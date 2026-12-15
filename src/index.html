@@ -59,6 +59,7 @@
       <button class="tab on" data-v="vMap">Mapa</button>
       <button class="tab" data-v="vLoc">Lokality</button>
       <button class="tab" data-v="vOver">Přehled a grafy</button>
+      <button class="tab" data-v="vIns">Poznatky</button>
       <button class="tab" data-v="vTbl">Tabulka</button>
       <button class="tab" data-v="vOrch">Sady</button>
       <button class="tab" data-v="vCheck">Kontrola dat <span class="badge" id="checkBadge"></span></button>
@@ -115,6 +116,24 @@
           <figure><h3>Nejbohatší lokality</h3><p class="note">Lokality s nejvíce evidovanými stromy. Kliknutím lokalitu vyfiltrujete.</p><svg id="cLoc"></svg></figure>
           <figure><h3>Přírůstek obvodu</h3><p class="note">Stromy měřené opakovaně (odstup ≥ 3 roky): průměrný roční přírůstek obvodu vs. obvod při posledním měření.</p><svg id="cGrow"></svg></figure>
         </div>
+      </div>
+    </div>
+
+    <div class="view" id="vIns">
+      <div class="toolbar">
+        <span class="muted" id="insNote"></span>
+        <label title="Strom s menším obvodem (nebo označený jako mladý) se počítá jako mladý">Mladý strom: obvod pod <input id="insYoungT" type="number" min="5" step="5" style="width:60px"> cm</label>
+        <label title="Strom s alespoň tímto obvodem se počítá jako starý">Starý strom: obvod od <input id="insOldT" type="number" min="20" step="10" style="width:60px"> cm</label>
+        <label title="Minimální odstup prvního a posledního měření pro výpočet přírůstku">Přírůstek: odstup měření ≥ <input id="insGap" type="number" min="1" max="30" style="width:50px"> let</label>
+        <button class="btn" id="insToggleAll">Rozbalit vše</button>
+        <button class="btn reset" data-reset>✕ Zrušit filtry</button>
+      </div>
+      <div class="scrollv ins">
+        <details class="ins-sec" data-k="growth"><summary><h3>Jak rychle oskeruše rostou?</h3></summary><p class="note">Stromy změřené alespoň dvakrát: roční přírůstek obvodu kmene mezi prvním a posledním měřením. Bez vícekmenů se změnou počtu kmenů, přibližných měření a nepravděpodobných hodnot (pod −1 nebo nad 6 cm/rok).</p><div id="insGrowth"></div></details>
+        <details class="ins-sec" data-k="loc"><summary><h3>Které lokality se obnovují a které stárnou?</h3></summary><p class="note">Věková skladba stromů podle posledního změřeného obvodu (hranice nastavíte nahoře). Kliknutím na lokalitu ji vyfiltrujete a zobrazíte na mapě.</p><div id="insLoc"></div></details>
+        <details class="ins-sec" data-k="elev"><summary><h3>Záleží na nadmořské výšce?</h3></summary><p class="note">Mohutnost, věková skladba, poškození a přírůstek stromů v pásmech nadmořské výšky.</p><div id="insElev"></div></details>
+        <details class="ins-sec" data-k="site"><summary><h3>Kde se oskeruším daří?</h3></summary><p class="note">Sklon, poloha, orientace, půda, geologie a druh pozemku u stromů ve srovnání s okolím (náhodná místa 200–2000 m od stromů). Údaje z DMR 5G, geologické a půdní mapy ČGS, BPEJ a katastru.</p><div id="insSite"></div></details>
+        <details class="ins-sec" data-k="fruit"><summary><h3>Jaké mají plody?</h3></summary><p class="note">Velikost, tvar, barva, chuť, plodnost a doba zrání vyčtené z poznámek a pole „zrání“. Kliknutím na strom otevřete detail.</p><div id="insFruit"></div></details>
       </div>
     </div>
 

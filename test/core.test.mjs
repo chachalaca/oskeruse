@@ -143,3 +143,22 @@ test("režim jen pro čtení: složka ze seznamu souborů (webkitdirectory)", as
   assert.equal(await (await ro.photoFile("foto/a1/p.webp")).text(), "x");
   await assert.rejects(ro.update("tree", "a1", () => ({ name: "X" })), /jen pro čtení/);
 });
+
+test("vlastnosti plodů z poznámky", async () => {
+  const { fruitTraits } = await import("../src/core/fruit.js");
+  const f = (n, z) => fruitTraits(n, z);
+  assert.deepEqual(f("První zralé plody (2020) nalezeny už na konci srpna, plody jsou velké a chuťově dobré, výrazné lenticely").size, ["velké"]);
+  assert.equal(f("První zralé plody (2020) nalezeny už na konci srpna, plody jsou velké a chuťově dobré").ripe.lab, "konec VIII.");
+  assert.deepEqual(f("Mladý stromek, cca 3 m, neplodí, původ neznámý").yield, ["neplodí / bez plodů"]);
+  assert.deepEqual(f("má dost prostoru, plody sbírá zvěř").yield, ["plodí"]);
+  assert.deepEqual(f("jablíčkovitý plod").colour, []);
+  assert.deepEqual(f("velké zelenožluté plody").colour, ["zelenožlutý"]);
+  assert.deepEqual(f("velké zelenožluté plody").size, ["velké"]);
+  assert.equal(f("2025mnoho plodů, ale menší velikost, zraje do pol. září").ripe.lab, "polovina IX.");
+  assert.deepEqual(f("2025mnoho plodů, ale menší velikost").size, ["menší"]);
+  assert.equal(f("menší plody, švy okolo drobného pupku, pěkně vybarvené, do pol IX").ripe.lab, "polovina IX.");
+  assert.equal(f("Velká dutina v kmeni, s červenou turistickou značkou").any, false);
+  assert.equal(f("cca 5 let, semenáč").any, false);
+  assert.equal(f("", "zač. X").ripe.lab, "X.");
+  assert.equal(f("v roce 2023 zralé plody pod stromem ve velkém množství ještě 18.11 !!!").ripe.lab, "XI.");
+});

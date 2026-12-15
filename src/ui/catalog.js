@@ -67,6 +67,7 @@ function resetFilters() {
   document.querySelectorAll(".fchip").forEach(b => b.classList.remove("on"));
   Object.assign(F, { q: "", area: "", typ: "", obvMin: null, obvMax: null, altMin: null, altMax: null }); applyFilters(true);
 }
+export const filtered = () => FILT;
 export function setArea(a) { $("fArea").value = a; F.area = a; applyFilters(true); }
 export function applyFilters(fit) {
   FILT = app.trees.filter(passes);
@@ -112,6 +113,7 @@ export function showTab(id) {
 export function renderCurrentTab() {
   if (app.tab === "vLoc") renderLoc(); if (app.tab === "vOver") renderOver(); if (app.tab === "vTbl") renderTable();
   if (app.tab === "vOrch") app.hooks.renderOrchards?.(); if (app.tab === "vCheck") app.hooks.renderCheck?.();
+  if (app.tab === "vIns") app.hooks.renderInsights?.();
 }
 
 /* ======================= MAPA ======================= */

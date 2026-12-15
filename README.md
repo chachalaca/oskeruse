@@ -70,7 +70,7 @@ Další fotky do existujícího katalogu (strom podle inv. č. na začátku náz
 Nejdřív `--dry-run` ukáže přiřazení bez zápisu:
 
 ```bash
-node tools/import-photos.mjs --catalog data --photos data/Očíslované --dry-run
+node tools/import-photos.mjs --catalog data --photos imports/Očíslované --dry-run
 ``` Id stromů jsou odvozená z obsahu, takže opakovaný import dá stejný výsledek.
 Fotky se přiřazují podle inv. č. na začátku názvu souboru (`Stromy/…` = strom, `Plody/…` = plody).
 Výsledná složka `data/` je počáteční obsah sdílené složky katalogu – přesuňte ji do Syncthingu.
@@ -85,6 +85,8 @@ Výsledná složka `data/` je počáteční obsah sdílené složky katalogu –
 | `src/core/site.js` | stanovištní údaje z veřejných služeb (ČÚZK, ČGS, MZe, Open-Meteo) |
 | `src/ui/catalog.js` | seznam, filtry, mapa, lokality, grafy, tabulka, detail stromu |
 | `src/ui/orchard.js` | sady: plán (jen k prohlížení), genotypy, grafy |
+| `src/ui/insights.js` | záložka Poznatky: přírůstek obvodu a odhad stáří, obnova lokalit, vliv nadmořské výšky, stanoviště × okolí (body v `analyza-okoli.json`), plody (počítá se živě z dat a filtru) |
+| `src/core/fruit.js` | vlastnosti plodů vyčtené z poznámek (velikost, tvar, barva, chuť, plodnost, zrání) |
 | `src/ui/edit.js`, `photos.js`, `check.js` | formulář stromu, fotky (převod na WebP v prohlížeči), kontrola dat |
 | `tools/nodefs.mjs` | rozhraní složky nad `node:fs` – stejný `repo.js` běží v importu i testech |
 

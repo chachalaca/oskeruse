@@ -14,7 +14,7 @@ async function walk(d, pre = "") { const o = []; for (const e of await fs.readdi
 const srv = http.createServer(async (req, res) => {
   const p = decodeURIComponent(new URL(req.url, "http://x").pathname);
   if (p === "/__seed") { res.writeHead(200, { "content-type": "text/html" }); res.end("<!doctype html><title>seed</title>"); return; }
-  if (p === "/__list") { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify((await walk(DATA)).filter(f => /^(oskeruse\.json$|stromy\/|sady\/|foto\/)/.test(f)))); return; }
+  if (p === "/__list") { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify((await walk(DATA)).filter(f => /^(oskeruse\.json$|analyza-okoli\.json$|stromy\/|sady\/|foto\/)/.test(f)))); return; }
   const f = p.startsWith("/__data/") ? path.join(DATA, p.slice(8)) : path.join(DIST, p === "/" ? "index.html" : p);
   try { const b = await fs.readFile(f); res.writeHead(200, { "content-type": types[path.extname(f)] || "application/octet-stream" }); res.end(b); } catch { res.writeHead(404).end(); }
 }).listen(+(process.env.PORT || 0));
@@ -149,6 +149,25 @@ check("nový strom založen", await page.$eval("#sAll", e => +e.textContent) ===
 await page.click('.tab[data-v="vTbl"]'); await new Promise(r => setTimeout(r, 400)); await shot("08-tabulka");
 check("tabulka (jen viditelné řádky)", (await page.$$eval("#tbl tbody tr[data-id]", a => a.length)) < 200);
 await page.click('.tab[data-v="vOver"]'); await new Promise(r => setTimeout(r, 400)); await shot("09-prehled");
+await page.evaluate(() => { const b = document.getElementById("fReset"); if (!b.disabled) b.click(); });
+await page.click('.tab[data-v="vIns"]'); await new Promise(r => setTimeout(r, 400));
+check("poznatky: oddíly sbalené a prázdné", await page.evaluate(() => [...document.querySelectorAll("#vIns details.ins-sec")].every(d => !d.open) && !document.querySelector("#insGrowth").children.length));
+await shot("09a-poznatky-sbalene");
+await page.click('#vIns details[data-k="growth"] > summary'); await new Promise(r => setTimeout(r, 300));
+check("poznatky: rozbalení oddílu vykreslí obsah", await page.evaluate(() => !!document.querySelector("#insGrowthC path") && !document.querySelector("#insLoc").children.length));
+await page.click("#insToggleAll"); await new Promise(r => setTimeout(r, 600));
+await page.setViewport({ width: 1440, height: 6400 }); await shot("09b-poznatky"); await page.setViewport({ width: 1440, height: 960 });
+check("poznatky: přírůstek, lokality, výška", await page.evaluate(() => !!document.querySelector("#insGrowthC path") && document.querySelectorAll("#insLoc tr[data-area]").length > 5 && document.querySelectorAll("#insElev tr[data-alt]").length > 3),
+  await page.evaluate(() => document.querySelector("#insGrowth .kpi b")?.textContent));
+await page.select("#insBand", "100"); await new Promise(r => setTimeout(r, 200));
+check("poznatky: stanoviště a plody", await page.evaluate(() => !!document.querySelector("#insSite .ins-fill") && document.querySelectorAll("#insFruit tr[data-sel]").length > 20 && !!document.querySelector("#insRipeC circle")),
+  await page.evaluate(() => document.querySelector("#insSite .ins-fill")?.textContent.trim().replace(/\s+/g, " ").slice(0, 90)));
+await page.click('#insFruit [data-trait="velké"]'); await new Promise(r => setTimeout(r, 200));
+check("poznatky: filtr vlastnosti plodů", (await page.$$eval("#insFruit tr[data-sel]", a => a.length)) < 12);
+check("poznatky: změna pásma přepočítá", (await page.$$eval("#insElev tr[data-alt]", a => a.length)) <= 5);
+await page.select("#fArea", "Skalky"); await page.$eval("#fArea", e => e.dispatchEvent(new Event("change"))); await new Promise(r => setTimeout(r, 300));
+check("poznatky: reagují na filtr", (await page.$eval("#insNote", e => e.textContent)).includes("vybraných filtrem"));
+await page.click("#fReset");
 await page.click('.tab[data-v="vCheck"]'); await new Promise(r => setTimeout(r, 400)); await shot("10-kontrola");
 
 check("nabídka aktualizace skrytá i na konci", await page.$eval("#upd", e => getComputedStyle(e).display === "none"));

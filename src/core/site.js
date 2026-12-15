@@ -137,9 +137,10 @@ async function siteKatastr(t) {
 }
 
 // Zjistí chybějící části. existing = dosavadní data (jen pokud sedí poloha). onPart(part, value) se volá průběžně.
-export async function fetchSite(t, existing, onPart) {
+// parts = které části zjišťovat (výchozí všechny; hromadné doplnění vynechává náročné klima a horizont).
+export async function fetchSite(t, existing, onPart, parts = SITE_PARTS) {
   const S = { ...(existing || {}) };
-  const run = (p, fn) => S[p] && !S[p].err ? Promise.resolve(S[p]) : fn().then(v => { S[p] = v; onPart && onPart(p, v, S); return v; }, e => { S[p] = { err: e.message || String(e) }; onPart && onPart(p, S[p], S); throw e; });
+  const run = (p, fn) => S[p] && !S[p].err ? Promise.resolve(S[p]) : p !== "terr" && !parts.includes(p) ? Promise.resolve(S[p]) : fn().then(v => { S[p] = v; onPart && onPart(p, v, S); return v; }, e => { S[p] = { err: e.message || String(e) }; onPart && onPart(p, S[p], S); throw e; });
   const terrP = run("terr", () => siteTerrain(t)); terrP.catch(() => {});
   await Promise.allSettled([terrP, run("hor", () => siteHorizon(t, terrP)), run("geo", () => siteGeo(t)), run("soil", () => siteSoil(t)), run("bpej", () => siteBPEJ(t)), run("clim", () => siteClimate(t, terrP)), run("kat", () => siteKatastr(t))]);
   S.risk = computeRisk(S.clim && !S.clim.err ? S.clim : null, S.terr && !S.terr.err ? S.terr : null);

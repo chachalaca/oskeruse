@@ -148,6 +148,15 @@ export class Repo {
   }
   _assertWritable() { if (this.readOnly) throw new Error("Katalog je otevřen jen pro čtení."); }
 
+  /* ---------- pomocné soubory v kořeni složky (např. data pro analýzy) ---------- */
+  async readAux(name) {
+    try { return JSON.parse(await (await (await this.root.getFileHandle(name)).getFile()).text()); }
+    catch (e) { return null; }
+  }
+  writeAux(name, obj) {
+    return this._serial(async () => { this._assertWritable(); await this._write(this.root, name, JSON.stringify(obj, null, 1) + "\n"); });
+  }
+
   /* ---------- konflikty od Syncthingu ---------- */
   async resolveConflicts() {
     const res = { merged: 0, failed: [] };
