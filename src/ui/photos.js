@@ -75,7 +75,7 @@ export async function processImage(file) {
     if (!blob || blob.type !== "image/webp") throw new Error("prohlížeč neumí uložit WebP (použijte Chrome nebo Edge)");
     return { blob, w, h };
   };
-  const out = { display: await make(1600, .72), thumb: await make(320, .65), exif };
+  const out = { display: await make(2048, .75), thumb: await make(400, .7), exif };
   bmp.close && bmp.close();
   return out;
 }

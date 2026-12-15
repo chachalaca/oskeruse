@@ -14,9 +14,9 @@ Aplikace (PWA) pro evidenci oskeruší Českého středohoří a výsadeb (sadů
 katalog/                     ← tuto složku sdílí Syncthing
   oskeruse.json              značka složky katalogu
   stromy/<id>.json           jeden soubor = jeden strom
-  sady/<id>.json             jeden soubor = jeden sad (řady, pozice, genotypy, dodavatelé)
-  foto/<id stromu>/<id>.webp     fotografie (max. 1600 px)
-  foto/<id stromu>/<id>.t.webp   náhled (320 px)
+  sady/<id>.json             jeden soubor = jeden sad (řady, pozice, genotypy)
+  foto/<id stromu>/<id>.webp     fotografie (max. 2048 px)
+  foto/<id stromu>/<id>.t.webp   náhled (400 px)
 ```
 
 - Každý záznam má časy změn jednotlivých polí (`_ts`) a krátkou historii změn (kdo, kdy, která pole).
@@ -63,7 +63,15 @@ node tools/import-legacy.mjs --out data \
   --photos ~/Downloads/Fotografie-sad
 ```
 
-Importuje se jen do prázdné složky. Id stromů jsou odvozená z obsahu, takže opakovaný import dá stejný výsledek.
+Importuje se jen do prázdné složky.
+
+Další fotky do existujícího katalogu (strom podle inv. č. na začátku názvu souboru, např. `107 Dolní Nezly (2).JPG`;
+`98,99,100 …` = fotka ke všem třem stromům; `396 …` = ke všem stromům skupiny 396 A–D). Opakované spuštění nic nezdvojí.
+Nejdřív `--dry-run` ukáže přiřazení bez zápisu:
+
+```bash
+node tools/import-photos.mjs --catalog data --photos data/Očíslované --dry-run
+``` Id stromů jsou odvozená z obsahu, takže opakovaný import dá stejný výsledek.
 Fotky se přiřazují podle inv. č. na začátku názvu souboru (`Stromy/…` = strom, `Plody/…` = plody).
 Výsledná složka `data/` je počáteční obsah sdílené složky katalogu – přesuňte ji do Syncthingu.
 
@@ -76,7 +84,7 @@ Výsledná složka `data/` je počáteční obsah sdílené složky katalogu –
 | `src/core/idb.js` | mezipaměť načtených souborů a nastavení v IndexedDB |
 | `src/core/site.js` | stanovištní údaje z veřejných služeb (ČÚZK, ČGS, MZe, Open-Meteo) |
 | `src/ui/catalog.js` | seznam, filtry, mapa, lokality, grafy, tabulka, detail stromu |
-| `src/ui/orchard.js` | sady: plán (editovatelný), genotypy, grafy |
+| `src/ui/orchard.js` | sady: plán (jen k prohlížení), genotypy, grafy |
 | `src/ui/edit.js`, `photos.js`, `check.js` | formulář stromu, fotky (převod na WebP v prohlížeči), kontrola dat |
 | `tools/nodefs.mjs` | rozhraní složky nad `node:fs` – stejný `repo.js` běží v importu i testech |
 

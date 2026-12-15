@@ -7,7 +7,7 @@
 //     --photos ~/Downloads/Fotografie-sad
 //
 // Id stromů jsou odvozená z obsahu (stabilní), opakovaný import do prázdné složky dá stejný výsledek.
-// Fotky se převedou na WebP (zobrazovací velikost max. 1600 px a náhled 320 px) pomocí ImageMagick.
+// Fotky se převedou na WebP (zobrazovací velikost max. 2048 px a náhled 400 px) pomocí ImageMagick.
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -73,25 +73,24 @@ async function main() {
     const oh = await fs.readFile(ORCHARD, "utf8");
     const a = oh.indexOf("const TREES"), b = oh.indexOf("/* ======================= DERIVED");
     const ctx = {}; vm.createContext(ctx);
-    const D = vm.runInContext(oh.slice(a, b) + ";({TREES,COLORS,PLAN,ORCH_ALT,SUP_COL,SUP_NAME})", ctx);
+    const D = vm.runInContext(oh.slice(a, b) + ";({TREES,COLORS,PLAN,ORCH_ALT})", ctx);
     const om = oh.match(/const orchard=\{lat:([\d.]+), lon:([\d.]+)\}/);
     const o = { ...emptyOrchard(stableId("orchard|kostalov")) };
     o.name = "Oskerušový sad Košťálov"; o.place = "Košťálov";
     o.note = "Genofondový sad – rozmístění genotypů a jejich matečné stromy (České středohoří).";
     if (om) { o.lat = +om[1]; o.lon = +om[2]; }
     o.altRange = D.ORCH_ALT;
-    o.suppliers = Object.fromEntries(Object.entries(D.SUP_NAME).filter(([k]) => k.length === 1).map(([k, n]) => [k, { name: n, color: D.SUP_COL[k] }]));
     const map = new Map();
     for (const g of D.TREES) {
       const t = findTree(g.inv, g);
       if (!t) { console.warn(`  ! genotyp ${g.inv} ${g.short} nenalezen v katalogu`); continue; }
       if (t.lat != null && hav(t, g) > 0.05) console.warn(`  ! genotyp ${g.inv}: poloha v katalogu se liší o ${Math.round(hav(t, g) * 1000)} m`);
       map.set(g.inv, t.id);
-      o.genotypes.push({ tree: t.id, label: g.short, color: D.COLORS[g.inv], supply: { Z: g.Z, B: g.B } });
+      o.genotypes.push({ tree: t.id, label: g.short, color: D.COLORS[g.inv] });
     }
     const rowLabel = { A: "řada A (Z)", C: "řada C (V)" };
     o.rows = Object.entries(D.PLAN).map(([row, arr]) => ({ id: row, label: rowLabel[row] || `řada ${row}`,
-      positions: arr.map(([inv, sup]) => ({ tree: map.get(inv) || null, supplier: sup })) }));
+      positions: arr.map(([inv]) => ({ tree: map.get(inv) || null })) }));
     o.layout = { gaps: [{ after: 0, label: "vynechaný pás" }], top: "↑ sever · průjezd od souseda", bottom: "↘ nájezd" };
     await repo.create("orchard", o, WHO);
     console.log(`Sad: ${o.name}, ${o.genotypes.length} genotypů, ${o.rows.reduce((s, r) => s + r.positions.length, 0)} pozic`);
@@ -119,8 +118,8 @@ async function main() {
         const pid = stableId(`photo|${j.key}`, 8);
         const dir = path.join(OUT, "foto", j.t.id); await fs.mkdir(dir, { recursive: true });
         const file = `foto/${j.t.id}/${pid}.webp`, thumb = `foto/${j.t.id}/${pid}.t.webp`;
-        await run("magick", [j.src, "-auto-orient", "-strip", "-resize", "1600x1600>", "-quality", "72", "-define", "webp:method=6", path.join(OUT, file)]);
-        await run("magick", [j.src, "-auto-orient", "-strip", "-thumbnail", "320x320>", "-quality", "65", path.join(OUT, thumb)]);
+        await run("magick", [j.src, "-auto-orient", "-strip", "-resize", "2048x2048>", "-quality", "75", "-define", "webp:method=6", path.join(OUT, file)]);
+        await run("magick", [j.src, "-auto-orient", "-strip", "-thumbnail", "400x400>", "-quality", "70", path.join(OUT, thumb)]);
         const { stdout } = await run("magick", ["identify", "-format", "%w %h|%[EXIF:DateTimeOriginal]", j.src + "[0]"]).catch(() => ({ stdout: "" }));
         const [wh, dt] = stdout.split("|"); const [w, h] = (wh || "").split(" ").map(Number);
         const date = dt && /^\d{4}:\d\d:\d\d/.test(dt) ? dt.slice(0, 10).replace(/:/g, "-") : null;

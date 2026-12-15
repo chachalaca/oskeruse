@@ -14,7 +14,7 @@ async function walk(d, pre = "") { const o = []; for (const e of await fs.readdi
 const srv = http.createServer(async (req, res) => {
   const p = decodeURIComponent(new URL(req.url, "http://x").pathname);
   if (p === "/__seed") { res.writeHead(200, { "content-type": "text/html" }); res.end("<!doctype html><title>seed</title>"); return; }
-  if (p === "/__list") { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(await walk(DATA))); return; }
+  if (p === "/__list") { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify((await walk(DATA)).filter(f => /^(oskeruse\.json$|stromy\/|sady\/|foto\/)/.test(f)))); return; }
   const f = p.startsWith("/__data/") ? path.join(DATA, p.slice(8)) : path.join(DIST, p === "/" ? "index.html" : p);
   try { const b = await fs.readFile(f); res.writeHead(200, { "content-type": types[path.extname(f)] || "application/octet-stream" }); res.end(b); } catch { res.writeHead(404).end(); }
 }).listen(+(process.env.PORT || 0));
@@ -42,7 +42,7 @@ const seedMs = await page.evaluate(async () => {
       const f = files[i++]; const parts = f.split("/"); let d = kat;
       for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
       const w = await (await d.getFileHandle(parts.at(-1), { create: true })).createWritable();
-      await w.write(await (await fetch("/__data/" + f)).blob()); await w.close();
+      await w.write(await (await fetch("/__data/" + f.split("/").map(encodeURIComponent).join("/"))).blob()); await w.close();
     }
   }));
   return Math.round(performance.now() - t0);
@@ -78,7 +78,9 @@ check("načtení z mezipaměti", warm < cold || warm < 1500, `zobrazeno za ${war
 await page.type("#q", "ohnivka"); await new Promise(r => setTimeout(r, 300));
 await page.click("#list li[data-id]"); await page.waitForSelector("#detail .gal img[src^='blob:']", { timeout: 10000 });
 const nImgs = await page.$$eval("#detail .gal img", a => a.length);
-check("fotky v detailu", nImgs === 5, `${nImgs} náhledů`);
+const ohnivka = (await Promise.all((await fs.readdir(path.join(DATA, "stromy"))).filter(f => f.endsWith(".json")).map(async f => JSON.parse(await fs.readFile(path.join(DATA, "stromy", f), "utf8"))))).find(r => r.inv == 22);
+const nExp = ohnivka.photos.filter(p => !p.deleted).length;
+check("fotky v detailu", nImgs === nExp, `${nImgs} z ${nExp} náhledů`);
 await new Promise(r => setTimeout(r, 1200)); await shot("02-detail");
 await page.evaluate(() => document.querySelector("#detail .gal button").click()); await page.waitForSelector("#lb.on #lbImg[src^='blob:']");
 await new Promise(r => setTimeout(r, 300)); await shot("03-lightbox");
@@ -125,20 +127,7 @@ await page.click('.tab[data-v="vOrch"]'); await page.waitForSelector("#plan .pos
 const nPos = await page.$$eval("#plan .pos", a => a.length);
 check("plán sadu", nPos === 39, `${nPos} pozic`);
 await new Promise(r => setTimeout(r, 500)); await shot("04-sad");
-await page.click("#oEditPlan"); await page.waitForSelector("#plan .addpos");
-await page.$$eval("#plan .addpos", a => a[0].dispatchEvent(new MouseEvent("click", { bubbles: true })));
-await page.waitForFunction(() => document.querySelectorAll("#plan .pos").length === 40, { timeout: 5000 }).catch(() => {});
-check("přidání pozice v plánu", await page.$$eval("#plan .pos", a => a.length) === 40);
-await page.$$eval("#plan .pos.empty", a => a[0].dispatchEvent(new MouseEvent("click", { bubbles: true })));
-await page.waitForSelector("#pf");
-await page.type("#pf [name=tree]", "22 · Bílinka VII - \"Ohnivka\"");
-await page.select("#pf [name=supplier]", "Z");
-await page.click("#pfSave");
-await page.waitForFunction(() => !document.querySelector("#pf"), { timeout: 5000 });
-const posOk = await page.evaluate(() => [...document.querySelectorAll("#plan .pos title")].some(t => t.textContent.startsWith("A13 ·") && t.textContent.includes("inv. č. 22")));
-check("přiřazení genotypu k pozici", posOk);
-await shot("05-sad-uprava");
-await page.click("#oEditPlan");
+check("plán sadu jen k prohlížení", !(await page.$("#oEditPlan")) && !(await page.$("#plan .addpos")));
 
 // 9) mapa se sadem
 await page.click("#oMap"); await new Promise(r => setTimeout(r, 1500)); await shot("06-mapa-sad");

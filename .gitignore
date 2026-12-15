@@ -4,3 +4,4 @@ dist/
 data/
 *.sync-conflict-*
 .DS_Store
+test/shots/
