@@ -444,7 +444,7 @@ export function renderDetail() {
        <label>Obvod (cm)<input name="text" class="w" placeholder="např. 170 nebo 105+97" required></label><label>Měřil<input name="author" class="w" value="${esc(app.user)}"></label><button class="btn sm primary">+ Přidat měření</button></form>`}</section>
    ${t.note ? `<section><h4>Poznámka</h4><div class="note">${esc(t.note)}</div></section>` : ""}
    ${inOrch.length ? `<section class="orch-detail-sec"><h4>Ve výsadbách</h4>${inOrch.map(x => `<div style="margin-bottom:6px"><a href="#" data-orch="${x.o.id}" style="color:var(--accent);font-weight:600">${esc(x.o.name)}</a>${x.g && x.g.label ? ` <span class="muted">jako „${esc(x.g.label)}“</span>` : ""}
-      <div class="chips" style="margin-top:4px">${x.pos.map(p => `<span class="chip ${esc(p.supplier || "")}" title="${esc(x.o.suppliers[p.supplier]?.name || "")}">${p.code}${p.supplier ? " · " + esc(p.supplier) : ""}</span>`).join("") || `<span class="muted">genotyp bez pozice v plánu</span>`}</div></div>`).join("")}</section>` : ""}
+      <div class="chips" style="margin-top:4px">${x.pos.map(p => `<span class="chip">${p.code}</span>`).join("") || `<span class="muted">genotyp bez pozice v plánu</span>`}</div></div>`).join("")}</section>` : ""}
    ${t.has ? `<section><h4>Terén stanoviště (DMR 5G)</h4><div id="blkTerr"></div></section>
    <section><h4>Horizont a zastínění</h4><div id="blkHor"></div></section>
    <section><h4>Půda a geologie</h4><div id="blkSoil"></div></section>

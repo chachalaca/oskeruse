@@ -248,12 +248,8 @@ body.readonly .ro-hide{display:none!important}
 .plan .pos.hl circle.c{stroke:var(--sel);stroke-width:3.5}
 .plan .pos.dim{opacity:.28}
 .plan .pos.empty circle.c{fill:#fff;stroke:#bbb;stroke-dasharray:3 3}
-.plan.editing .pos:hover circle.c{stroke:var(--accent);stroke-width:3}
-.plan .addpos{cursor:pointer}
-.plan .addpos:hover rect{fill:#f4e2d6}
 .plan text{font-family:var(--sans)}
 .dot.sm{width:24px;height:24px;font-size:10px;display:inline-grid}
-.orch-detail-sec .chip.Z{border-color:#4f6b2c;color:#4f6b2c}.orch-detail-sec .chip.B{border-color:#8a3b1f;color:#8a3b1f}
 /* kontrola dat */
 .check h3{font:600 16px var(--serif);margin:18px 0 6px}
 .check ul{margin:0;padding-left:18px;font-size:13px}

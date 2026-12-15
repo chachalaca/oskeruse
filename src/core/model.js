@@ -26,7 +26,7 @@ const ORDER = {
   tree: ["schema", "type", "id", "inv", "name", "short", "area", "place", "cultivars", "lat", "lon", "acc", "alt", "altText",
     "height", "crown", "habitat", "ripening", "status", "archived", "note", "measurements", "photos", "site", "legacy",
     "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
-  orchard: ["schema", "type", "id", "name", "place", "lat", "lon", "altRange", "note", "suppliers", "genotypes", "rows", "layout",
+  orchard: ["schema", "type", "id", "name", "place", "lat", "lon", "altRange", "note", "genotypes", "rows", "layout",
     "archived", "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
 };
 
@@ -54,7 +54,7 @@ export function emptyTree(id = newId()) {
 }
 export function emptyOrchard(id = newId()) {
   return { schema: SCHEMA, type: "orchard", id, name: "", place: null, lat: null, lon: null, altRange: null, note: null,
-    suppliers: {}, genotypes: [], rows: [], layout: { gaps: [], top: null, bottom: null }, archived: false, _ts: {}, history: [] };
+    genotypes: [], rows: [], layout: { gaps: [], top: null, bottom: null }, archived: false, _ts: {}, history: [] };
 }
 
 /* ---------------- obvod kmene ---------------- */
