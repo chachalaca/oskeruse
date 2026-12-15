@@ -5,3 +5,5 @@ data/
 *.sync-conflict-*
 .DS_Store
 test/shots/
+# zdrojové fotky a jiné podklady pro import – nepatří do repozitáře
+imports/

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Přidá fotky stromů ze složky do existujícího katalogu.
 //
-//   node tools/import-photos.mjs --catalog data --photos data/Očíslované [--dry-run]
+//   node tools/import-photos.mjs --catalog data --photos imports/Očíslované [--dry-run]
 //
 // Strom se pozná podle inv. č. na začátku názvu souboru („107 Dolní Nezly (2).JPG“).
 // Více čísel na začátku („98,99,100 …“) = fotka patří ke všem těmto stromům.
