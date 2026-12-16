@@ -188,6 +188,13 @@ body.readonly .ro-hide{display:none!important}
 .inline-form label{display:flex;flex-direction:column;gap:2px;color:var(--muted)}
 .inline-form input{font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:5px;width:90px}
 .inline-form input.w{width:140px}
+details.addf{margin-top:8px}
+table.fobs{width:100%;table-layout:fixed}table.fobs td{vertical-align:top}table.fobs td:first-child{width:80px}table.fobs td:last-child{width:26px}
+.fobs-v{display:flex;flex-wrap:wrap;gap:2px 12px}.fobs-v>span{white-space:nowrap}
+details.addf>summary{display:inline-block;cursor:pointer;list-style:none;font-size:12.5px;color:var(--accent);padding:3px 9px;border:1px solid var(--line);border-radius:6px;background:#fff;user-select:none}
+details.addf>summary::-webkit-details-marker{display:none}
+details.addf[open]>summary{background:#f3dfd3}
+details.addf>.inline-form{margin-top:6px}
 .meas td .del{visibility:hidden;border:none;background:none;color:#a23b1b;cursor:pointer;padding:0 3px}
 .meas tr:hover td .del{visibility:visible}
 /* fotografie */

@@ -48,7 +48,7 @@ export function derive(rec) {
   t.fobs = live(rec.fruitObs).slice().sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
   // souhrn přes všechna pozorování (vážený počtem plodů)
   const wavg = (k, n) => { const xs = t.fobs.filter(o => o[k] != null); const s = xs.reduce((a, o) => a + (o[n] || 1), 0); return s ? xs.reduce((a, o) => a + o[k] * (o[n] || 1), 0) / s : null; };
-  t.fruitW = wavg("weight", "weightN"); t.fruitWidth = wavg("width", "sizeN"); t.fruitLen = wavg("length", "sizeN");
+  t.fruitW = wavg("weight", "weightN"); t.fruitSugar = wavg("sugar", "_"); t.fruitWidth = wavg("width", "sizeN"); t.fruitLen = wavg("length", "sizeN");
   t.search = (t.invLbl + " " + t.name + " " + (t.note || "") + " " + t.area + " " + (t.cv || []).join(" ")).toLowerCase();
   return t;
 }

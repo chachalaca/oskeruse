@@ -88,6 +88,7 @@ await page.keyboard.press("Escape");
 
 // 5) přidání měření → zápis do souboru
 const selId = await page.evaluate(() => location.hash.split("=")[1]);
+await page.$eval("#measForm", f => f.closest("details").open = true);
 await page.$eval("#measForm [name=text]", e => e.value = "119");
 await page.click("#measForm button");
 await page.waitForFunction(() => [...document.querySelectorAll("#detail .meas td.num")].some(td => td.textContent.includes("119")), { timeout: 10000 });
@@ -171,12 +172,14 @@ await page.click("#fReset");
 // pozorování plodů: přidání přes formulář v detailu stromu
 await page.type("#q", "V dolíku"); await new Promise(r => setTimeout(r, 400));
 await page.click("#list li[data-id]"); await page.waitForSelector("#fobsForm", { timeout: 10000 });
+check("formuláře pro přidání jsou sbalené", await page.$$eval("details.addf", d => d.length >= 2 && d.every(x => !x.open)));
 const fobs0 = await page.$$eval("#fobsForm", f => f[0].closest("section").querySelectorAll("tr").length);
+await page.$eval("#fobsForm", f => f.closest("details").open = true);
 await page.$eval("#fobsForm [name=weightTotal]", e => e.value = "123"); await page.$eval("#fobsForm [name=weightN]", e => e.value = "10");
-await page.$eval("#fobsForm [name=width]", e => e.value = "2.5"); await page.$eval("#fobsForm [name=length]", e => e.value = "2.9");
+await page.$eval("#fobsForm [name=sugar]", e => e.value = "19.5"); await page.$eval("#fobsForm [name=width]", e => e.value = "2.5"); await page.$eval("#fobsForm [name=length]", e => e.value = "2.9");
 await page.click("#fobsForm button"); await page.waitForFunction(n => document.querySelector("#fobsForm")?.closest("section").querySelectorAll("tr").length === n + 1, { timeout: 10000 }, fobs0).catch(() => {});
 const fobsTxt = await page.$eval("#fobsForm", f => f.closest("section").textContent);
-check("pozorování plodů přidáno", fobsTxt.includes("12,3 g") && fobsTxt.includes("2,5 × 2,9 cm"), `${fobs0} → ${fobsTxt.length} znaků`);
+check("pozorování plodů přidáno", fobsTxt.includes("12,3 g") && fobsTxt.includes("2,5 × 2,9 cm") && fobsTxt.includes("19,5 %"), `${fobs0} → ${fobsTxt.length} znaků`);
 await shot("10a-plody-pozorovani");
 await page.$eval("#q", e => { e.value = ""; e.dispatchEvent(new Event("input")); });
 await page.click('.tab[data-v="vCheck"]'); await new Promise(r => setTimeout(r, 400)); await shot("10-kontrola");

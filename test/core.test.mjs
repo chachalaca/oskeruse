@@ -58,7 +58,8 @@ test("pozorování plodů: průměr a slučování po položkách", () => {
   const o = fruitObsFrom({ date: "2026-09-20", weightTotal: "81", weightN: "10", author: "Míra" }, "o1");
   assert.equal(o.weight, 8.1); assert.equal(o.weightN, 10); assert.equal(o.width, null); assert.equal(o.sizeN, null);
   assert.equal(fruitObsFrom({ weightTotal: "", width: "0" }), null);
-  const s = fruitObsFrom({ width: 2.4, length: 2.8, sizeN: 18 }, "o2"); assert.equal(s.weight, null); assert.equal(s.sizeN, 18);
+  const s = fruitObsFrom({ width: 2.4, length: 2.8, sizeN: 18 }, "o2"); assert.equal(s.weight, null); assert.equal(s.sizeN, 18); assert.equal(s.sugar, null);
+  assert.equal(fruitObsFrom({ sugar: "19,6" }).sugar, 19.6); assert.equal(fruitObsFrom({ sugar: "120" }), null);
   const base = applyPatch(emptyTree("t1"), { name: "x" }, "a", "2026-01-01T00:00:00Z").rec;
   const a = applyPatch(base, { fruitObs: [o] }, "a", "2026-01-02T00:00:00Z").rec;
   const b = applyPatch(base, { fruitObs: [s] }, "b", "2026-01-03T00:00:00Z").rec;

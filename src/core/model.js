@@ -203,15 +203,16 @@ function upgrade(r) { return r; }
 /* ---------------- pozorování plodů ---------------- */
 // Položka kolekce fruitObs: { id, date ("2026-09-20" nebo jen rok "2025"), author, weight (průměr g/plod),
 //   weightTotal (g), weightN (počet vážených plodů), width, length (průměr cm), sizeN (počet měřených plodů),
-//   note, photo (id fotky u stromu, volitelně) }
+//   sugar (cukernatost v % Brix), note, photo (id fotky u stromu, volitelně) }
 // "100 g / 10" → průměr; vrací null, když nic nedává smysl
-export function fruitObsFrom({ date, author, weightTotal, weightN, width, length, sizeN, note, photo }, id = newId(8)) {
+export function fruitObsFrom({ date, author, weightTotal, weightN, width, length, sizeN, sugar, note, photo }, id = newId(8)) {
   const num = v => (v === "" || v == null || !isFinite(+v) || +v <= 0) ? null : +v;
   const wt = num(weightTotal), wn = num(weightN) ?? (wt != null ? 1 : null);
   const o = { id, date: date || null, author: author || null, weight: wt != null && wn ? Math.round(wt / wn * 10) / 10 : null,
-    weightTotal: wt, weightN: wt != null ? wn : null, width: num(width), length: num(length), sizeN: num(sizeN), note: note || null, photo: photo || null };
+    weightTotal: wt, weightN: wt != null ? wn : null, width: num(width), length: num(length), sizeN: num(sizeN),
+    sugar: num(String(sugar ?? "").replace(",", ".")) != null && +String(sugar).replace(",", ".") < 50 ? +String(sugar).replace(",", ".") : null, note: note || null, photo: photo || null };
   if (o.width != null || o.length != null) o.sizeN = o.sizeN ?? 1; else o.sizeN = null;
-  return o.weight == null && o.width == null && o.length == null ? null : o;
+  return o.weight == null && o.width == null && o.length == null && o.sugar == null ? null : o;
 }
 
 // Syncthing pojmenovává konfliktní kopie "<jméno>.sync-conflict-20261121-101500-ABCDEFG.json"

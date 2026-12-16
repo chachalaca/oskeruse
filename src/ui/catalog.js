@@ -442,8 +442,8 @@ export function renderDetail() {
    <section><h4>Obvod kmene</h4>${t.meas.length ? `<table class="meas">${t.meas.map(m => `<tr><td>${m.year || "?"}</td><td class="num">${esc(m.text)}${/cm/.test(m.text) ? "" : " cm"}</td><td class="muted">${(m.stems || []).length > 1 ? `ekv. ${m.eq} cm · ` : ""}${srcLbl(m)}${m.author ? " · " + esc(m.author) : ""}</td><td>${ro ? "" : `<button class="del" data-mdel="${m.id}" title="Smazat měření">✕</button>`}</td></tr>`).join("")}</table>
      ${sparkMeas(t.meas)}${t.growth != null ? `<div style="font-size:12.5px;margin-top:4px">Průměrný přírůstek <b>${fmt1(t.growth)} cm/rok</b></div>` : ""}
      <div style="font-size:11.5px;color:var(--muted);margin-top:4px">U vícekmenů je ekvivalentní obvod √(součet čtverců obvodů kmenů).</div>` : `<span class="muted">neměřeno</span>`}
-     ${ro ? "" : `<form class="inline-form" id="measForm"><label>Rok<input name="year" type="number" min="1900" max="2100" value="${new Date().getFullYear()}" required></label>
-       <label>Obvod (cm)<input name="text" class="w" placeholder="např. 170 nebo 105+97" required></label><label>Měřil<input name="author" class="w" value="${esc(app.user)}"></label><button class="btn sm primary">+ Přidat měření</button></form>`}</section>
+     ${ro ? "" : `<details class="addf"><summary>+ Přidat měření obvodu</summary><form class="inline-form" id="measForm"><label>Rok<input name="year" type="number" min="1900" max="2100" value="${new Date().getFullYear()}" required></label>
+       <label>Obvod (cm)<input name="text" class="w" placeholder="např. 170 nebo 105+97" required></label><label>Měřil<input name="author" class="w" value="${esc(app.user)}"></label><button class="btn sm primary">Uložit měření</button></form></details>`}</section>
    ${fruitObsSection(t, ro)}
    ${t.note ? `<section><h4>Poznámka</h4><div class="note">${esc(t.note)}</div></section>` : ""}
    ${inOrch.length ? `<section class="orch-detail-sec"><h4>Ve výsadbách</h4>${inOrch.map(x => `<div style="margin-bottom:6px"><a href="#" data-orch="${x.o.id}" style="color:var(--accent);font-weight:600">${esc(x.o.name)}</a>${x.g && x.g.label ? ` <span class="muted">jako „${esc(x.g.label)}“</span>` : ""}
@@ -488,7 +488,7 @@ export function renderDetail() {
   el.querySelector("#fobsForm")?.addEventListener("submit", async e => {
     e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
     const o = fruitObsFrom({ ...fd, author: String(fd.author || "").trim(), note: String(fd.note || "").trim() });
-    if (!o) { toast("Zadejte hmotnost nebo rozměry plodů.", "err"); return; }
+    if (!o) { toast("Zadejte hmotnost, rozměry nebo cukernatost plodů.", "err"); return; }
     await saveTree(t.id, r => ({ fruitObs: [...live(r.fruitObs), o] }), "Pozorování plodů přidáno.");
   });
   bindPhotoSection(el, t);
@@ -507,17 +507,19 @@ export function renderDetail() {
 const fmtD = d => !d ? "?" : /^\d{4}$/.test(d) ? d : new Date(d).toLocaleDateString("cs-CZ");
 function fruitObsSection(t, ro) {
   if (!t.fobs.length && ro) return "";
-  const sum = [t.fruitW != null ? `průměrný plod <b>${fmt1(t.fruitW)} g</b>` : "", t.fruitWidth != null ? `<b>${fmt1(t.fruitWidth)} × ${fmt1(t.fruitLen)} cm</b> (šířka × délka)` : ""].filter(Boolean).join(" · ");
+  const sum = [t.fruitW != null ? `průměrný plod <b>${fmt1(t.fruitW)} g</b>` : "", t.fruitWidth != null ? `<b>${fmt1(t.fruitWidth)} × ${fmt1(t.fruitLen)} cm</b> (šířka × délka)` : "", t.fruitSugar != null ? `cukernatost <b>${fmt1(t.fruitSugar)} %</b>` : ""].filter(Boolean).join(" · ");
   return `<section><h4>Plody – hmotnost a rozměry</h4>
-   ${t.fobs.length ? `${t.fobs.length > 1 && sum ? `<div style="font-size:12.5px;margin-bottom:4px">Ze všech pozorování: ${sum}</div>` : ""}<table class="meas">${t.fobs.map(o => `<tr><td>${fmtD(o.date)}</td>
-     <td class="num">${o.weight != null ? `${fmt1(o.weight)} g${o.weightN > 1 ? `<div class="muted" style="font-weight:400;font-size:11.5px">${fmtN(o.weightTotal)} g / ${o.weightN} pl.</div>` : ""}` : ""}</td>
-     <td class="num" style="white-space:nowrap">${o.width != null || o.length != null ? `${o.width != null ? fmt1(o.width) : "?"} × ${o.length != null ? fmt1(o.length) : "?"} cm${o.sizeN > 1 ? `<div class="muted" style="font-weight:400;font-size:11.5px">${o.sizeN} pl.</div>` : ""}` : ""}</td>
-     <td class="muted">${[o.author ? esc(o.author) : "", o.note ? esc(o.note) : "", o.photo && t.photos.some(p => p.id === o.photo) ? `<a href="#" data-fophoto="${o.photo}" style="color:var(--accent)">foto</a>` : ""].filter(Boolean).join(" · ")}</td>
+   ${t.fobs.length ? `${t.fobs.length > 1 && sum ? `<div style="font-size:12.5px;margin-bottom:4px">Ze všech pozorování: ${sum}</div>` : ""}<table class="meas fobs">${t.fobs.map(o => `<tr><td style="white-space:nowrap">${fmtD(o.date)}</td>
+     <td><div class="fobs-v">${[
+       o.weight != null ? `<span><b>${fmt1(o.weight)} g</b>${o.weightN > 1 ? ` <span class="muted">(${fmtN(o.weightTotal)} g / ${o.weightN} pl.)</span>` : ""}</span>` : "",
+       o.width != null || o.length != null ? `<span><b>${o.width != null ? fmt1(o.width) : "?"} × ${o.length != null ? fmt1(o.length) : "?"} cm</b>${o.sizeN > 1 ? ` <span class="muted">(${o.sizeN} pl.)</span>` : ""}</span>` : "",
+       o.sugar != null ? `<span>cukr <b>${fmtN(o.sugar)} %</b></span>` : ""].filter(Boolean).join("")}</div>
+       <div class="muted" style="font-size:11.5px">${[o.author ? esc(o.author) : "", o.note ? esc(o.note) : "", o.photo && t.photos.some(p => p.id === o.photo) ? `<a href="#" data-fophoto="${o.photo}" style="color:var(--accent)">foto</a>` : ""].filter(Boolean).join(" · ")}</div></td>
      <td>${ro ? "" : `<button class="del" data-fodel="${o.id}" title="Smazat pozorování">✕</button>`}</td></tr>`).join("")}</table>` : `<span class="muted">zatím bez pozorování</span>`}
-   ${ro ? "" : `<form class="inline-form" id="fobsForm"><label>Datum<input name="date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label>
+   ${ro ? "" : `<details class="addf"><summary>+ Přidat pozorování plodů</summary><form class="inline-form" id="fobsForm"><label>Datum<input name="date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label>
      <label>Hmotnost (g)<input name="weightTotal" type="number" step="0.1" min="0" style="width:70px" placeholder="celkem"></label><label>Počet plodů<input name="weightN" type="number" min="1" value="10" style="width:56px"></label>
-     <label>Šířka (cm)<input name="width" type="number" step="0.1" min="0" style="width:60px"></label><label>Délka (cm)<input name="length" type="number" step="0.1" min="0" style="width:60px"></label>
-     <label>Autor<input name="author" class="w" value="${esc(app.user)}"></label><label>Poznámka<input name="note" class="w"></label><button class="btn sm primary">+ Přidat pozorování</button></form>`}</section>`;
+     <label>Šířka (cm)<input name="width" type="number" step="0.1" min="0" style="width:60px"></label><label>Délka (cm)<input name="length" type="number" step="0.1" min="0" style="width:60px"></label><label>Cukernatost (%)<input name="sugar" type="number" step="0.1" min="0" max="49" style="width:60px"></label>
+     <label>Autor<input name="author" class="w" value="${esc(app.user)}"></label><label>Poznámka<input name="note" class="w"></label><button class="btn sm primary">Uložit pozorování</button></form></details>`}</section>`;
 }
 export async function saveTree(id, patchFn, msg) {
   try {
