@@ -6,6 +6,12 @@
 // Strom se pozná podle inv. č. na začátku názvu souboru („107 Dolní Nezly (2).JPG“).
 // Více čísel na začátku („98,99,100 …“) = fotka patří ke všem těmto stromům.
 // Inv. č. skupiny („396“ u stromů „396 A“ … „396 D“) = fotka patří ke všem stromům skupiny.
+//
+//   node tools/import-photos.mjs --catalog data --photos "imports/WhatsApp …" --map fotky-plodu-stromy.csv [--min střední]
+//
+// S --map se strom nebere z názvu souboru, ale z tabulky (CSV se středníky, sloupce soubor, strom_id, druh,
+// jistota, autor, datum, zprava). Importují se řádky s jistotou „vysoká“ (a se --min střední i „střední“);
+// druh „strom“ → fotka stromu, ostatní („plody“, „srovnání“) → fotka plodů. Popis = zpráva z chatu.
 // Fotky se převedou na WebP (max. 2048 px, q75 a náhled 400 px, q70) pomocí ImageMagick.
 // Opakované spuštění nic nezdvojí: id fotky je odvozené z obsahu souboru, stejné soubory se přeskočí.
 import fs from "node:fs/promises";
@@ -25,6 +31,22 @@ const args = process.argv.slice(2);
 const opt = k => { const i = args.indexOf("--" + k); return i >= 0 ? args[i + 1] : null; };
 const home = p => p && p.replace(/^~(?=\/)/, os.homedir());
 const CATALOG = home(opt("catalog") || "data"), PHOTOS = home(opt("photos")), DRY = args.includes("--dry-run");
+const MAP = home(opt("map")), MIN = opt("min") || "vysoká";
+const CONF = { "vysoká": 3, "střední": 2, "nízká": 1 };
+
+// jednoduché CSV (středníky, uvozovky "" uvnitř polí, volitelný BOM)
+function parseCSV(txt) {
+  const rows = [], s = txt.replace(/^\uFEFF/, ""); let row = [], f = "", q = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === '"') { if (s[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ";") { row.push(f); f = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && s[i + 1] === "\n") i++; row.push(f); f = ""; if (row.some(x => x)) rows.push(row); row = []; }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  const [h, ...rest] = rows; return rest.map(r => Object.fromEntries(h.map((k, i) => [k, r[i] ?? ""])));
+}
 
 const B32 = "abcdefghijkmnpqrstuvwxyz23456789";
 const stableId = (s, n = 8) => [...crypto.createHash("sha1").update(s).digest()].slice(0, n).map(b => B32[b % 32]).join("");
@@ -57,7 +79,19 @@ async function main() {
   /* ---------- přiřazení souborů ke stromům ---------- */
   const files = (await fs.readdir(PHOTOS)).filter(f => /\.(jpe?g|png|webp|cr2)$/i.test(f) && !f.startsWith(".")).sort((a, b) => a.localeCompare(b, "cs", { numeric: true }));
   const jobs = [], skipped = [];
-  for (const f of files) {
+  if (MAP) {
+    const byId = new Map(trees.map(t => [t.id, t])), have = new Set(files);
+    for (const r of parseCSV(await fs.readFile(MAP, "utf8"))) {
+      if (!CONF[r.jistota] || CONF[r.jistota] < CONF[MIN]) continue;
+      if (!have.has(r.soubor)) { skipped.push(`${r.soubor}: soubor chybí`); continue; }
+      const ts = r.strom_id.split(/\s+/).filter(Boolean).map(id => byId.get(id));
+      if (ts.some(t => !t)) { skipped.push(`${r.soubor}: strom ${r.strom_id} není v katalogu`); continue; }
+      jobs.push({ src: path.join(PHOTOS, r.soubor), name: r.soubor, trees: ts, kind: r.druh === "strom" ? "tree" : "fruit",
+        caption: (r.druh === "srovnání" ? "Srovnání plodů: " + r.strom + (r.zprava ? " – " + r.zprava : "") : r.zprava) || null,
+        author: r.autor || null, date: /^\d{4}-\d\d-\d\d$/.test(r.datum) ? r.datum : null });
+    }
+  }
+  for (const f of MAP ? [] : files) {
     const p = parseName(f); if (!p) { skipped.push(`${f}: chybí inv. č. na začátku názvu`); continue; }
     const ts = [...new Map(p.nums.flatMap(treesFor).map(t => [t.id, t])).values()];
     const unknown = p.nums.filter(n => !treesFor(n).length);
@@ -65,7 +99,7 @@ async function main() {
     if (ts.length) jobs.push({ src: path.join(PHOTOS, f), name: f, trees: ts, caption: p.caption });
   }
   console.log(`Souborů: ${files.length}, ke zpracování: ${jobs.length}, přiřazení ke stromům: ${jobs.reduce((s, j) => s + j.trees.length, 0)}`);
-  if (DRY) { for (const j of (process.env.ALL ? jobs : jobs.slice(0, 30))) console.log(`  ${j.name} → ${j.trees.map(t => t.inv).join(", ")} · ${j.caption ?? "–"}`); skipped.forEach(s => console.warn("  ! " + s)); return; }
+  if (DRY) { for (const j of (process.env.ALL ? jobs : jobs.slice(0, 30))) console.log(`  ${j.name} → ${j.trees.map(t => t.inv).join(", ")} [${j.kind || "tree"}] · ${j.author ?? ""} · ${(j.caption ?? "–").slice(0, 70)}`); skipped.forEach(s => console.warn("  ! " + s)); return; }
 
   /* ---------- převod ---------- */
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "oskeruse-foto-"));
@@ -83,7 +117,7 @@ async function main() {
         await run("magick", [base + ".webp", "-thumbnail", `${THUMB.px}x${THUMB.px}>`, "-quality", String(THUMB.q), base + ".t.webp"]);
         const { stdout } = await run("magick", ["identify", "-format", "%[EXIF:DateTimeOriginal]|%[EXIF:GPSLatitude]|%[EXIF:GPSLatitudeRef]|%[EXIF:GPSLongitude]|%[EXIF:GPSLongitudeRef]", j.src + "[0]"]).catch(() => ({ stdout: "" }));
         const [dt, la, laR, lo, loR] = stdout.split("|");
-        const date = dt && /^\d{4}:\d\d:\d\d/.test(dt) ? dt.slice(0, 10).replace(/:/g, "-") : null;
+        const date = dt && /^\d{4}:\d\d:\d\d/.test(dt) ? dt.slice(0, 10).replace(/:/g, "-") : (j.date || null);
         let lat = dms(la), lon = dms(lo); if (lat != null && /S/i.test(laR)) lat = -lat; if (lon != null && /W/i.test(loR)) lon = -lon;
         const gps = lat != null && lon != null && (lat || lon) ? { lat: +lat.toFixed(7), lon: +lon.toFixed(7) } : null;
         const { stdout: wh } = await run("magick", ["identify", "-format", "%w %h", base + ".webp"]);
@@ -93,8 +127,8 @@ async function main() {
           await fs.mkdir(dir, { recursive: true });
           await fs.copyFile(base + ".webp", path.join(dir, pid + ".webp"));
           await fs.copyFile(base + ".t.webp", path.join(dir, pid + ".t.webp"));
-          (added.get(t.id) || added.set(t.id, []).get(t.id)).push({ id: pid, kind: "tree", file: `foto/${t.id}/${pid}.webp`, thumb: `foto/${t.id}/${pid}.t.webp`,
-            caption: j.caption, date, w, h, author: null, gps, original: j.name });
+          (added.get(t.id) || added.set(t.id, []).get(t.id)).push({ id: pid, kind: j.kind || "tree", file: `foto/${t.id}/${pid}.webp`, thumb: `foto/${t.id}/${pid}.t.webp`,
+            caption: j.caption, date, w, h, author: j.author || null, gps, original: j.name });
         }
         await fs.rm(base + ".webp"); await fs.rm(base + ".t.webp");
       } catch (e) { skipped.push(`${j.name}: ${(e.stderr || e.message || "").toString().split("\n")[0]}`); }
