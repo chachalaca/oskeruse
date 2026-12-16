@@ -12,6 +12,7 @@
 // S --map se strom nebere z názvu souboru, ale z tabulky (CSV se středníky, sloupce soubor, strom_id, druh,
 // jistota, autor, datum, zprava). Importují se řádky s jistotou „vysoká“ (a se --min střední i „střední“);
 // druh „strom“ → fotka stromu, ostatní („plody“, „srovnání“) → fotka plodů. Popis = zpráva z chatu.
+// --kind fruit → fotky se uloží jako fotky plodů (výchozí je fotka stromu).
 // Fotky se převedou na WebP (max. 2048 px, q75 a náhled 400 px, q70) pomocí ImageMagick.
 // Opakované spuštění nic nezdvojí: id fotky je odvozené z obsahu souboru, stejné soubory se přeskočí.
 import fs from "node:fs/promises";
@@ -31,7 +32,8 @@ const args = process.argv.slice(2);
 const opt = k => { const i = args.indexOf("--" + k); return i >= 0 ? args[i + 1] : null; };
 const home = p => p && p.replace(/^~(?=\/)/, os.homedir());
 const CATALOG = home(opt("catalog") || "data"), PHOTOS = home(opt("photos")), DRY = args.includes("--dry-run");
-const MAP = home(opt("map")), MIN = opt("min") || "vysoká";
+const MAP = home(opt("map")), MIN = opt("min") || "vysoká", KIND = opt("kind") || "tree";
+if (!["tree", "fruit"].includes(KIND)) throw new Error("--kind musí být tree nebo fruit");
 const CONF = { "vysoká": 3, "střední": 2, "nízká": 1 };
 
 // jednoduché CSV (středníky, uvozovky "" uvnitř polí, volitelný BOM)
@@ -54,8 +56,12 @@ const stableId = (s, n = 8) => [...crypto.createHash("sha1").update(s).digest()]
 // "100, 98 Dlouhý vrch.JPG (2).JPG" → { nums: ["100","98"], caption: "Dlouhý vrch" }
 function parseName(f) {
   let s = f.normalize("NFC").replace(/(\.(jpe?g|png|webp|cr2|heic))+(\s*\(\d+\))?(\.(jpe?g|png|webp|cr2|heic))?$/i, "");
-  const m = s.match(/^\s*(\d+(?:\s*[,+]\s*\d+)*)\b\s*(.*)$/); if (!m) return null;
-  const nums = m[1].split(/\s*[,+]\s*/);
+  // číslo, za kterým následuje „.číslo“, je datum („60, 26.9.“), čtyřmístné 1900–2100 je rok („22, 2025“) – nejsou to inv. č.
+  const isYear = n => n.length === 4 && +n >= 1900 && +n <= 2100;
+  const m = s.match(/^\s*(\d+(?![\d.]\d))((?:\s*[,+]\s*\d+(?![\d]|\s*\.\s*\d))*)(.*)$/); if (!m || isYear(m[1])) return null;
+  const nums = [m[1], ...m[2].split(/\s*[,+]\s*/).filter(Boolean)].filter(n => !isYear(n));
+  const rest = m[2].split(/\s*[,+]\s*/).filter(n => n && isYear(n)).join(", ");
+  m[2] = (rest ? ", " + rest : "") + m[3];
   const caption = m[2].replace(/\s*\(\d+\)/g, "").replace(/\.(jpe?g)/gi, "").replace(/^\s*oskeruše\b[,\s]*/i, "").replace(/^[,\-–\s]+|[,\-–\s]+$/g, "").replace(/\s+/g, " ").trim();
   return { nums, caption: caption || null };
 }
@@ -80,13 +86,13 @@ async function main() {
   const files = (await fs.readdir(PHOTOS)).filter(f => /\.(jpe?g|png|webp|cr2)$/i.test(f) && !f.startsWith(".")).sort((a, b) => a.localeCompare(b, "cs", { numeric: true }));
   const jobs = [], skipped = [];
   if (MAP) {
-    const byId = new Map(trees.map(t => [t.id, t])), have = new Set(files);
+    const byId = new Map(trees.map(t => [t.id, t])), have = new Map(files.map(f => [f.normalize("NFC"), f])); // macOS: názvy mohou být v NFD
     for (const r of parseCSV(await fs.readFile(MAP, "utf8"))) {
       if (!CONF[r.jistota] || CONF[r.jistota] < CONF[MIN]) continue;
-      if (!have.has(r.soubor)) { skipped.push(`${r.soubor}: soubor chybí`); continue; }
+      const real = have.get((r.soubor || "").normalize("NFC")); if (!real) { skipped.push(`${r.soubor}: soubor chybí`); continue; }
       const ts = r.strom_id.split(/\s+/).filter(Boolean).map(id => byId.get(id));
       if (ts.some(t => !t)) { skipped.push(`${r.soubor}: strom ${r.strom_id} není v katalogu`); continue; }
-      jobs.push({ src: path.join(PHOTOS, r.soubor), name: r.soubor, trees: ts, kind: r.druh === "strom" ? "tree" : "fruit",
+      jobs.push({ src: path.join(PHOTOS, real), name: r.soubor, trees: ts, kind: r.druh === "strom" ? "tree" : "fruit",
         caption: (r.druh === "srovnání" ? "Srovnání plodů: " + r.strom + (r.zprava ? " – " + r.zprava : "") : r.zprava) || null,
         author: r.autor || null, date: /^\d{4}-\d\d-\d\d$/.test(r.datum) ? r.datum : null });
     }
@@ -96,7 +102,7 @@ async function main() {
     const ts = [...new Map(p.nums.flatMap(treesFor).map(t => [t.id, t])).values()];
     const unknown = p.nums.filter(n => !treesFor(n).length);
     if (unknown.length) skipped.push(`${f}: inv. č. ${unknown.join(", ")} není v katalogu${ts.length ? " (ostatním stromům přiřazeno)" : ""}`);
-    if (ts.length) jobs.push({ src: path.join(PHOTOS, f), name: f, trees: ts, caption: p.caption });
+    if (ts.length) jobs.push({ src: path.join(PHOTOS, f), name: f, trees: ts, caption: p.caption, kind: KIND });
   }
   console.log(`Souborů: ${files.length}, ke zpracování: ${jobs.length}, přiřazení ke stromům: ${jobs.reduce((s, j) => s + j.trees.length, 0)}`);
   if (DRY) { for (const j of (process.env.ALL ? jobs : jobs.slice(0, 30))) console.log(`  ${j.name} → ${j.trees.map(t => t.inv).join(", ")} [${j.kind || "tree"}] · ${j.author ?? ""} · ${(j.caption ?? "–").slice(0, 70)}`); skipped.forEach(s => console.warn("  ! " + s)); return; }
