@@ -168,6 +168,17 @@ check("poznatky: změna pásma přepočítá", (await page.$$eval("#insElev tr[d
 await page.select("#fArea", "Skalky"); await page.$eval("#fArea", e => e.dispatchEvent(new Event("change"))); await new Promise(r => setTimeout(r, 300));
 check("poznatky: reagují na filtr", (await page.$eval("#insNote", e => e.textContent)).includes("vybraných filtrem"));
 await page.click("#fReset");
+// pozorování plodů: přidání přes formulář v detailu stromu
+await page.type("#q", "V dolíku"); await new Promise(r => setTimeout(r, 400));
+await page.click("#list li[data-id]"); await page.waitForSelector("#fobsForm", { timeout: 10000 });
+const fobs0 = await page.$$eval("#fobsForm", f => f[0].closest("section").querySelectorAll("tr").length);
+await page.$eval("#fobsForm [name=weightTotal]", e => e.value = "123"); await page.$eval("#fobsForm [name=weightN]", e => e.value = "10");
+await page.$eval("#fobsForm [name=width]", e => e.value = "2.5"); await page.$eval("#fobsForm [name=length]", e => e.value = "2.9");
+await page.click("#fobsForm button"); await page.waitForFunction(n => document.querySelector("#fobsForm")?.closest("section").querySelectorAll("tr").length === n + 1, { timeout: 10000 }, fobs0).catch(() => {});
+const fobsTxt = await page.$eval("#fobsForm", f => f.closest("section").textContent);
+check("pozorování plodů přidáno", fobsTxt.includes("12,3 g") && fobsTxt.includes("2,5 × 2,9 cm"), `${fobs0} → ${fobsTxt.length} znaků`);
+await shot("10a-plody-pozorovani");
+await page.$eval("#q", e => { e.value = ""; e.dispatchEvent(new Event("input")); });
 await page.click('.tab[data-v="vCheck"]'); await new Promise(r => setTimeout(r, 400)); await shot("10-kontrola");
 
 check("nabídka aktualizace skrytá i na konci", await page.$eval("#upd", e => getComputedStyle(e).display === "none"));

@@ -71,7 +71,19 @@ Nejdřív `--dry-run` ukáže přiřazení bez zápisu:
 
 ```bash
 node tools/import-photos.mjs --catalog data --photos imports/Očíslované --dry-run
-``` Id stromů jsou odvozená z obsahu, takže opakovaný import dá stejný výsledek.
+```
+
+Když názvy souborů čísla stromů nenesou (např. export chatu z WhatsAppu), přiřazení dodá tabulka `--map`
+(CSV se středníky: `soubor`, `strom_id`, `druh`, `jistota`, `autor`, `datum`, `zprava`). Importují se řádky s jistotou
+„vysoká“, se `--min střední` i „střední“; druh „strom“ → fotka stromu, ostatní → fotka plodů, popis = zpráva z chatu:
+
+```bash
+node tools/import-photos.mjs --catalog data --photos "imports/WhatsApp Chat - Oskeruše, plody" \
+  --map "imports/WhatsApp Chat - Oskeruše, plody/fotky-plodu-stromy.csv" --min střední --dry-run
+```
+
+Hmotnost a rozměry plodů se u stromu ukládají jako pozorování (`fruitObs`: datum, autor, průměrná hmotnost z počtu
+vážených plodů, průměrná šířka × délka, poznámka, odkaz na fotku) – v detailu stromu v oddílu „Plody – hmotnost a rozměry“. Id stromů jsou odvozená z obsahu, takže opakovaný import dá stejný výsledek.
 Fotky se přiřazují podle inv. č. na začátku názvu souboru (`Stromy/…` = strom, `Plody/…` = plody).
 Výsledná složka `data/` je počáteční obsah sdílené složky katalogu – přesuňte ji do Syncthingu.
 

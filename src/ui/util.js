@@ -45,6 +45,10 @@ export function derive(rec) {
   t.cat = CATS.find(c => c[0] && (t.st.includes(c[0]) || (c[0] === "zaniklá" && t.st.includes("nenalezena"))))?.[0] || "";
   t.tg = typGroup(t.typ);
   t.photos = live(rec.photos);
+  t.fobs = live(rec.fruitObs).slice().sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+  // souhrn přes všechna pozorování (vážený počtem plodů)
+  const wavg = (k, n) => { const xs = t.fobs.filter(o => o[k] != null); const s = xs.reduce((a, o) => a + (o[n] || 1), 0); return s ? xs.reduce((a, o) => a + o[k] * (o[n] || 1), 0) / s : null; };
+  t.fruitW = wavg("weight", "weightN"); t.fruitWidth = wavg("width", "sizeN"); t.fruitLen = wavg("length", "sizeN");
   t.search = (t.invLbl + " " + t.name + " " + (t.note || "") + " " + t.area + " " + (t.cv || []).join(" ")).toLowerCase();
   return t;
 }

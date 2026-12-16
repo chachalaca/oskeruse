@@ -17,14 +17,14 @@ export const APP_MARKER = "oskeruse.json";
 export const DIRS = { tree: "stromy", orchard: "sady", photo: "foto" };
 
 // pole s identifikovanými položkami – slučují se po položkách
-const COLLECTIONS = { tree: ["measurements", "photos"], orchard: [] };
+const COLLECTIONS = { tree: ["measurements", "fruitObs", "photos"], orchard: [] };
 const META = new Set(["schema", "type", "id", "_ts", "updated", "updatedBy", "created", "createdBy", "history"]);
 const HISTORY_MAX = 60;
 
 // pořadí klíčů v souboru (pro čitelnost a stabilní diffy)
 const ORDER = {
   tree: ["schema", "type", "id", "inv", "name", "short", "area", "place", "cultivars", "lat", "lon", "acc", "alt", "altText",
-    "height", "crown", "habitat", "ripening", "status", "archived", "note", "measurements", "photos", "site", "legacy",
+    "height", "crown", "habitat", "ripening", "status", "archived", "note", "measurements", "fruitObs", "photos", "site", "legacy",
     "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
   orchard: ["schema", "type", "id", "name", "place", "lat", "lon", "altRange", "note", "genotypes", "rows", "layout",
     "archived", "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
@@ -50,7 +50,7 @@ export const nowISO = () => new Date().toISOString();
 export function emptyTree(id = newId()) {
   return { schema: SCHEMA, type: "tree", id, inv: null, name: "", short: "", area: "", place: null, cultivars: [],
     lat: null, lon: null, acc: null, alt: null, altText: null, height: null, crown: null, habitat: null, ripening: null,
-    status: [], archived: false, note: null, measurements: [], photos: [], site: null, _ts: {}, history: [] };
+    status: [], archived: false, note: null, measurements: [], fruitObs: [], photos: [], site: null, _ts: {}, history: [] };
 }
 export function emptyOrchard(id = newId()) {
   return { schema: SCHEMA, type: "orchard", id, name: "", place: null, lat: null, lon: null, altRange: null, note: null,
@@ -199,6 +199,20 @@ export function parseRecord(text, path) {
 }
 // převod starších verzí formátu (zatím jen jedna verze)
 function upgrade(r) { return r; }
+
+/* ---------------- pozorování plodů ---------------- */
+// Položka kolekce fruitObs: { id, date ("2026-09-20" nebo jen rok "2025"), author, weight (průměr g/plod),
+//   weightTotal (g), weightN (počet vážených plodů), width, length (průměr cm), sizeN (počet měřených plodů),
+//   note, photo (id fotky u stromu, volitelně) }
+// "100 g / 10" → průměr; vrací null, když nic nedává smysl
+export function fruitObsFrom({ date, author, weightTotal, weightN, width, length, sizeN, note, photo }, id = newId(8)) {
+  const num = v => (v === "" || v == null || !isFinite(+v) || +v <= 0) ? null : +v;
+  const wt = num(weightTotal), wn = num(weightN) ?? (wt != null ? 1 : null);
+  const o = { id, date: date || null, author: author || null, weight: wt != null && wn ? Math.round(wt / wn * 10) / 10 : null,
+    weightTotal: wt, weightN: wt != null ? wn : null, width: num(width), length: num(length), sizeN: num(sizeN), note: note || null, photo: photo || null };
+  if (o.width != null || o.length != null) o.sizeN = o.sizeN ?? 1; else o.sizeN = null;
+  return o.weight == null && o.width == null && o.length == null ? null : o;
+}
 
 // Syncthing pojmenovává konfliktní kopie "<jméno>.sync-conflict-20261121-101500-ABCDEFG.json"
 export const CONFLICT_RE = /^(.+?)\.sync-conflict-\d{8}-\d{6}-[A-Z0-9]{7}(\.[^.]+)?$/;

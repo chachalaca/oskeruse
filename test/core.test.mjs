@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { emptyTree, applyPatch, mergeRecords, parseCirc, parseCoords, live, serialize, parseRecord, conflictBase, validateTree } from "../src/core/model.js";
+import { emptyTree, applyPatch, mergeRecords, parseCirc, parseCoords, live, serialize, parseRecord, conflictBase, validateTree, fruitObsFrom } from "../src/core/model.js";
 import { Repo } from "../src/core/repo.js";
 import { NodeDir } from "../tools/nodefs.mjs";
 
@@ -52,6 +52,19 @@ test("slučování: smazaná položka se nevrátí", () => {
   const b = applyPatch(base, { name: "jiná změna" }, "b", "2026-02-02T00:00:00Z").rec;
   assert.deepEqual(live(mergeRecords(a, b).measurements).map(m => m.id), ["m2"]);
   assert.deepEqual(live(mergeRecords(b, a).measurements).map(m => m.id), ["m2"]);
+});
+
+test("pozorování plodů: průměr a slučování po položkách", () => {
+  const o = fruitObsFrom({ date: "2026-09-20", weightTotal: "81", weightN: "10", author: "Míra" }, "o1");
+  assert.equal(o.weight, 8.1); assert.equal(o.weightN, 10); assert.equal(o.width, null); assert.equal(o.sizeN, null);
+  assert.equal(fruitObsFrom({ weightTotal: "", width: "0" }), null);
+  const s = fruitObsFrom({ width: 2.4, length: 2.8, sizeN: 18 }, "o2"); assert.equal(s.weight, null); assert.equal(s.sizeN, 18);
+  const base = applyPatch(emptyTree("t1"), { name: "x" }, "a", "2026-01-01T00:00:00Z").rec;
+  const a = applyPatch(base, { fruitObs: [o] }, "a", "2026-01-02T00:00:00Z").rec;
+  const b = applyPatch(base, { fruitObs: [s] }, "b", "2026-01-03T00:00:00Z").rec;
+  const m = mergeRecords(a, b);
+  assert.deepEqual(live(m.fruitObs).map(x => x.id).sort(), ["o1", "o2"]);
+  assert.ok(serialize(m).indexOf('"fruitObs"') > serialize(m).indexOf('"measurements"'));
 });
 
 test("serializace je stabilní a čitelná zpět", () => {
