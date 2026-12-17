@@ -98,10 +98,72 @@ async function siteBPEJ(t) {
   if (Object.keys(cnt).length > 1) b.alt = Object.keys(cnt).filter(k => k !== best).map(k => (decodeBPEJ(k) || { kod: k }).kod);
   return b;
 }
+// Open-Meteo (archiv) má přísný limit požadavků (HTTP 429) a data z modelu s mřížkou cca 8 × 11 km – pro každé
+// místo vrací řadu nejbližšího bodu mřížky. Proto: 1) lehkým dotazem (1 den, 1 veličina) se zjistí bod mřížky
+// pro přesnou polohu stromu, 2) celá 15letá řada se stáhne jednou pro každý bod mřížky s pevnou referenční výškou
+// a teplota se pro strom přepočte gradientem 0,65 °C / 100 m (stejně jako to dělá Open-Meteo s parametrem elevation).
+// Výsledek je tedy stejný jako při dotazu pro každý strom zvlášť. Požadavky jdou po jednom, při 429 se čeká
+// a opakuje; body mřížky i řady se pamatují v IndexedDB.
+const MET_REF = 300, LAPSE = 0.0065, metCells = new Map();
+let metChain = Promise.resolve(), metLast = 0;
+const metGrids = new Map();
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function metQueue(fn) { const p = metChain.then(fn); metChain = p.catch(() => {}); return p; }
+async function metFetch(url, minGap = 1200) {
+  let wait = 8000;
+  for (let i = 0; i < 6; i++) {
+    const gap = minGap - (Date.now() - metLast); if (gap > 0) await sleep(gap);
+    metLast = Date.now();
+    const c = new AbortController(), tm = setTimeout(() => c.abort(), 30000);
+    let r; try { r = await fetch(url, { signal: c.signal }); } catch (e) { clearTimeout(tm); if (i >= 2) throw e; await sleep(2000); continue; }
+    clearTimeout(tm);
+    if (r.status === 429 || r.status >= 500) {
+      const ra = +r.headers.get("retry-after"); await sleep(ra > 0 ? ra * 1000 : wait); wait = Math.min(wait * 2, 90000); continue;
+    }
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }
+  throw new Error("HTTP 429 – limit požadavků, zkuste to později");
+}
+async function idbKv() { try { return (await import("./idb.js")).kv; } catch (e) { return null; } }
+// bod mřížky modelu pro přesnou polohu (lehký dotaz)
+async function metGrid(lat, lon) {
+  const la = lat.toFixed(4), lo = lon.toFixed(4), key = `metgrid|${la},${lo}`;
+  if (!metGrids.has(key)) {
+    const p = (async () => {
+      const kv = await idbKv(); try { const c = kv && await kv.get(key); if (c && c.lat != null) return c; } catch (e) {}
+      const j = await metQueue(() => metFetch(`${SVC.meteo}?latitude=${la}&longitude=${lo}&start_date=${CLIM_Y[1]}-01-01&end_date=${CLIM_Y[1]}-01-01&daily=temperature_2m_min`, 250));
+      if (!j || j.latitude == null) throw new Error("bod mřížky nezjištěn");
+      const g = { lat: j.latitude, lon: j.longitude };
+      try { kv && await kv.set(key, g); } catch (e) {}
+      return g;
+    })();
+    p.catch(() => metGrids.delete(key)); metGrids.set(key, p);
+  }
+  return metGrids.get(key);
+}
+// 15letá řada pro bod mřížky (dotaz přímo na souřadnice bodu vrátí tentýž bod)
+async function metCell(g) {
+  const la = g.lat.toFixed(5), lo = g.lon.toFixed(5), key = `met|${CLIM_Y[0]}-${CLIM_Y[1]}|${la},${lo}`;
+  if (!metCells.has(key)) {
+    const p = (async () => {
+      const kv = await idbKv(); try { const c = kv && await kv.get(key); if (c && c.time) return c; } catch (e) {}
+      const url = `${SVC.meteo}?latitude=${la}&longitude=${lo}&elevation=${MET_REF}&start_date=${CLIM_Y[0]}-01-01&end_date=${CLIM_Y[1]}-12-31&daily=temperature_2m_min,precipitation_sum&timezone=Europe%2FPrague`;
+      const j = await metQueue(() => metFetch(url));
+      if (!j || !j.daily || !j.daily.time) throw new Error("žádná data");
+      const c = { time: j.daily.time, tmin: j.daily.temperature_2m_min, pr: j.daily.precipitation_sum };
+      try { kv && await kv.set(key, c); } catch (e) {}
+      return c;
+    })();
+    p.catch(() => metCells.delete(key)); metCells.set(key, p);
+  }
+  return metCells.get(key);
+}
 async function siteClimate(t, terrP) {
   let el = t.alt ?? 300; try { const r = await terrP; el = Math.round(r.elev); } catch (e) {}
-  const url = `${SVC.meteo}?latitude=${t.lat.toFixed(4)}&longitude=${t.lon.toFixed(4)}&elevation=${el}&start_date=${CLIM_Y[0]}-01-01&end_date=${CLIM_Y[1]}-12-31&daily=temperature_2m_min,precipitation_sum&timezone=Europe%2FPrague`;
-  let j; try { j = await retry(() => fetchJSON(url), 2); } catch (e) { throw new Error("Open-Meteo neodpovídá (" + e.message + ")"); }
+  let c, g; try { g = await metGrid(t.lat, t.lon); c = await metCell(g); } catch (e) { throw new Error("Open-Meteo neodpovídá (" + e.message + ")"); }
+  const dT = (MET_REF - el) * LAPSE;
+  const j = { daily: { time: c.time, precipitation_sum: c.pr, temperature_2m_min: c.tmin && c.tmin.map(v => v == null ? null : Math.round((v + dT) * 10) / 10) } };
   if (!j || !j.daily) throw new Error("žádná data");
   const T = j.daily.time, tmin = j.daily.temperature_2m_min, pr = j.daily.precipitation_sum, years = {};
   T.forEach((d, k) => {
@@ -115,7 +177,7 @@ async function siteClimate(t, terrP) {
   if (!yp.length && !yt.length) throw new Error("neúplná data");
   const n = Math.max(1, yt.length), lasts = yt.map(y => y.last).filter(v => v != null);
   return { precip: yp.length ? yp.reduce((s, y) => s + y.p, 0) / yp.length : null, prob: yt.length ? yt.filter(y => y.late).length / n : null, lateN: yt.length ? yt.reduce((s, y) => s + y.lateN, 0) / n : null,
-    last: lasts.length ? lasts.reduce((a, b) => a + b, 0) / lasts.length : null, years: yt.length, elev: el };
+    last: lasts.length ? lasts.reduce((a, b) => a + b, 0) / lasts.length : null, years: yt.length, elev: el, grid: [g.lat, g.lon] };
 }
 export function computeRisk(c, r) {
   if (!c || c.prob == null) return null;

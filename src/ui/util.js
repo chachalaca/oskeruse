@@ -9,7 +9,7 @@ export const app = {
 };
 export const $ = id => document.getElementById(id);
 export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-export const fmt1 = v => v.toFixed(1).replace(".", ",");
+export const fmt1 = v => v == null || !isFinite(v) ? "—" : v.toFixed(1).replace(".", ",");
 export const fmtN = v => v == null ? "—" : String(Math.round(v * 10) / 10).replace(".", ",");
 export const plural = (n, a, b, c) => `${n} ${n === 1 ? a : n > 1 && n < 5 ? b : c}`;
 export function txtOn(c) { let r, g, b; if (c.startsWith("rgb")) { [r, g, b] = c.match(/\d+/g).map(Number); } else { r = parseInt(c.slice(1, 3), 16); g = parseInt(c.slice(3, 5), 16); b = parseInt(c.slice(5, 7), 16); } return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? "#222" : "#fff"; }

@@ -321,10 +321,13 @@ async function ensureSite(t, force) {
   if (!t.has) return;
   const key = siteKey(t); if (siteBusy[key]) return;
   let cur = siteFor(t);
-  if (cur && !force && (cur.at || SITE_PARTS.every(p => cur[p] && !cur[p].err))) return; // už zjištěno (případné chyby jen na vyžádání)
+  // klima z Open-Meteo často selže jen dočasně (limit požadavků) – zkusí se znovu samo, nejdřív po 10 minutách
+  const climRetry = cur && cur.clim && cur.clim.err && (!cur.at || Date.now() - Date.parse(cur.at) > 6e5);
+  if (cur && !force && !climRetry && (cur.at || SITE_PARTS.every(p => cur[p] && !cur[p].err))) return; // už zjištěno (ostatní chyby jen na vyžádání)
   if (!navigator.onLine) return;
   cur = { ...(cur || {}) };
   if (force) SITE_PARTS.forEach(p => { if (cur[p] && cur[p].err) delete cur[p]; });
+  else if (climRetry) delete cur.clim;
   siteBusy[key] = 1; renderSiteBlocks(t);
   const S = await fetchSite(t, cur, (p, v, S) => { siteMem[key] = { ...S }; if (app.sel === t.id) renderSiteBlocks(app.byId[t.id] || t); });
   delete siteBusy[key];
@@ -507,7 +510,7 @@ export function renderDetail() {
 const fmtD = d => !d ? "?" : /^\d{4}$/.test(d) ? d : new Date(d).toLocaleDateString("cs-CZ");
 function fruitObsSection(t, ro) {
   if (!t.fobs.length && ro) return "";
-  const sum = [t.fruitW != null ? `průměrný plod <b>${fmt1(t.fruitW)} g</b>` : "", t.fruitWidth != null ? `<b>${fmt1(t.fruitWidth)} × ${fmt1(t.fruitLen)} cm</b> (šířka × délka)` : "", t.fruitSugar != null ? `cukernatost <b>${fmt1(t.fruitSugar)} %</b>` : ""].filter(Boolean).join(" · ");
+  const sum = [t.fruitW != null ? `průměrný plod <b>${fmt1(t.fruitW)} g</b>` : "", t.fruitWidth != null ? `<b>${fmt1(t.fruitWidth)}${t.fruitLen != null ? ` × ${fmt1(t.fruitLen)}` : ""} cm</b> (šířka${t.fruitLen != null ? " × délka" : ""})` : "", t.fruitSugar != null ? `cukernatost <b>${fmt1(t.fruitSugar)} %</b>` : ""].filter(Boolean).join(" · ");
   return `<section><h4>Plody – hmotnost a rozměry</h4>
    ${t.fobs.length ? `${t.fobs.length > 1 && sum ? `<div style="font-size:12.5px;margin-bottom:4px">Ze všech pozorování: ${sum}</div>` : ""}<table class="meas fobs">${t.fobs.map(o => `<tr><td style="white-space:nowrap">${fmtD(o.date)}</td>
      <td><div class="fobs-v">${[
