@@ -316,3 +316,27 @@ td.ins-chips i{font-style:normal;font-size:11.5px;padding:1px 7px;border-radius:
 .ins table.ins-tbl{display:block;overflow-x:auto;max-width:100%}
 .ins .ins-scroll table.ins-tbl{display:table}
 .ins table.ins-tbl td.wrap{white-space:normal;min-width:180px}
+
+/* plody v kostce */
+.fcard .fchips i{font-style:normal;font-size:11.5px;background:#f3ead6;border-radius:9px;padding:1px 7px;margin:0 4px 3px 0;display:inline-block}
+.fstrip{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:6px}
+.fstrip button{border:0;padding:0;background:none;cursor:pointer;width:52px;height:52px;border-radius:5px;overflow:hidden}
+.fstrip img{width:100%;height:100%;object-fit:cover;display:block}
+
+/* ke kontrole */
+.rv-item{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);max-width:900px}
+.rv-item.resolved{opacity:.75}
+.rv-img{flex:0 0 96px;width:96px;height:96px;border:0;padding:0;border-radius:6px;overflow:hidden;background:#f1ece0;cursor:zoom-in;display:flex;align-items:center;justify-content:center}
+.rv-img img{width:100%;height:100%;object-fit:cover}
+.rv-q{font:600 34px var(--serif);color:var(--muted);cursor:default}
+.rv-body{flex:1;min-width:0;font-size:13px}
+.rv-hint{margin:3px 0;color:#444}
+.rv-cands{display:flex;flex-wrap:wrap;gap:4px 6px;margin:6px 0 4px;align-items:center}
+.rv-c{font-size:12px;border:1px solid var(--line);border-radius:12px;padding:1px 8px 1px 4px;background:#fff;cursor:pointer;display:inline-flex;align-items:center;gap:3px}
+.rv-c.on{background:#f3dfd3;border-color:var(--accent)}
+.rv-pick,.rv-note{font:inherit;font-size:12px;padding:3px 6px;border:1px solid var(--line);border-radius:5px;width:220px}
+.rv-btns{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}
+.rv-btns a,.rv-done a{color:var(--accent);cursor:pointer}
+.rv-done{margin-top:4px;color:var(--accent2)}
+label.chk{flex-direction:row !important;align-items:center;gap:6px;align-self:end}
+.yrs{margin:4px 0 8px}

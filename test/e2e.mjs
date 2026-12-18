@@ -11,10 +11,18 @@ const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/M
 await fs.mkdir(SHOTS, { recursive: true });
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".webp": "image/webp", ".webmanifest": "application/manifest+json" };
 async function walk(d, pre = "") { const o = []; for (const e of await fs.readdir(d, { withFileTypes: true })) { if (e.name.startsWith(".")) continue; e.isDirectory() ? o.push(...await walk(path.join(d, e.name), pre + e.name + "/")) : o.push(pre + e.name); } return o; }
+// test hromadného doplnění: 3 stromům se při servírování odebere klima, Poznatky ho mají doplnit
+const NOCLIM = new Map();
+for (const f of (await fs.readdir(path.join(DATA, "stromy"))).filter(f => f.endsWith(".json")).sort()) {
+  if (NOCLIM.size >= 3) break;
+  const r = JSON.parse(await fs.readFile(path.join(DATA, "stromy", f), "utf8"));
+  if (!r.archived && r.lat != null && r.site && r.site.key === `${r.lat},${r.lon}` && r.site.clim && !r.site.clim.err && r.site.terr) { delete r.site.clim; delete r.site.risk; NOCLIM.set("stromy/" + f, JSON.stringify(r, null, 1) + "\n"); }
+}
 const srv = http.createServer(async (req, res) => {
   const p = decodeURIComponent(new URL(req.url, "http://x").pathname);
   if (p === "/__seed") { res.writeHead(200, { "content-type": "text/html" }); res.end("<!doctype html><title>seed</title>"); return; }
-  if (p === "/__list") { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify((await walk(DATA)).filter(f => /^(oskeruse\.json$|analyza-okoli\.json$|stromy\/|sady\/|foto\/)/.test(f)))); return; }
+  if (p === "/__list") { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify((await walk(DATA)).filter(f => /^(oskeruse\.json$|analyza-okoli\.json$|ke-kontrole\.json$|stromy\/|sady\/|foto\/)/.test(f)))); return; }
+  if (p.startsWith("/__data/") && NOCLIM.has(p.slice(8))) { res.writeHead(200, { "content-type": "application/json" }); res.end(NOCLIM.get(p.slice(8))); return; }
   const f = p.startsWith("/__data/") ? path.join(DATA, p.slice(8)) : path.join(DIST, p === "/" ? "index.html" : p);
   try { const b = await fs.readFile(f); res.writeHead(200, { "content-type": types[path.extname(f)] || "application/octet-stream" }); res.end(b); } catch { res.writeHead(404).end(); }
 }).listen(+(process.env.PORT || 0));
@@ -61,7 +69,8 @@ await page.goto(BASE + "/index.html");
 await page.waitForFunction(() => document.querySelectorAll("#list li[data-id]").length > 100 && document.getElementById("welcome").hidden, { timeout: 60000 });
 const cold = Date.now() - t0;
 const nTrees = await page.$eval("#sAll", e => +e.textContent);
-check("první načtení katalogu", nTrees === 744, `${nTrees} stromů za ${cold} ms`);
+const nFiles = (await fs.readdir(path.join(DATA, "stromy"))).filter(f => f.endsWith(".json")).length;
+check("první načtení katalogu", nTrees === nFiles, `${nTrees} stromů za ${cold} ms`);
 await new Promise(r => setTimeout(r, 1500)); await shot("01-mapa");
 
 // 3) opětovné načtení z mezipaměti
@@ -89,11 +98,11 @@ await page.keyboard.press("Escape");
 // 5) přidání měření → zápis do souboru
 const selId = await page.evaluate(() => location.hash.split("=")[1]);
 await page.$eval("#measForm", f => f.closest("details").open = true);
-await page.$eval("#measForm [name=text]", e => e.value = "119");
+await page.$eval("#measForm [name=text]", e => e.value = "119; 40+30, výmladky 12");
 await page.click("#measForm button");
-await page.waitForFunction(() => [...document.querySelectorAll("#detail .meas td.num")].some(td => td.textContent.includes("119")), { timeout: 10000 });
+await page.waitForFunction(() => [...document.querySelectorAll("#detail .meas td.num")].some(td => td.textContent.includes("119; 40+30")), { timeout: 10000 });
 const disk = await page.evaluate(async id => JSON.parse(await (await (await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getDirectoryHandle("stromy")).getFileHandle(id + ".json")).getFile()).text()), selId);
-check("měření uloženo do souboru", disk.measurements.some(m => m.text === "119" && m.author === "Testér") && disk.updatedBy === "Testér");
+check("měření uloženo do souboru", disk.measurements.some(m => m.author === "Testér" && JSON.stringify(m.members) === "[[119],[40,30]]" && JSON.stringify(m.stems) === "[119]" && m.eq === 119 && JSON.stringify(m.sprouts) === "[12]") && disk.updatedBy === "Testér");
 
 // 6) změna zvenku (jako ze Syncthingu) → aplikace ji načte
 await page.evaluate(async id => {
@@ -138,13 +147,20 @@ await page.click("#newTree"); await page.waitForSelector("#tf");
 await page.type("#tf [name=short]", "Testovací strom");
 await page.type("#tf [name=area]", "Testov");
 await page.type("#tf [name=gps]", "50.5272,14.0109");
+await page.type("#tf [name=habitat]", "LVP");
+await page.select("#tf [name=ripeFrom]", "29"); await page.select("#tf [name=ripeTo]", "30");
+await page.type("#tf [name=ripening]", "padá dlouho");
 await new Promise(r => setTimeout(r, 200));
 const dupWarn = await page.$eval("#tfMsgs", e => e.textContent);
 check("upozornění na blízký strom", dupWarn.includes("Do 30 m"), dupWarn.slice(0, 80));
 await shot("07-novy-strom");
+const sAll0 = await page.$eval("#sAll", e => +e.textContent);
 await page.click("#tfSave");
 await page.waitForFunction(() => document.querySelector("#detail h2")?.textContent === "Testovací strom", { timeout: 10000 }).catch(() => {});
-check("nový strom založen", await page.$eval("#sAll", e => +e.textContent) === 745);
+check("nový strom založen", await page.$eval("#sAll", e => +e.textContent) === sAll0 + 1);
+const newDisk = await page.evaluate(async () => { const id = location.hash.split("=")[1]; return JSON.parse(await (await (await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getDirectoryHandle("stromy")).getFileHandle(decodeURIComponent(id) + ".json")).getFile()).text()); });
+check("formulář: typ, polykormon a zrání uloženy", newDisk.habitat === "LV" && newDisk.poly === true && newDisk.ripening === "padá dlouho" && newDisk.ripe && newDisk.ripe.from === 29 && newDisk.ripe.to === 30, JSON.stringify({ h: newDisk.habitat, p: newDisk.poly, r: newDisk.ripening, z: newDisk.ripe }));
+check("detail: doba zrání", (await page.$eval("#detail", d => d.textContent)).includes("kon. IX. – zač. X."));
 
 // 11) tabulka, přehled, kontrola dat
 await page.click('.tab[data-v="vTbl"]'); await new Promise(r => setTimeout(r, 400)); await shot("08-tabulka");
@@ -161,10 +177,25 @@ await page.setViewport({ width: 1440, height: 6400 }); await shot("09b-poznatky"
 check("poznatky: přírůstek, lokality, výška", await page.evaluate(() => !!document.querySelector("#insGrowthC path") && document.querySelectorAll("#insLoc tr[data-area]").length > 5 && document.querySelectorAll("#insElev tr[data-alt]").length > 3),
   await page.evaluate(() => document.querySelector("#insGrowth .kpi b")?.textContent));
 await page.select("#insBand", "100"); await new Promise(r => setTimeout(r, 200));
+if (NOCLIM.size) {
+  const before = await page.$eval("#insSite .ins-fill", e => e.textContent);
+  await page.click("#insFill");
+  await page.waitForFunction(() => !/Zjišťuji/.test(document.querySelector("#insSite .ins-fill")?.textContent || "Zjišťuji"), { timeout: 180000 }).catch(() => {});
+  const ids = [...NOCLIM.keys()].map(k => k.slice(7, -5));
+  const got = await page.evaluate(async ids => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getDirectoryHandle("stromy"); const out = [];
+    for (const id of ids) { const r = JSON.parse(await (await (await d.getFileHandle(id + ".json")).getFile()).text()); out.push(r.site && r.site.clim && !r.site.clim.err && r.site.clim.prob != null && Array.isArray(r.site.clim.grid)); } return out; }, ids);
+  check("hromadné doplnění: klima zjištěno a uloženo", got.every(Boolean), `${before.trim().replace(/\s+/g, " ").slice(0, 60)} → ${got.join(",")}`);
+}
 check("poznatky: stanoviště a plody", await page.evaluate(() => !!document.querySelector("#insSite .ins-fill") && document.querySelectorAll("#insFruit tr[data-sel]").length > 20 && !!document.querySelector("#insRipeC circle")),
   await page.evaluate(() => document.querySelector("#insSite .ins-fill")?.textContent.trim().replace(/\s+/g, " ").slice(0, 90)));
 await page.click('#insFruit [data-trait="velké"]'); await new Promise(r => setTimeout(r, 200));
-check("poznatky: filtr vlastnosti plodů", (await page.$$eval("#insFruit tr[data-sel]", a => a.length)) < 12);
+check("poznatky: klima × zrání", await page.$$eval("#insClimC circle", a => a.length) > 30 && (await page.$eval("#insClim", e => e.textContent)).includes("Plodnost"), await page.$$eval("#insClimC circle", a => a.length) + " teček");
+check("poznatky: kandidáti podle měření", await page.$$eval("#insFruit h4", hs => { const h = hs.find(x => /Kandidáti k množení podle měření/.test(x.textContent)); const t = h && h.parentElement.querySelector(".ins-scroll table"); return t ? t.querySelectorAll("tr[data-sel]").length : 0; }) > 20);
+await page.$eval("#insCW", e => { e.value = "12"; e.dispatchEvent(new Event("change")); }); await new Promise(r => setTimeout(r, 200));
+const candW = await page.$$eval("#insFruit .ins-scroll", s => [...s[0].querySelectorAll("tr[data-sel] td:nth-child(3)")].map(td => parseFloat(td.textContent.replace(",", "."))));
+check("poznatky: filtr hmotnosti kandidátů", candW.length > 0 && candW.every(v => v >= 12), candW.join(" "));
+await page.$eval("#insCW", e => { e.value = ""; e.dispatchEvent(new Event("change")); }); await new Promise(r => setTimeout(r, 200));
+check("poznatky: filtr vlastnosti plodů", (await page.$$eval("#insFruit .ins-scroll", s => s[s.length - 1].querySelectorAll("tr[data-sel]").length)) < 12);
 check("poznatky: změna pásma přepočítá", (await page.$$eval("#insElev tr[data-alt]", a => a.length)) <= 5);
 await page.select("#fArea", "Skalky"); await page.$eval("#fArea", e => e.dispatchEvent(new Event("change"))); await new Promise(r => setTimeout(r, 300));
 check("poznatky: reagují na filtr", (await page.$eval("#insNote", e => e.textContent)).includes("vybraných filtrem"));
@@ -179,10 +210,32 @@ await page.$eval("#fobsForm [name=weightTotal]", e => e.value = "123"); await pa
 await page.$eval("#fobsForm [name=sugar]", e => e.value = "19.5"); await page.$eval("#fobsForm [name=width]", e => e.value = "2.5"); await page.$eval("#fobsForm [name=length]", e => e.value = "2.9");
 await page.click("#fobsForm button"); await page.waitForFunction(n => document.querySelector("#fobsForm")?.closest("section").querySelectorAll("tr").length === n + 1, { timeout: 10000 }, fobs0).catch(() => {});
 const fobsTxt = await page.$eval("#fobsForm", f => f.closest("section").textContent);
-check("pozorování plodů přidáno", fobsTxt.includes("12,3 g") && fobsTxt.includes("2,5 × 2,9 cm") && fobsTxt.includes("19,5 %"), `${fobs0} → ${fobsTxt.length} znaků`);
+check("pozorování plodů přidáno", fobsTxt.includes("12,3 g") && fobsTxt.includes("2,5 × 2,9 cm") && fobsTxt.includes("19,5 °Bx"), `${fobs0} → ${fobsTxt.length} znaků`);
 await shot("10a-plody-pozorovani");
+check("detail: porovnání let", await page.$$eval("#detail .yrs svg circle", a => a.length) >= 2 && /mediánem|mediánu/.test(await page.$eval("#detail", d => d.querySelector(".yrs")?.textContent || "")));
+check("plody v kostce v detailu", await page.$eval("#detail", d => !!d.querySelector(".fcard") && /Změřeno/.test(d.querySelector(".fcard").textContent) && d.querySelectorAll(".fcard .fstrip button").length > 0));
 await page.$eval("#q", e => { e.value = ""; e.dispatchEvent(new Event("input")); });
-await page.click('.tab[data-v="vCheck"]'); await new Promise(r => setTimeout(r, 400)); await shot("10-kontrola");
+await page.click('.tab[data-v="vCheck"]'); await page.waitForSelector("#reviewWrap .rv-item", { timeout: 10000 }).catch(() => {}); await new Promise(r => setTimeout(r, 800)); await shot("10-kontrola");
+const rv0 = await page.$$eval("#reviewWrap .rv-item:not(.resolved)", a => a.length);
+check("ke kontrole: položky z importů", rv0 > 50, rv0 + " položek");
+const pc0 = await page.$$eval("#polyWrap [data-poly][data-v='1']", a => a.length);
+check("polykormon: seznam kandidátů", pc0 > 20, pc0 + " stromů");
+await page.click("#polyWrap [data-poly][data-v='1']"); await page.waitForFunction(n => document.querySelectorAll("#polyWrap [data-poly][data-v='1']").length === n - 1, { timeout: 10000 }, pc0).catch(() => {});
+check("polykormon: uložení znaku", (await page.$$eval("#polyWrap [data-poly][data-v='1']", a => a.length)) === pc0 - 1);
+if (rv0) {
+  const first = await page.$eval("#reviewWrap .rv-item [data-rvc]", c => ({ item: c.dataset.rvc, tree: c.value, name: c.parentElement.textContent.split(" · ").slice(1).join(" · ").trim() }));
+  const photosOf = async () => { await page.$eval("#q", (e, v) => { e.value = v; e.dispatchEvent(new Event("input")); }, first.name); await new Promise(r => setTimeout(r, 400));
+    await page.click(`#list li[data-id="${first.tree}"]`); await new Promise(r => setTimeout(r, 500));
+    const n = await page.$$eval("#detail [data-ph]", a => new Set(a.map(b => b.dataset.ph)).size);
+    await page.$eval("#q", e => { e.value = ""; e.dispatchEvent(new Event("input")); }); await page.click('.tab[data-v="vCheck"]'); await new Promise(r => setTimeout(r, 600)); return n; };
+  const ph0 = await photosOf();
+  await page.click(`#reviewWrap [data-rvc="${first.item}"][value="${first.tree}"]`); await new Promise(r => setTimeout(r, 300));
+  await page.click(`#reviewWrap [data-rvassign="${first.item}"]`);
+  await page.waitForFunction(n => document.querySelectorAll("#reviewWrap .rv-item:not(.resolved)").length === n - 1, { timeout: 15000 }, rv0).catch(() => {});
+  const rv1 = await page.$$eval("#reviewWrap .rv-item:not(.resolved)", a => a.length);
+  const ph1 = await photosOf();
+  check("ke kontrole: přiřazení fotky ke stromu", rv1 === rv0 - 1 && ph1 === ph0 + 1, `${rv0} → ${rv1}, fotek ${ph0} → ${ph1}`);
+}
 
 check("nabídka aktualizace skrytá i na konci", await page.$eval("#upd", e => getComputedStyle(e).display === "none"));
 console.log(errors.length ? "Chyby v konzoli:\n  " + errors.join("\n  ") : "Žádné chyby v konzoli.");

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { emptyTree, applyPatch, mergeRecords, parseCirc, parseCoords, live, serialize, parseRecord, conflictBase, validateTree, fruitObsFrom } from "../src/core/model.js";
+import { emptyTree, applyPatch, mergeRecords, parseCirc, circText, parseCoords, live, serialize, parseRecord, conflictBase, validateTree, fruitObsFrom, parseHabitat } from "../src/core/model.js";
 import { Repo } from "../src/core/repo.js";
 import { NodeDir } from "../tools/nodefs.mjs";
 
@@ -14,6 +14,15 @@ test("obvod kmene", () => {
   assert.equal(parseCirc("105+97+36").eq, 147);
   assert.equal(parseCirc("cca 200").approx, true);
   assert.equal(parseCirc(""), null);
+  assert.deepEqual(parseCirc("12,18,32").stems, [12, 18, 32]);
+  assert.deepEqual(parseCirc("47a54").stems, [47, 54]);
+  assert.equal(parseCirc("do 20 cm").bound, "max");
+  const g = parseCirc("33; 66; 72+20; 49+52");
+  assert.deepEqual(g.members, [[33], [66], [72, 20], [49, 52]]); assert.deepEqual(g.stems, [72, 20]); assert.equal(g.eq, 75);
+  const v = parseCirc("190, výmladky 29+37");
+  assert.deepEqual(v.stems, [190]); assert.deepEqual(v.sprouts, [29, 37]); assert.equal(v.eq, 190);
+  assert.equal(circText(v), "190, výmladky 29+37"); assert.equal(circText(g), "33; 66; 72+20; 49+52"); assert.equal(circText(parseCirc("do 20")), "do 20");
+  assert.deepEqual(parseCirc("neměřeno").stems, []);
 });
 
 test("souřadnice v různých formátech", () => {
@@ -66,6 +75,26 @@ test("pozorování plodů: průměr a slučování po položkách", () => {
   const m = mergeRecords(a, b);
   assert.deepEqual(live(m.fruitObs).map(x => x.id).sort(), ["o1", "o2"]);
   assert.ok(serialize(m).indexOf('"fruitObs"') > serialize(m).indexOf('"measurements"'));
+});
+
+test("strukturovaná doba zrání", async () => {
+  const { parseRipe, ripeLabel } = await import("../src/core/fruit.js");
+  const L = (t, o) => ripeLabel(parseRipe(t, o));
+  assert.equal(L("pol. 9"), "pol. IX."); assert.equal(L("IX."), "IX."); assert.equal(L("zač. X"), "zač. X.");
+  assert.equal(L("konec září, zač. října", { strict: true }), "kon. IX. – zač. X.");
+  assert.equal(L("přelom srpna a září", { strict: true }), "kon. VIII. – zač. IX.");
+  assert.equal(L("od 2. poloviny září", { strict: true }), "pol. IX. – kon. IX.");
+  assert.equal(L("zraje do pol. září", { strict: true }), "zač. IX. – pol. IX.");
+  assert.equal(L("Krásné plody, 16.9.2023", { strict: true }), "");
+  assert.equal(L("VIII–IX největší"), "kon. VIII. – zač. IX.");
+});
+
+test("typ stanoviště podle metodiky", () => {
+  assert.equal(parseHabitat("LV").main, "L"); assert.equal(parseHabitat("LV").label, "lesní · výstavek"); assert.equal(parseHabitat("SE").main, "S"); assert.ok(parseHabitat("VLP").poly); assert.equal(parseHabitat("VLP").clean, "VL");
+  assert.equal(parseHabitat("P").clean, null); assert.equal(parseHabitat("P").main, "");
+  assert.equal(parseHabitat("EL").label, "ekotonový · lesní");
+  assert.equal(parseHabitat(null), null);
+  assert.deepEqual(parseHabitat("X").unknown, ["X"]);
 });
 
 test("serializace je stabilní a čitelná zpět", () => {

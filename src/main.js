@@ -11,6 +11,7 @@ import { initLightbox, forgetPhotoURLs } from "./ui/photos.js";
 import { openTreeForm } from "./ui/edit.js";
 import { initOrchards, refreshOrchardOptions } from "./ui/orchard.js";
 import { initCheck, updateBadge } from "./ui/check.js";
+import { resetReview } from "./ui/review.js";
 import { initInsights, resetInsightsData } from "./ui/insights.js";
 
 const VERSION = typeof __VERSION__ !== "undefined" ? __VERSION__ : "dev";
@@ -64,7 +65,7 @@ async function openFolder(handle, { readOnly = false } = {}) {
     const empty = await repo.isEmpty();
     return welcome({ create: handle, msg: empty ? "Složka je prázdná. Založit v ní nový katalog?" : "Ve složce není katalog (chybí soubor oskeruse.json) a obsahuje jiné soubory. Vyberte správnou složku – nebo v ní přesto založte nový katalog." });
   }
-  forgetPhotoURLs(); resetInsightsData();
+  forgetPhotoURLs(); resetInsightsData(); resetReview();
   app.repo = repo;
   if (!readOnly) await kv.set("folder", handle);
   const T0 = performance.now(), perf = (m) => console.info(`[čas] ${m}: ${Math.round(performance.now() - T0)} ms`);

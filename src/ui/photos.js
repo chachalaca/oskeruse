@@ -126,7 +126,7 @@ function showLb() {
   const img = $("lbImg"); img.removeAttribute("src"); img.alt = x.caption || "";
   photoURL(x.file).then(u => { if (lb.list[lb.i] === x) img.src = u; }, () => { img.alt = "Soubor fotografie ve složce chybí."; });
   const extra = x.caption && !(t.short + " " + t.name).toLowerCase().includes(x.caption.replace(/´/g, "").toLowerCase()) ? ` – ${esc(x.caption)}` : "";
-  $("lbCap").innerHTML = `<span><b>${PHOTO_KINDS[x.kind] || "Foto"}</b> · ${esc(t.invLbl)} ${esc(t.short)}${extra}${x.date ? ` · ${new Date(x.date).toLocaleDateString("cs-CZ")}` : ""}${x.author ? ` · ${esc(x.author)}` : ""}</span><span class="n">${lb.i + 1} / ${lb.list.length}</span>
+  $("lbCap").innerHTML = `<span><b>${PHOTO_KINDS[x.kind] || "Foto"}</b> · ${esc(t.invLbl)} ${esc(t.short)}${extra}${x.date ? ` · ${/^\d{4}$/.test(x.date) ? x.date : new Date(x.date).toLocaleDateString("cs-CZ")}` : ""}${x.author ? ` · ${esc(x.author)}` : ""}</span><span class="n">${lb.i + 1} / ${lb.list.length}</span>
     ${app.readOnly ? "" : `<button class="btn" id="lbKind">změnit na ${x.kind === "fruit" ? "strom" : "plody"}</button><button class="btn" id="lbCaption">popis</button><button class="btn" id="lbDel">smazat</button>`}`;
   $("lbPrev").style.display = $("lbNext").style.display = lb.list.length > 1 ? "" : "none";
   $("lbKind")?.addEventListener("click", () => updatePhoto(x.id, { kind: x.kind === "fruit" ? "tree" : "fruit" }));

@@ -1,4 +1,5 @@
-import { live } from "../core/model.js";
+import { live, circText, parseHabitat } from "../core/model.js";
+import { ripeLabel, ripeToK } from "../core/fruit.js";
 
 // sdílený stav aplikace
 export const app = {
@@ -18,32 +19,32 @@ export const R_OBV = [[255, 247, 188], [254, 196, 79], [236, 112, 20], [153, 52,
 export const R_ALT = [[255, 237, 160], [161, 218, 180], [65, 182, 196], [34, 94, 168], [12, 44, 132]];
 export const R_YEAR = [[237, 248, 233], [161, 217, 155], [65, 171, 93], [0, 90, 50]];
 export const OBV_MAX = 320, NODATA = "#d6d0c4";
-export const TYP_GROUPS = [["L", "L – lesní", "#2e8b57"], ["S", "S – solitéra", "#e0861a"], ["E", "E", "#3060c8"], ["X", "ostatní (VL, P, …)", "#a8329a"], ["", "neuvedeno", "#cfc8b8"]];
+export const TYP_GROUPS = [["L", "L – lesní", "#2e8b57"], ["S", "S – solitéra", "#e0861a"], ["E", "E – ekotonový (okraj lesa, remízek)", "#3060c8"], ["V", "V – výstavek v lese", "#7a4fc0"], ["", "neuvedeno", "#cfc8b8"]];
 export const TYP_COL = Object.fromEntries(TYP_GROUPS.map(g => [g[0], g[2]]));
 export const CATS = [["památná", "památná", "#8a3b1f"], ["pojmenovaná", "pojmenovaná (kultivar)", "#e0861a"], ["mladá", "mladý strom / výsadba", "#2e8b57"], ["zaniklá", "zaniklá / nenalezena", "#777"], ["", "ostatní", "#cfc8b8"]];
 // paleta pro genotypy v sadu (tab20, jako v původním plánu)
 export const TAB20 = ["#1f77b4", "#aec7e8", "#ff7f0e", "#ffbb78", "#2ca02c", "#98df8a", "#d62728", "#ff9896", "#9467bd", "#c5b0d5", "#8c564b", "#c49c94", "#e377c2", "#f7b6d2", "#7f7f7f", "#c7c7c7", "#bcbd22", "#dbdb8d", "#17becf", "#9edae5"];
-function typGroup(typ) { if (!typ) return ""; return typ === "L" || typ === "S" || typ === "E" ? typ : (/^S \(E\)$/.test(typ) ? "S" : /^E\(L\)$/.test(typ) ? "E" : "X"); }
+function typGroup(typ) { return parseHabitat(typ)?.main || ""; }
 
 // záznam ze souboru → objekt pro zobrazení (odvozené hodnoty)
 export function derive(rec) {
   const t = { rec, id: rec.id, inv: rec.inv ?? null, name: rec.name || rec.short || "(bez názvu)", short: rec.short || rec.name || "(bez názvu)",
     area: rec.area || "(bez lokality)", cv: rec.cultivars && rec.cultivars.length ? rec.cultivars : null, acc: rec.acc ?? null,
     alt: rec.alt ?? null, altTxt: rec.altText ?? null, h: rec.height ?? null, kor: rec.crown ?? null, typ: rec.habitat ?? null,
-    zr: rec.ripening ?? null, note: rec.note ?? null, st: [...(rec.status || [])], archived: !!rec.archived };
+    zr: rec.ripe && rec.ripe.from != null ? ripeLabel(rec.ripe) : rec.ripening ?? null, ripe: rec.ripe && rec.ripe.from != null ? rec.ripe : null, note: rec.note ?? null, st: [...(rec.status || [])], archived: !!rec.archived };
   t.invNum = t.inv ? parseInt(t.inv) : null; if (isNaN(t.invNum)) t.invNum = null;
   t.invLbl = t.inv ? String(t.inv) : "—";
   t.has = rec.lat != null && rec.lon != null; if (t.has) { t.lat = rec.lat; t.lon = rec.lon; }
   t.meas = live(rec.measurements).slice().sort((a, b) => (a.year || 0) - (b.year || 0));
   const ms = t.meas.filter(m => m.eq);
   const last = ms[ms.length - 1];
-  t.obv = last ? last.eq : null; t.obvTxt = last ? last.text : null; t.obvYear = last ? last.year : null; t.stemsN = last ? (last.stems || []).length : null; t.obvApprox = last ? !!last.approx : false;
+  t.obv = last ? last.eq : null; t.obvTxt = last ? circText(last) : null; t.obvGroup = !!(last && last.members); t.obvYear = last ? last.year : null; t.stemsN = last ? (last.stems || []).length : null; t.obvApprox = last ? !!last.approx : false;
   t.lastYear = Math.max(0, ...t.meas.map(m => m.year || 0)) || null;
   const ok = ms.filter(m => m.year && !m.approx);
   t.growth = null;
   if (ok.length >= 2) { const a = ok[0], b = ok[ok.length - 1]; if (b.year - a.year >= 3 && (b.stems || []).length === (a.stems || []).length) t.growth = (b.eq - a.eq) / (b.year - a.year); }
   t.cat = CATS.find(c => c[0] && (t.st.includes(c[0]) || (c[0] === "zaniklá" && t.st.includes("nenalezena"))))?.[0] || "";
-  t.tg = typGroup(t.typ);
+  t.ripeK = ripeToK(t.ripe); t.tg = typGroup(t.typ); t.hab = parseHabitat(t.typ); t.poly = rec.poly ?? (t.hab && t.hab.poly ? true : null);
   t.photos = live(rec.photos);
   t.fobs = live(rec.fruitObs).slice().sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
   // souhrn přes všechna pozorování (vážený počtem plodů)
@@ -53,7 +54,7 @@ export function derive(rec) {
   return t;
 }
 export function fmtGPS(t) { return `${t.lat.toFixed(7)}N, ${t.lon.toFixed(7)}E`; }
-export function obvStr(t) { return t.obv ? (t.stemsN > 1 ? `${t.obvTxt} cm` : `${t.obvApprox ? "cca " : ""}${Math.round(t.obv)} cm`) : "—"; }
+export function obvStr(t) { return t.obv ? (t.stemsN > 1 || t.obvGroup ? `${t.obvTxt} cm` : `${t.obvApprox ? "cca " : ""}${Math.round(t.obv)} cm`) : "—"; }
 
 /* ---------- drobné UI ---------- */
 let toastT = null;

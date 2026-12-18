@@ -44,3 +44,57 @@ export function fruitScore(f) {
   s -= 2 * f.yield.includes("neplodí / bez plodů");
   return s;
 }
+
+/* ---------- strukturovaná doba zrání ---------- */
+// Doba zrání se ukládá jako rozpětí třetin měsíce: index = měsíc * 3 + t (t: 0 = začátek, 1 = polovina, 2 = konec),
+// pole ripe = { from, to } – např. „konec září – začátek října“ = { from: 29, to: 30 }. Dá se řadit i filtrovat.
+const ROM = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+const THIRD = ["zač.", "pol.", "kon."];
+export const ripeIdx = (m, t) => m * 3 + t;
+export const ripeLabel1 = i => `${THIRD[i % 3]} ${ROM[Math.floor(i / 3)]}.`;
+export function ripeLabel(r) {
+  if (!r || r.from == null) return "";
+  const a = r.from, b = r.to ?? r.from, ma = Math.floor(a / 3), mb = Math.floor(b / 3);
+  if (a === b) return ripeLabel1(a);
+  if (ma === mb && a % 3 === 0 && b % 3 === 2) return `${ROM[ma]}.`; // celý měsíc
+  return `${ripeLabel1(a)} – ${ripeLabel1(b)}`;
+}
+export function ripeOptions(m0 = 7, m1 = 11) { const o = []; for (let m = m0; m <= m1; m++) for (let t = 0; t < 3; t++) o.push([ripeIdx(m, t), ripeLabel1(ripeIdx(m, t))]); return o; }
+// měsíc z tokenu (římsky, číslem nebo česky)
+const MON = [[/^(srp|viii$|8$)/, 8], [/^(zář|zari|ix$|9$)/, 9], [/^(říj|rij|x$|10$)/, 10], [/^(listop|xi$|11$)/, 11], [/^(vii$|7$)/, 7]];
+const monOf = s => { for (const [rx, m] of MON) if (rx.test(s)) return m; return null; };
+const M = "(srp\\p{L}*|zář\\p{L}*|zari|říj\\p{L}*|rij\\p{L}*|listop\\p{L}*|xi|x|ix|viii|vii|11|10|9|8)(?![\\p{L}\\d])\\.?";
+// strict = jen fráze s určením části měsíce (z poznámek a zpráv, kde samotné „9.“ může být datum)
+export function parseRipe(text, { strict = false } = {}) {
+  if (!text) return null;
+  const s = " " + String(text).toLowerCase().replace(/\s+/g, " ") + " ";
+  const hits = [];
+  const add = (a, b) => hits.push([a, b ?? a]);
+  let m;
+  const rx = (p) => new RegExp(p, "giu");
+  for (m of s.matchAll(rx(`přelom\\p{L}* ${M}\\s*(?:a|-|–|\\/)\\s*${M}`))) { const a = monOf(m[1]), b = monOf(m[2]); if (a && b) add(ripeIdx(a, 2), ripeIdx(b, 0)); }
+  for (m of s.matchAll(rx(`(?:1\\.|první)\\s*pol\\p{L}*\\.?\\s*${M}`))) { const a = monOf(m[1]); if (a) add(ripeIdx(a, 0), ripeIdx(a, 1)); }
+  for (m of s.matchAll(rx(`(?:od\\s*)?(?:2\\.|druh\\p{L}*)\\s*pol\\p{L}*\\.?\\s*${M}`))) { const a = monOf(m[1]); if (a) add(ripeIdx(a, 1), ripeIdx(a, 2)); }
+  for (m of s.matchAll(rx(`(?:po|od)\\s*pol\\p{L}*\\.?\\s*${M}`))) { const a = monOf(m[1]); if (a) add(ripeIdx(a, 1), ripeIdx(a, 2)); }
+  for (m of s.matchAll(rx(`do\\s*pol\\p{L}*\\.?\\s*${M}`))) { const a = monOf(m[1]); if (a) add(ripeIdx(a, 0), ripeIdx(a, 1)); }
+  const used = s.replace(rx(`(?:přelom\\p{L}* ${M}\\s*(?:a|-|–|\\/)\\s*${M}|(?:1\\.|první|2\\.|druh\\p{L}*|po|od|do)\\s*pol\\p{L}*\\.?\\s*${M})`), " ");
+  for (m of used.matchAll(rx(`(zač\\p{L}*|pol\\p{L}*|půl\\p{L}*|kon\\p{L}*|konc\\p{L}*)\\.?\\s*(?:\\d{1,2}\\.\\s*)?${M}`))) {
+    const a = monOf(m[2]); if (!a) continue; const w = m[1];
+    add(ripeIdx(a, /^zač/.test(w) ? 0 : /^(pol|půl)/.test(w) ? 1 : 2));
+  }
+  for (m of s.matchAll(rx(`(?:^|[\\s,(])(viii|ix|x|xi)\\.?\\s*[-–]\\s*(viii|ix|x|xi)(?![\\p{L}\\d])`))) { const a = monOf(m[1]), b = monOf(m[2]); if (a && b && b > a) add(ripeIdx(a, 2), ripeIdx(b, 0)); }
+  if (!hits.length && !strict) { // samotný měsíc („IX.“, „září“, „9“) = celý měsíc
+    const t = s.trim().match(new RegExp(`^${M}`, "iu")); const a = t && monOf(t[1]);
+    if (a) add(ripeIdx(a, 0), ripeIdx(a, 2));
+  }
+  if (!hits.length) return null;
+  return { from: Math.min(...hits.map(h => h[0])), to: Math.max(...hits.map(h => h[1])) };
+}
+
+// převod na kódy, se kterými pracuje graf zrání v Poznatcích (RIPE_ORDER)
+export function ripeToK(r) {
+  if (!r || r.from == null) return null;
+  const mid = (r.from + (r.to ?? r.from)) / 2;
+  const k = mid < 26.25 ? 3 : mid < 26.75 ? 4 : mid < 27.25 ? 5 : mid < 28.25 ? 6 : mid < 29.75 ? 8 : mid < 33 ? 10 : 15;
+  return { k, lab: ripeLabel(r) };
+}

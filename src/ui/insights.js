@@ -4,7 +4,7 @@
 import { app, $, esc, fmt1, plural, svgEl, ramp, R_ALT, toast } from "./util.js";
 import { filtered, setArea, showTab, select, fitAll } from "./catalog.js";
 import { fetchSite } from "../core/site.js";
-import { fruitTraits, fruitScore, TRAITS, RIPE_ORDER } from "../core/fruit.js";
+import { fruitTraits, fruitScore, TRAITS, RIPE_ORDER, ripeLabel1 } from "../core/fruit.js";
 
 const AX = "#6f6a5e", GRID = "#eee6d6", INK = "#2b2a25";
 const CLS = [["young", "mladé", "#2e8b57"], ["mature", "středně staré", "#d9a441"], ["old", "staré", "#8a3b1f"], ["unknown", "bez měření", "#cfc8b8"], ["gone", "zaniklé / nenalezené", "#8d8a82"]];
@@ -12,7 +12,7 @@ const CLS_COL = Object.fromEntries(CLS.map(c => [c[0], c[2]])), CLS_LBL = Object
 const NOW_Y = new Date().getFullYear();
 
 // nastavení (drží se mezi překresleními)
-const S = { gap: 3, youngT: 40, oldT: 120, minN: 5, locSort: "n", band: 50, establishedOnly: false, ageObv: 200, siteVar: "slope", fruitTrait: "", fruitNotInOrch: false };
+const S = { gap: 3, youngT: 40, oldT: 120, minN: 5, locSort: "n", band: 50, establishedOnly: false, ageObv: 200, siteVar: "slope", fruitTrait: "", fruitNotInOrch: false, cMinW: 0, cMinSize: 0, cMinSugar: 0, cRipe: "", cSort: "idx", cNotOrch: false };
 
 /* ---------- statistika ---------- */
 const sorted = a => [...a].sort((x, y) => x - y);
@@ -233,6 +233,9 @@ function renderElev(T) {
 // Srovnání „kde stromy jsou“ × „co je v okolí k dispozici“: náhodné body 200–2000 m od stromů
 // (uložené ve složce katalogu, aby je měli všichni stejné). Poměr > 1 = stromy takové místo vyhledávají.
 const BG_FILE = "analyza-okoli.json", BG_N = 300, FILL_PARTS = ["terr", "geo", "soil", "bpej", "kat"];
+// u stromů se doplňuje i klima (Open-Meteo, jeden dotaz na bod mřížky modelu) a horizont (jedna dlaždice DMR 5G);
+// srovnávací body je nepotřebují
+const TREE_PARTS = [...FILL_PARTS, "clim", "hor"];
 let BG; // undefined = nenačteno, null = soubor neexistuje
 const FILL = { running: false, done: 0, total: 0, stop: false };
 const okPart = (s, p) => s && s[p] && !s[p].err && !s[p].none ? s[p] : null;
@@ -296,11 +299,13 @@ function makeBG() {
   return { about: "Náhodné body 200–2000 m od evidovaných stromů se stanovištními údaji – srovnání v záložce Poznatky.", created: new Date().toISOString(), points: pts };
 }
 const missing = s => FILL_PARTS.some(p => !s || !s[p]);
+// klima mohlo dřív selhat na limitu požadavků – chyba se počítá jako chybějící údaj
+const missingT = s => missing(s) || !s.clim || !!s.clim.err || !s.hor || !!s.hor.err;
 async function fillSite() {
   if (FILL.running) { FILL.stop = true; return; }
   if (app.readOnly) { toast("Katalog je otevřen jen pro čtení – údaje nelze uložit.", "err"); return; }
   if (!navigator.onLine) { toast("Pro zjištění stanovištních údajů je potřeba připojení k internetu.", "err"); return; }
-  const trees = app.trees.filter(t => !t.archived && t.has && missing(siteOf(t)));
+  const trees = app.trees.filter(t => !t.archived && t.has && missingT(siteOf(t)));
   if (!BG) BG = makeBG();
   const bgIdx = BG.points.map((p, i) => i).filter(i => missing(BG.points[i].site));
   Object.assign(FILL, { running: true, stop: false, done: 0, total: trees.length + bgIdx.length });
@@ -318,7 +323,7 @@ async function fillSite() {
         if (j.bg != null) { const p = BG.points[j.bg]; const s = await fetchSite({ lat: p.lat, lon: p.lon, alt: null }, p.site, null, FILL_PARTS); delete s.risk; p.site = s; }
         else {
           const t = j.t, key = `${t.lat},${t.lon}`, cur = siteOf(t) || {};
-          const s = await fetchSite(t, cur, null, FILL_PARTS);
+          const s = await fetchSite(t, cur, null, TREE_PARTS);
           await app.repo.update("tree", t.id, r => { const base = r.site && r.site.key === key ? r.site : {}; return { site: { ...base, ...s, risk: s.risk ?? base.risk ?? null, key } }; }, app.user);
           changed.add(t.id);
         }
@@ -334,14 +339,14 @@ function renderSite(T) {
   if (BG === undefined && app.repo) { el.innerHTML = `<p class="muted">Načítám…</p>`; loadBG(); return; }
   const TS = T.filter(t => t.has && cls(t) !== "gone").map(t => ({ t, s: siteOf(t) })).filter(x => x.s && okPart(x.s, "terr"));
   const BS = (BG?.points || []).map(p => p.site).filter(s => okPart(s, "terr"));
-  const allTrees = app.trees.filter(t => !t.archived && t.has), haveT = allTrees.filter(t => !missing(siteOf(t))).length;
+  const allTrees = app.trees.filter(t => !t.archived && t.has), haveT = allTrees.filter(t => !missingT(siteOf(t))).length;
   const haveB = (BG?.points || []).filter(p => !missing(p.site)).length, todo = (allTrees.length - haveT) + (BG ? BG.points.length - haveB : BG_N);
   const status = `<div class="ins-ctl ins-fill">${FILL.running
     ? `<span>Zjišťuji stanovištní údaje… <b>${FILL.done} / ${FILL.total}</b></span><span class="prog" style="width:180px"><i style="width:${FILL.total ? FILL.done / FILL.total * 100 : 0}%"></i></span><button class="btn" id="insFill">Zastavit</button>`
     : `<span class="muted">Stanovištní údaje: <b>${haveT} z ${allTrees.length}</b> stromů · srovnávací body v okolí: <b>${haveB} z ${BG ? BG.points.length : BG_N}</b>.</span>
        ${todo > 0 ? `<button class="btn${haveT < 30 || haveB < 50 ? " primary" : ""}" id="insFill" ${app.readOnly ? "disabled title='Katalog je otevřen jen pro čtení'" : ""}>Doplnit chybějící (${todo} míst, několik minut)</button>` : ""}`}</div>`;
   if (TS.length < 30 || BS.length < 50) {
-    el.innerHTML = status + `<p class="note">Pro srovnání je potřeba stanovištní údaje alespoň u 30 stromů a 50 bodů v okolí. Tlačítko výše je zjistí z veřejných služeb (ČÚZK, ČGS, MZe) – terén, geologii, půdu, BPEJ a druh pozemku, bez klimatu – a <b>uloží do souborů stromů</b> v katalogu, takže je přes Syncthing dostanou všichni. Srovnávací body se uloží do souboru <code>${BG_FILE}</code> ve složce katalogu.</p>`;
+    el.innerHTML = status + `<p class="note">Pro srovnání je potřeba stanovištní údaje alespoň u 30 stromů a 50 bodů v okolí. Tlačítko výše je zjistí z veřejných služeb (ČÚZK, ČGS, MZe) – terén, geologii, půdu, BPEJ, druh pozemku a u stromů i klima (Open-Meteo) a horizont – a <b>uloží do souborů stromů</b> v katalogu, takže je přes Syncthing dostanou všichni. Srovnávací body se uloží do souboru <code>${BG_FILE}</code> ve složce katalogu.</p>`;
     $("insFill")?.addEventListener("click", fillSite); return;
   }
   const all = SITE_VARS.map(([k, label, fn, order]) => ({ k, label, ...siteTable(TS, BS, fn, order) }));
@@ -371,7 +376,7 @@ function renderFruit(T) {
   const el = $("insFruit");
   const inOrch = {}; app.orchards.filter(o => !o.archived).forEach(o => (o.genotypes || []).forEach(g => inOrch[g.tree] = g.label || o.name));
   const live = T.filter(t => cls(t) !== "gone");
-  const R = T.map(t => { const f = fruitTraits(t.rec.note, t.rec.ripening); return { t, f, score: fruitScore(f), photos: t.photos.filter(p => p.kind === "fruit").length, orch: inOrch[t.id] || null, gone: cls(t) === "gone" }; });
+  const R = T.map(t => { const f = fruitTraits(t.rec.note, t.rec.ripening); if (t.ripeK) { f.ripe = t.ripeK; f.any = true; } return { t, f, score: fruitScore(f), photos: t.photos.filter(p => p.kind === "fruit").length, orch: inOrch[t.id] || null, gone: cls(t) === "gone" }; });
   const withInfo = R.filter(r => r.f.any || r.t.fobs.length), withPhoto = R.filter(r => r.photos), ripe = R.filter(r => r.f.ripe && r.f.ripe.k !== 9);
   const traitList = Object.values(TRAITS).flatMap(g => g.opts.map(o => o[0])).filter(l => withInfo.some(r => Object.keys(TRAITS).some(k => r.f[k].includes(l))));
   const early = ripe.filter(r => r.f.ripe.k <= 5 && r.t.alt != null).map(r => r.t.alt), late = ripe.filter(r => r.f.ripe.k >= 8 && r.t.alt != null).map(r => r.t.alt);
@@ -389,14 +394,21 @@ function renderFruit(T) {
         const it = g.opts.map(([l]) => [l, withInfo.filter(r => r.f[k].includes(l)).length]).filter(x => x[1]);
         return it.length ? `<div><span class="muted">${g.label}:</span> ${it.map(([l, n]) => `<button class="fchip${S.fruitTrait === l ? " on" : ""}" data-trait="${esc(l)}">${esc(l)} <b>${n}</b></button>`).join("")}</div>` : "";
       }).join("")}${ripe.length ? `<div><span class="muted">zrání:</span> ${["raná (do zač. IX.)", "pozdní (od konce IX.)"].map(l => `<button class="fchip${S.fruitTrait === l ? " on" : ""}" data-trait="${l}">${l}</button>`).join("")}</div>` : ""}</div></figure></div>
+    ${candTable(T, inOrch)}
+    <h4>Podle poznámek</h4>
     <div class="ins-ctl"><label><input type="checkbox" id="insFruitOrch"${S.fruitNotInOrch ? " checked" : ""}> jen stromy, které nejsou v sadu</label>${S.fruitTrait ? `<span>Filtr: <b>${esc(S.fruitTrait)}</b> <a href="#" id="insTraitClr">zrušit</a></span>` : ""}<span class="muted">Řazeno podle hodnoty pro množení (velké, chutné, hojně plodící, neobvykle raná / pozdní).</span></div>
     <div class="ins-scroll"><table class="tbl ins-tbl"><tr><th>Strom</th><th class="num">N. m.</th><th>Zrání</th><th>Vlastnosti</th><th class="num" title="Průměrná hmotnost, rozměry (šířka × délka) a cukernatost z pozorování plodů">Plod</th><th class="num" title="Fotky plodů">Foto</th><th>V sadu</th></tr>
     ${withInfo.filter(r => (!S.fruitNotInOrch || !r.orch) && (!S.fruitTrait || (S.fruitTrait.startsWith("raná") ? r.f.ripe && r.f.ripe.k <= 5 : S.fruitTrait.startsWith("pozdní") ? r.f.ripe && r.f.ripe.k >= 8 : Object.keys(TRAITS).some(k => r.f[k].includes(S.fruitTrait)))))
       .sort((a, b) => b.score - a.score || (a.t.invNum ?? 1e9) - (b.t.invNum ?? 1e9))
       .map(r => `<tr data-sel="${r.t.id}" title="${esc(r.t.note || "")}"${r.gone ? ' class="ins-dim"' : ""}><td class="wrap">${esc(r.t.invLbl)} · ${esc(r.t.short)}${r.gone ? " (zaniklý)" : ""}<div class="muted" style="font-size:11.5px">${esc(r.t.area)}</div></td><td class="num">${r.t.alt ?? "—"}</td><td>${r.f.ripe ? esc(r.f.ripe.lab) : ""}</td>
-        <td class="ins-chips">${Object.keys(TRAITS).flatMap(k => r.f[k]).map(l => `<i>${esc(l)}</i>`).join("")}</td><td class="num" style="white-space:nowrap">${r.t.fruitW != null ? fmt1(r.t.fruitW) + " g" : ""}${r.t.fruitWidth != null ? `<div class="muted" style="font-size:11.5px">${fmt1(r.t.fruitWidth)}${r.t.fruitLen != null ? ` × ${fmt1(r.t.fruitLen)}` : ""} cm</div>` : ""}${r.t.fruitSugar != null ? `<div class="muted" style="font-size:11.5px">cukr ${fmt1(r.t.fruitSugar)} %</div>` : ""}</td><td class="num">${r.photos || ""}</td><td>${r.orch ? `<span class="ins-tag ok">${esc(r.orch)}</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">Žádný strom.</td></tr>`}</table></div>`;
+        <td class="ins-chips">${Object.keys(TRAITS).flatMap(k => r.f[k]).map(l => `<i>${esc(l)}</i>`).join("")}</td><td class="num" style="white-space:nowrap">${r.t.fruitW != null ? fmt1(r.t.fruitW) + " g" : ""}${r.t.fruitWidth != null ? `<div class="muted" style="font-size:11.5px">${fmt1(r.t.fruitWidth)}${r.t.fruitLen != null ? ` × ${fmt1(r.t.fruitLen)}` : ""} cm</div>` : ""}${r.t.fruitSugar != null ? `<div class="muted" style="font-size:11.5px">cukr ${fmt1(r.t.fruitSugar)} °Bx</div>` : ""}</td><td class="num">${r.photos || ""}</td><td>${r.orch ? `<span class="ins-tag ok">${esc(r.orch)}</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">Žádný strom.</td></tr>`}</table></div>`;
   ripeChart($("insRipeC"), ripe);
   $("insFruitOrch").addEventListener("change", e => { S.fruitNotInOrch = e.target.checked; renderFruit(T); });
+  const cnum = (id, k) => $(id)?.addEventListener("change", e => { S[k] = Math.max(0, +e.target.value || 0); renderFruit(T); });
+  cnum("insCW", "cMinW"); cnum("insCS", "cMinSize"); cnum("insCC", "cMinSugar");
+  $("insCR")?.addEventListener("change", e => { S.cRipe = e.target.value; renderFruit(T); });
+  $("insCO")?.addEventListener("change", e => { S.cNotOrch = e.target.checked; renderFruit(T); });
+  el.querySelectorAll("[data-csort]").forEach(h => h.addEventListener("click", () => { S.cSort = h.dataset.csort; renderFruit(T); }));
   el.querySelectorAll("[data-trait]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); S.fruitTrait = S.fruitTrait === b.dataset.trait ? "" : b.dataset.trait; renderFruit(T); }));
   $("insTraitClr")?.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); S.fruitTrait = ""; renderFruit(T); });
 }
@@ -417,6 +429,95 @@ function ripeChart(svg, ripe) {
   });
 }
 
+// Kandidáti k množení podle naměřených hodnot. Index = průměr percentilů (hmotnost, velikost, cukernatost)
+// mezi všemi změřenými stromy – každá veličina, která u stromu chybí, se do průměru nepočítá.
+function candTable(T, inOrch) {
+  const all = app.trees.filter(t => !t.archived && t.fobs.length);
+  const pct = k => { const v = all.map(t => t[k]).filter(x => x != null).sort((a, b) => a - b); return x => x == null || !v.length ? null : v.filter(y => y <= x).length / v.length; };
+  const pW = pct("fruitW"), pS = pct("fruitWidth"), pC = pct("fruitSugar");
+  const ripeK = t => t.ripeK || fruitTraits(t.rec.note, t.rec.ripening).ripe;
+  const ids = new Set(T.map(t => t.id));
+  const R = all.filter(t => ids.has(t.id) && cls(t) !== "gone").map(t => {
+    const ps = [pW(t.fruitW), pS(t.fruitWidth), pC(t.fruitSugar)].filter(x => x != null);
+    return { t, idx: ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length * 100 : null, n: ps.length, ripe: ripeK(t), orch: inOrch[t.id] || null, ph: t.photos.filter(p => p.kind === "fruit").length };
+  });
+  const F = R.filter(r => (!S.cMinW || (r.t.fruitW ?? -1) >= S.cMinW) && (!S.cMinSize || (r.t.fruitWidth ?? -1) >= S.cMinSize) && (!S.cMinSugar || (r.t.fruitSugar ?? -1) >= S.cMinSugar)
+    && (!S.cRipe || (r.ripe && (S.cRipe === "early" ? r.ripe.k <= 5 : r.ripe.k >= 8))) && (!S.cNotOrch || !r.orch));
+  const key = { idx: r => r.idx, w: r => r.t.fruitW, s: r => r.t.fruitWidth, c: r => r.t.fruitSugar, r: r => r.ripe ? -r.ripe.k : null }[S.cSort] || (r => r.idx);
+  F.sort((a, b) => (key(b) ?? -1e9) - (key(a) ?? -1e9) || (b.idx ?? 0) - (a.idx ?? 0));
+  const th = (k, l, title) => `<th class="num" data-csort="${k}" style="cursor:pointer" title="${title}">${l}${S.cSort === k ? " ▾" : ""}</th>`;
+  const yrs = t => { const y = t.fobs.map(o => +String(o.date || "").slice(0, 4)).filter(Boolean); return y.length ? (Math.min(...y) === Math.max(...y) ? `${y[0]}` : `${Math.min(...y)}–${Math.max(...y)}`) : ""; };
+  return `<h4>Kandidáti k množení podle měření</h4>
+    <p class="note">${R.length} stromů s naměřenou hmotností, velikostí nebo cukernatostí plodů (pozorování v detailu stromu). Index je průměr pořadí (percentilu) stromu v hmotnosti, šířce plodu a cukernatosti mezi všemi změřenými stromy – 100 = nejlepší ve všem, co je změřeno. Kliknutím na záhlaví řadíte.</p>
+    <div class="ins-ctl"><label>hmotnost ≥ <input id="insCW" type="number" min="0" step="1" value="${S.cMinW || ""}" style="width:56px"> g</label>
+      <label>šířka ≥ <input id="insCS" type="number" min="0" step="0.1" value="${S.cMinSize || ""}" style="width:56px"> cm</label>
+      <label>cukr ≥ <input id="insCC" type="number" min="0" step="0.5" value="${S.cMinSugar || ""}" style="width:56px"> °Bx</label>
+      <label>zrání <select id="insCR"><option value="">jakékoli</option><option value="early"${S.cRipe === "early" ? " selected" : ""}>raná (do zač. IX.)</option><option value="late"${S.cRipe === "late" ? " selected" : ""}>pozdní (od konce IX.)</option></select></label>
+      <label><input type="checkbox" id="insCO"${S.cNotOrch ? " checked" : ""}> jen mimo sad</label>
+      <span class="muted">${F.length} z ${R.length}</span></div>
+    <div class="ins-scroll"><table class="tbl ins-tbl"><tr><th>Strom</th>${th("idx", "Index", "průměr percentilů naměřených veličin")}${th("w", "Hmotnost", "průměrná hmotnost jednoho plodu")}${th("s", "Šířka × délka", "průměrné rozměry plodu")}${th("c", "Cukr", "cukernatost (°Bx)")}${th("r", "Zrání", "doba zrání (pole zrání nebo poznámka)")}<th class="num">Foto</th><th>V sadu</th></tr>
+    ${F.map(r => `<tr data-sel="${r.t.id}"><td class="wrap">${esc(r.t.invLbl)} · ${esc(r.t.short)}<div class="muted" style="font-size:11.5px">${esc(r.t.area)} · ${plural(r.t.fobs.length, "pozorování", "pozorování", "pozorování")} ${yrs(r.t)}</div></td>
+      <td class="num"><b>${r.idx == null ? "—" : Math.round(r.idx)}</b>${r.n < 2 ? `<div class="muted" style="font-size:11px">z ${r.n} veličiny</div>` : ""}</td>
+      <td class="num">${r.t.fruitW != null ? fmt1(r.t.fruitW) + " g" : "—"}</td>
+      <td class="num" style="white-space:nowrap">${r.t.fruitWidth != null ? fmt1(r.t.fruitWidth) + (r.t.fruitLen != null ? " × " + fmt1(r.t.fruitLen) : "") + " cm" : "—"}</td>
+      <td class="num">${r.t.fruitSugar != null ? fmt1(r.t.fruitSugar) + " °Bx" : "—"}</td>
+      <td>${r.ripe ? esc(r.ripe.lab) : ""}</td><td class="num">${r.ph || ""}</td><td>${r.orch ? `<span class="ins-tag ok">${esc(r.orch)}</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">Žádný strom nesplňuje podmínky.</td></tr>`}</table></div>`;
+}
+
+/* ======================= 6) KLIMA ======================= */
+// Mrazy po 20. 4. (podíl let), poslední jarní mráz (den v roce) a srážky ze site.clim; doba zrání ze strukturovaného
+// pole ripe (střed rozpětí), plodnost ze zápisů (poznámka, zprávy u fotek, pozorování).
+const doyDate = d => { const x = new Date(Date.UTC(2021, 0, Math.round(d))); return `${x.getUTCDate()}. ${x.getUTCMonth() + 1}.`; };
+const NOFRUIT = /bez plodů|neplodí|nezaplodila|odpočívá|ani malvička|také nic/i;
+function fruitSet(t) {
+  const f = fruitTraits(t.rec.note, t.rec.ripening);
+  if (f.yield.includes("neplodí / bez plodů")) return "bez";
+  const txt = [...t.photos.map(p => p.caption || ""), ...t.fobs.map(o => o.note || "")].join(" | ");
+  if (NOFRUIT.test(txt)) return "bez";
+  if (f.yield.includes("plodí hojně")) return "hojně";
+  if (f.yield.includes("plodí") || t.fobs.length) return "plodí";
+  return null;
+}
+function renderClim(T) {
+  const el = $("insClim");
+  const C = T.filter(t => cls(t) !== "gone").map(t => ({ t, c: siteOf(t)?.clim })).filter(x => x.c && !x.c.err && x.c.prob != null);
+  if (C.length < 20) { el.innerHTML = `<p class="muted">Klima je zatím zjištěné jen u ${C.length} stromů – doplňte ho v oddílu „Kde se oskeruším daří?“ tlačítkem Doplnit chybějící.</p>`; return; }
+  const P = C.map(x => x.c.prob), last = C.map(x => x.c.last).filter(v => v != null), pr = C.map(x => x.c.precip).filter(v => v != null);
+  // zrání × mrazy
+  const R = C.filter(x => x.t.ripe).map(x => ({ ...x, mid: (x.t.ripe.from + (x.t.ripe.to ?? x.t.ripe.from)) / 2 }));
+  const rho = R.length >= 8 ? spearman(R.map(x => x.mid), R.map(x => x.c.prob)) : null;
+  const early = R.filter(x => x.mid <= 27.5), late = R.filter(x => x.mid >= 29);
+  const rhoAlt = R.length >= 8 ? spearman(R.filter(x => x.t.alt != null).map(x => x.mid), R.filter(x => x.t.alt != null).map(x => x.t.alt)) : null;
+  // plodnost × mrazy
+  const G = [["hojně", "plodí hojně"], ["plodí", "plodí (zápis o plodech nebo měření)"], ["bez", "bez plodů / neplodí"]].map(([k, l]) => {
+    const g = C.filter(x => fruitSet(x.t) === k); return { k, l, n: g.length, prob: g.length ? median(g.map(x => x.c.prob)) : null, last: g.length ? median(g.map(x => x.c.last).filter(v => v != null)) : null, alt: g.length ? median(g.map(x => x.t.alt).filter(v => v != null)) : null, trees: g.map(x => x.t) };
+  });
+  const pct = v => v == null ? "—" : Math.round(v * 100) + " %";
+  el.innerHTML = kpis([[pct(median(P)), "mediánová pravděpodobnost mrazu po 20. 4."], [`${pct(quant(P, .1))} – ${pct(quant(P, .9))}`, "rozpětí mezi stromy (10.–90. percentil)"], [last.length ? doyDate(median(last)) : "—", "průměrně poslední jarní mráz (medián)"], [pr.length ? Math.round(median(pr)) + " mm" : "—", "roční srážky (medián)"]]) +
+    findings([
+      R.length >= 8 ? `Doba zrání a riziko pozdních mrazů (${R.length} stromů se zápisem zrání): souvislost ${corrWord(rho)}. Raně zrající (do zač. IX., ${early.length}) mají medián mrazu ${pct(median(early.map(x => x.c.prob)))}, pozdní (od konce IX., ${late.length}) ${pct(median(late.map(x => x.c.prob)))}.` : `Zápis doby zrání má jen ${R.length} stromů s klimatem – na srovnání je to málo.`,
+      rhoAlt != null ? `Pro srovnání: doba zrání a nadmořská výška – souvislost ${corrWord(rhoAlt)}. Mráz v modelu silně závisí na výšce, takže obě souvislosti nejsou nezávislé.` : null,
+      `Plodnost: zápis o plodnosti má jen ${G.reduce((s, g) => s + g.n, 0)} stromů (z toho ${G[2].n} „bez plodů“) – výsledky níže berte jen orientačně.`,
+      `Klima je z modelu s mřížkou cca 8 × 11 km přepočtené na výšku stromu – nezachytí mrazové kotliny ani místní polohu (svah, údolí).`,
+    ]) +
+    `<div class="charts"><figure><h4>Doba zrání × mrazy po 20. 4.</h4><p class="note">Každá tečka je strom se zápisem zrání (střed rozpětí), barva podle nadmořské výšky. Kliknutím otevřete detail.</p><svg id="insClimC"></svg></figure>
+     <figure><h4>Plodnost × mrazy</h4><p class="note">Medián za stromy se zápisem o plodnosti (poznámka, zprávy u fotek, pozorování plodů).</p>
+      <table class="tbl ins-tbl"><tr><th>Zápis</th><th class="num">Stromů</th><th class="num">Mráz po 20. 4.</th><th class="num">Poslední mráz</th><th class="num">N. m.</th></tr>
+      ${G.map(g => `<tr${g.n < 5 ? ' class="ins-dim"' : ""}><td>${g.l}${g.n && g.n <= 6 ? `<div class="muted" style="font-size:11.5px">${g.trees.map(treeLink).join(", ")}</div>` : ""}</td><td class="num">${g.n}</td><td class="num">${pct(g.prob)}</td><td class="num">${g.last != null ? doyDate(g.last) : "—"}</td><td class="num">${g.alt != null ? Math.round(g.alt) + " m" : "—"}</td></tr>`).join("")}</table></figure></div>`;
+  // graf
+  const svg = $("insClimC"); if (!svg || !R.length) return;
+  const W = 520, H = 280, l = 48, r = 12, tp = 12, b = 46; svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", "100%");
+  const xs = R.map(x => x.mid), x0 = Math.min(25, ...xs) - .5, x1 = Math.max(32, ...xs) + .5, ymax = Math.max(.6, ...R.map(x => x.c.prob)) + .05;
+  const X = v => l + (v - x0) / (x1 - x0) * (W - l - r), Y = v => tp + (1 - v / ymax) * (H - tp - b);
+  for (let v = 0; v <= ymax; v += .2) { svgEl("line", { x1: l, x2: W - r, y1: Y(v), y2: Y(v), stroke: GRID }, svg); svgEl("text", { x: l - 6, y: Y(v) + 4, "text-anchor": "end", "font-size": 11, fill: AX }, svg).textContent = Math.round(v * 100) + " %"; }
+  for (let i = Math.ceil(x0); i <= x1; i++) { svgEl("line", { x1: X(i), x2: X(i), y1: H - b, y2: H - b + 4, stroke: AX }, svg); if (i % 3 === 0 || i % 3 === 1) svgEl("text", { x: X(i), y: H - b + 16, "text-anchor": "middle", "font-size": 10.5, fill: AX }, svg).textContent = ripeLabel1(i); }
+  svgEl("text", { x: (l + W - r) / 2, y: H - 6, "text-anchor": "middle", "font-size": 11.5, fill: AX }, svg).textContent = "doba zrání (střed rozpětí)";
+  const alts = R.map(x => x.t.alt).filter(v => v != null), a0 = Math.min(...alts), a1 = Math.max(...alts);
+  R.forEach((x, i) => { const jit = ((i * 37) % 11 - 5) * .025;
+    const g = svgEl("g", { style: "cursor:pointer", "data-sel": x.t.id, "data-tip": `<b>${esc(x.t.invLbl)} · ${esc(x.t.short)}</b><br>zrání ${esc(x.t.zr || "")}<br>mráz po 20. 4. v ${pct(x.c.prob)} let, poslední ${x.c.last != null ? doyDate(x.c.last) : "?"}<br>${x.t.alt ?? "?"} m n. m.` }, svg);
+    svgEl("circle", { cx: X(x.mid + jit), cy: Y(x.c.prob), r: 5, fill: x.t.alt != null ? ramp(R_ALT, (x.t.alt - a0) / Math.max(1, a1 - a0)) : "#bbb", stroke: "#fff", "stroke-width": 1 }, g); });
+}
+
 /* ======================= CELEK ======================= */
 export function renderInsights() {
   const T = filtered().filter(t => !t.archived), total = app.trees.filter(t => !t.archived).length;
@@ -427,7 +528,7 @@ export function renderInsights() {
   for (const d of document.querySelectorAll("#vIns details.ins-sec")) if (d.open) SECTIONS[d.dataset.k](T);
   syncToggleAll();
 }
-const SECTIONS = { growth: renderGrowth, loc: renderLocs, elev: renderElev, site: renderSite, fruit: renderFruit };
+const SECTIONS = { growth: renderGrowth, loc: renderLocs, elev: renderElev, site: renderSite, fruit: renderFruit, clim: renderClim };
 const secs = () => [...document.querySelectorAll("#vIns details.ins-sec")];
 function syncToggleAll() { $("insToggleAll").textContent = secs().every(d => d.open) ? "Sbalit vše" : "Rozbalit vše"; }
 // při otevření jiné složky načíst srovnávací body znovu

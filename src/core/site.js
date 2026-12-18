@@ -67,8 +67,48 @@ async function siteTerrain(t) {
   await runPool(pts.map((p, k) => async () => { z[k] = await elev(p[0], p[1]); }), 6);
   const r = computeTerrain(z, t.lat); if (!r) throw new Error(dmrEp ? "bez dat" : "služba DMR 5G neodpovídá"); return r;
 }
+// Horizont z jedné rastrové dlaždice DMR 5G (exportImage, surová F32 data „bip“): čtverec 4,2 km kolem stromu
+// s pixelem cca 40 m, výška se čte po paprscích každých 40 m až do 2 km. Jeden dotaz místo 40 – proto ho jde
+// zjišťovat i hromadně. Když dlaždice nejde stáhnout, použije se původní dotazování po bodech.
+const HOR_R = 2100, HOR_PX = 105;
+async function horTile(t) {
+  const [w, s] = offs(t.lat, t.lon, -HOR_R, -HOR_R), [e, n] = offs(t.lat, t.lon, HOR_R, HOR_R);
+  const eps = dmrEp ? [dmrEp, ...DMR_EP.filter(x => x !== dmrEp)] : DMR_EP; let last;
+  for (const ep of eps) {
+    // pixely musí být ve stupních čtvercové, jinak server rozsah upraví a poloha pixelů nesedí
+    const H = Math.round(HOR_PX * (n - s) / (e - w));
+    const url = `${ep}/exportImage?bbox=${w.toFixed(6)},${s.toFixed(6)},${e.toFixed(6)},${n.toFixed(6)}&bboxSR=4326&imageSR=4326&size=${HOR_PX},${H}&format=bip&pixelType=F32&noData=-9999&interpolation=RSP_BilinearInterpolation&f=image`;
+    try {
+      const c = new AbortController(), tm = setTimeout(() => c.abort(), 30000);
+      const r = await fetch(url, { signal: c.signal }); clearTimeout(tm);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const buf = await r.arrayBuffer(); if (buf.byteLength < HOR_PX * H * 4) throw new Error("neúplná dlaždice");
+      return { z: new Float32Array(buf.slice(0, HOR_PX * H * 4)), w, s, e, n, W: HOR_PX, H };
+    } catch (x) { last = x; }
+  }
+  throw last || new Error("dlaždice DMR nedostupná");
+}
+function tileAt(T, lon, lat) {
+  const fx = (lon - T.w) / (T.e - T.w) * T.W - .5, fy = (T.n - lat) / (T.n - T.s) * T.H - .5;
+  const x0 = Math.floor(fx), y0 = Math.floor(fy); if (x0 < 0 || y0 < 0 || x0 + 1 >= T.W || y0 + 1 >= T.H) return NaN;
+  const v = (x, y) => { const q = T.z[y * T.W + x]; return q > -1000 ? q : NaN; }, ax = fx - x0, ay = fy - y0;
+  return v(x0, y0) * (1 - ax) * (1 - ay) + v(x0 + 1, y0) * ax * (1 - ay) + v(x0, y0 + 1) * (1 - ax) * ay + v(x0 + 1, y0 + 1) * ax * ay;
+}
 async function siteHorizon(t, terrP) {
-  const r = await terrP; const z0 = r.elev, hz = {};
+  const r = await terrP; const z0 = r.elev;
+  let T = null; try { T = await horTile(t); } catch (e) {}
+  if (T) {
+    const ang = {};
+    HOR_AZ.forEach(az => { let m = -90; const a = az * Math.PI / 180;
+      for (let d = 100; d <= 2000; d += 40) { const p = offs(t.lat, t.lon, d * Math.cos(a), d * Math.sin(a)), z = tileAt(T, p[0], p[1]); if (!isNaN(z)) m = Math.max(m, Math.atan((z - z0) / d) * 180 / Math.PI); }
+      ang[az] = m === -90 ? null : m; });
+    const vals = HOR_AZ.map(a => ang[a]).filter(v => v != null);
+    if (vals.length) return { ang, svf: vals.reduce((s, h) => s + Math.cos(Math.max(0, h) * Math.PI / 180) ** 2, 0) / vals.length, south: Math.max(...[135, 180, 225].map(a => ang[a] ?? -90)), src: "dlaždice" };
+  }
+  return siteHorizonPoints(t, z0);
+}
+async function siteHorizonPoints(t, z0) {
+  const hz = {};
   const tasks = []; HOR_AZ.forEach(az => HOR_D.forEach(d => { const a = az * Math.PI / 180, p = offs(t.lat, t.lon, d * Math.cos(a), d * Math.sin(a)); tasks.push(async () => { (hz[az] = hz[az] || {})[d] = await elev(p[0], p[1]); }); }));
   await runPool(tasks, 8);
   const ang = {}; HOR_AZ.forEach(az => { let m = -90; HOR_D.forEach(d => { const z = hz[az] && hz[az][d]; if (z != null && !isNaN(z)) m = Math.max(m, Math.atan((z - z0) / d) * 180 / Math.PI); }); ang[az] = m === -90 ? null : m; });

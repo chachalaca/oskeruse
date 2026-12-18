@@ -40,12 +40,14 @@
         <option value="alt">dle nadm. výšky</option>
         <option value="h">dle výšky stromu</option>
         <option value="lon">západ → východ</option>
+        <option value="ripe">dle doby zrání</option>
         <option value="upd">naposledy změněné</option>
       </select>
     </div>
     <div class="filters">
       <label class="full">Lokalita<select id="fArea"><option value="">všechny lokality</option></select></label>
       <label>Typ<select id="fTyp"><option value="">všechny</option></select></label>
+      <label>Zrání<select id="fRipe"><option value="">jakékoli</option><option value="0-26">do kon. VIII.</option><option value="27-27">zač. IX.</option><option value="28-28">pol. IX.</option><option value="29-29">kon. IX.</option><option value="30-32">X.</option><option value="33-99">XI. a později</option><option value="-">neuvedeno</option></select></label>
       <label>Obvod kmene (cm)<span class="rng"><input id="fObvMin" type="number" placeholder="od" min="0" step="10"><input id="fObvMax" type="number" placeholder="do" min="0" step="10"></span></label>
       <label class="full">Nadmořská výška (m)<span class="rng"><input id="fAltMin" type="number" placeholder="od" step="10"><input id="fAltMax" type="number" placeholder="do" step="10"></span></label>
       <div class="fchips" id="fFlags"></div>
@@ -134,6 +136,7 @@
         <details class="ins-sec" data-k="elev"><summary><h3>Záleží na nadmořské výšce?</h3></summary><p class="note">Mohutnost, věková skladba, poškození a přírůstek stromů v pásmech nadmořské výšky.</p><div id="insElev"></div></details>
         <details class="ins-sec" data-k="site"><summary><h3>Kde se oskeruším daří?</h3></summary><p class="note">Sklon, poloha, orientace, půda, geologie a druh pozemku u stromů ve srovnání s okolím (náhodná místa 200–2000 m od stromů). Údaje z DMR 5G, geologické a půdní mapy ČGS, BPEJ a katastru.</p><div id="insSite"></div></details>
         <details class="ins-sec" data-k="fruit"><summary><h3>Jaké mají plody?</h3></summary><p class="note">Velikost, tvar, barva, chuť, plodnost a doba zrání vyčtené z poznámek a pole „zrání“. Kliknutím na strom otevřete detail.</p><div id="insFruit"></div></details>
+        <details class="ins-sec" data-k="clim"><summary><h3>Mrazy, zrání a plodnost</h3></summary><p class="note">Pozdní jarní mrazy (po 20. dubnu) a srážky v letech 2011–2025 podle reanalýzy ERA5 (Open-Meteo, přepočteno na nadmořskou výšku stromu) ve srovnání s dobou zrání a zápisy o plodnosti.</p><div id="insClim"></div></details>
       </div>
     </div>
 

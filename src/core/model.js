@@ -24,7 +24,7 @@ const HISTORY_MAX = 60;
 // pořadí klíčů v souboru (pro čitelnost a stabilní diffy)
 const ORDER = {
   tree: ["schema", "type", "id", "inv", "name", "short", "area", "place", "cultivars", "lat", "lon", "acc", "alt", "altText",
-    "height", "crown", "habitat", "ripening", "status", "archived", "note", "measurements", "fruitObs", "photos", "site", "legacy",
+    "height", "crown", "habitat", "poly", "ripening", "ripe", "status", "archived", "note", "measurements", "fruitObs", "photos", "site", "legacy",
     "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
   orchard: ["schema", "type", "id", "name", "place", "lat", "lon", "altRange", "note", "genotypes", "rows", "layout",
     "archived", "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
@@ -49,7 +49,7 @@ export const nowISO = () => new Date().toISOString();
 /* ---------------- nové záznamy ---------------- */
 export function emptyTree(id = newId()) {
   return { schema: SCHEMA, type: "tree", id, inv: null, name: "", short: "", area: "", place: null, cultivars: [],
-    lat: null, lon: null, acc: null, alt: null, altText: null, height: null, crown: null, habitat: null, ripening: null,
+    lat: null, lon: null, acc: null, alt: null, altText: null, height: null, crown: null, habitat: null, poly: null, ripening: null, ripe: null,
     status: [], archived: false, note: null, measurements: [], fruitObs: [], photos: [], site: null, _ts: {}, history: [] };
 }
 export function emptyOrchard(id = newId()) {
@@ -57,17 +57,79 @@ export function emptyOrchard(id = newId()) {
     genotypes: [], rows: [], layout: { gaps: [], top: null, bottom: null }, archived: false, _ts: {}, history: [] };
 }
 
+/* ---------------- typ stanoviště ---------------- */
+// Růstové vlastnosti stromu a jeho životní strategie (metodika Z. Špíška, měření s J. Kripnerem).
+// Písmena se kombinují, první je hlavní typ a další doplňují: „LV“ = lesní výstavek, „SE“ = solitéra s rysy
+// ekotonového stromu, „EL“ = ekotonový strom s rysy lesního. Starší zápisy („VL“, „S (E)“, „E(L)“, s písmenem P)
+// se čtou také; P (polykormon) je samostatné pole poly.
+export const HABITAT = {
+  S: ["solitéra", "solitéra – volně stojící strom"],
+  L: ["lesní", "lesní oskeruše"],
+  E: ["ekotonový", "ekotonový strom – okraj lesa, remízek apod."],
+  V: ["výstavek", "výstavek v lese – cíleně ponechaný při těžbě nebo uvolněný od tlaku okolních stromů"],
+};
+// polykormon / vícekmen je samostatný znak stromu (pole poly: true / false / null = nezjištěno), ne součást typu
+export const POLY_LABEL = "polykormon / vícekmen";
+export const HABITAT_ABOUT = "Typ stanoviště: růstové vlastnosti stromu a jeho životní strategie. S – solitéra, L – lesní oskeruše, E – ekotonový strom (okraje lesa, remízky apod.), V – výstavek v lese (cíleně ponechaný při těžbě nebo uvolňovaný od tlaku okolních stromů). Písmena se kombinují, první je hlavní typ (LV = lesní výstavek, SE = solitéra s rysy ekotonu, EL = ekoton s rysy lesa). Polykormon / vícekmen (dříve písmeno P) je samostatný znak.";
+export function parseHabitat(s) {
+  if (!s) return null;
+  const txt = String(s).toUpperCase(), inner = (txt.match(/\(([^)]*)\)/g) || []).join(""), outer = txt.replace(/\([^)]*\)/g, "");
+  const pick = x => [...new Set((x.match(/[A-Z]/g) || []))];
+  const all = pick(outer), poly = all.includes("P") || pick(inner).includes("P");
+  const letters = all.filter(l => l !== "P"), sec = pick(inner).filter(l => l !== "P" && !letters.includes(l)), unknown = [...letters, ...sec].filter(l => !HABITAT[l]);
+  // hlavní typ pro barvy a skupiny: výstavek > solitéra / lesní / ekoton podle pořadí; samotný polykormon je „P“
+  const main = letters.find(l => HABITAT[l]) || "";
+  const label = letters.filter(l => HABITAT[l]).map(l => HABITAT[l][0]).join(" · ") + (sec.length ? ` (${sec.filter(l => HABITAT[l]).map(l => HABITAT[l][0]).join(", ")})` : "") + (unknown.length ? `${letters.some(l => HABITAT[l]) ? " · " : ""}neznámý kód ${unknown.join("")}` : "");
+  // kód bez P (P se přesouvá do samostatného pole poly)
+  const clean = String(s).trim().replace(/\s*\(\s*P\s*\)/gi, "").replace(/P/gi, "").replace(/\(\s*\)/g, "").trim() || null;
+  // plný název pro detail: „lesní oskeruše, výstavek v lese – …“
+  const full = [...letters, ...sec].filter(l => HABITAT[l]).map(l => HABITAT[l][1]).join("; ") + (unknown.length ? `${letters.some(l => HABITAT[l]) ? "; " : ""}neznámý kód ${unknown.join("")}` : "");
+  return { code: String(s).trim(), clean, letters, sec, main, poly, label, full, unknown };
+}
+
 /* ---------------- obvod kmene ---------------- */
-// "170" | "105+97+36" | "cca 200" | "2x 150" → {stems:[...], eq, approx}
+// Měření obvodu je strojově čitelné, text je jen původní zápis:
+//   stems   obvody kmenů jednoho stromu v cm ([170] nebo [105, 97] u dvojkmene)
+//   eq      ekvivalentní obvod √(součet čtverců) – s ním počítají grafy, přírůstek a filtry
+//   members u záznamu za skupinu stromů (rodina, sestry, polykormon): pole stromů, každý své stems;
+//           stems/eq jsou pak největšího stromu skupiny
+//   sprouts obvody kořenových výmladků (do eq se nepočítají)
+//   approx  odhad („cca“), bound: "max" = horní mez („do 20 cm“)
+// Zápis do formuláře: "170" | "105+97" | "cca 200" | "do 20" | "33; 66; 72+20" (stromy skupiny) | "190, výmladky 29+37"
+const NUM = /\d+(?:[.,]\d(?!\d))?/g; // „12,5“ je desetinné číslo, „12,18“ jsou dvě čísla
+const nums = p => (String(p).match(NUM) || []).map(x => +x.replace(",", ".")).filter(v => v > 0 && v < 2000);
+export const eqOf = st => st && st.length ? Math.round(Math.sqrt(st.reduce((a, c) => a + c * c, 0))) : null;
 export function parseCirc(text) {
   if (text == null) return null;
-  const s = String(text).replace(/,/g, ".").trim();
+  let s = String(text).trim();
   if (!s) return null;
-  const approx = /cca|~|asi|odhad/i.test(s) || null;
-  const stems = (s.match(/\d+(?:\.\d+)?/g) || []).map(Number).filter(v => v > 0 && v < 2000);
-  if (!stems.length) return { stems: [], eq: null, approx };
-  const eq = Math.round(Math.sqrt(stems.reduce((a, c) => a + c * c, 0)));
-  return { stems, eq, approx };
+  const approx = /cca|~|asi|odhad|přibl/i.test(s) || null;
+  const bound = /(^|[\s;,(])(do|max\.?|<)\s*\d/i.test(s) ? "max" : null;
+  let sprouts = null;
+  const sm = s.match(/(?:kořenov\S*\s+)?výmlad\S*\s*:?\s*([\d\s+,.a]+)/i);
+  if (sm) { sprouts = nums(sm[1].replace(/(\d)\s*a\s*(\d)/g, "$1+$2")); s = s.replace(sm[0], " "); if (!sprouts.length) sprouts = null; }
+  s = s.replace(/(\d)\s*a\s*(\d)/g, "$1+$2"); // „47a54“ = dvojkmen
+  let stems, members = null;
+  if (s.includes(";")) {
+    members = s.split(";").map(nums).filter(a => a.length);
+    stems = members.length ? members.reduce((b, m) => eqOf(m) > eqOf(b) ? m : b) : [];
+    if (members.length < 2) members = null;
+  } else stems = nums(s);
+  const r = { stems, eq: eqOf(stems), approx };
+  if (bound) r.bound = bound;
+  if (members) r.members = members;
+  if (sprouts) r.sprouts = sprouts;
+  return r;
+}
+// čitelný zápis ze strukturovaných hodnot (ne z textu)
+export function circText(m) {
+  if (!m) return "";
+  const st = a => (a || []).map(v => String(v).replace(".", ",")).join("+");
+  let t = m.members && m.members.length ? m.members.map(st).join("; ") : st(m.stems);
+  if (!t && !(m.sprouts || []).length) return m.text || "";
+  t = (m.bound === "max" ? "do " : "") + (m.approx ? "cca " : "") + t;
+  if ((m.sprouts || []).length) t += (t ? ", " : "") + "výmladky " + st(m.sprouts);
+  return t;
 }
 
 /* ---------------- souřadnice ---------------- */
@@ -203,7 +265,7 @@ function upgrade(r) { return r; }
 /* ---------------- pozorování plodů ---------------- */
 // Položka kolekce fruitObs: { id, date ("2026-09-20" nebo jen rok "2025"), author, weight (průměr g/plod),
 //   weightTotal (g), weightN (počet vážených plodů), width, length (průměr cm), sizeN (počet měřených plodů),
-//   sugar (cukernatost v % Brix), note, photo (id fotky u stromu, volitelně) }
+//   sugar (cukernatost ve °Bx), note, photo (id fotky u stromu, volitelně) }
 // "100 g / 10" → průměr; vrací null, když nic nedává smysl
 export function fruitObsFrom({ date, author, weightTotal, weightN, width, length, sizeN, sugar, note, photo }, id = newId(8)) {
   const num = v => (v === "" || v == null || !isFinite(+v) || +v <= 0) ? null : +v;
@@ -223,6 +285,7 @@ export const isTempName = n => n.startsWith(".") || n.startsWith("~") || n.endsW
 /* ---------------- kontrola záznamu ---------------- */
 export function validateTree(r, all = []) {
   const e = [];
+  const hb = parseHabitat(r.habitat); if (hb && hb.unknown.length) e.push({ lvl: "warn", f: "habitat", msg: `Typ stanoviště „${r.habitat}“ obsahuje neznámý kód ${hb.unknown.join("")} (S, L, E, V).` });
   if (!r.name && !r.short) e.push({ lvl: "err", f: "name", msg: "Chybí název stromu." });
   if ((r.lat == null) !== (r.lon == null)) e.push({ lvl: "err", f: "gps", msg: "Souřadnice jsou neúplné." });
   if (r.lat != null && !(r.lat > 48.4 && r.lat < 51.2 && r.lon > 12 && r.lon < 19)) e.push({ lvl: "warn", f: "gps", msg: "Souřadnice leží mimo Českou republiku." });
@@ -233,7 +296,7 @@ export function validateTree(r, all = []) {
   if (r.alt != null && !(r.alt > 100 && r.alt < 1000)) e.push({ lvl: "warn", f: "alt", msg: "Nadmořská výška vypadá neobvykle." });
   if (r.height != null && !(r.height > 0 && r.height < 40)) e.push({ lvl: "warn", f: "height", msg: "Výška stromu vypadá neobvykle." });
   for (const m of live(r.measurements)) {
-    if (m.eq != null && !(m.eq > 0 && m.eq < 800)) e.push({ lvl: "warn", f: "measurements", msg: `Měření ${m.year || ""}: obvod ${m.text} vypadá neobvykle.` });
+    if (m.eq != null && !(m.eq > 0 && m.eq < 800)) e.push({ lvl: "warn", f: "measurements", msg: `Měření ${m.year || ""}: obvod ${circText(m)} vypadá neobvykle.` });
   }
   return e;
 }

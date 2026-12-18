@@ -82,6 +82,30 @@ node tools/import-photos.mjs --catalog data --photos "imports/WhatsApp Chat - Os
   --map "imports/WhatsApp Chat - Oskeruše, plody/fotky-plodu-stromy.csv" --min střední --dry-run
 ```
 
+Nejisté nebo nepřiřazené fotky a otázky z importů se přidají do seznamu **Ke kontrole** (záložka Kontrola dat), kde je
+kdo strom zná přiřadí jedním kliknutím. Seznam je v `ke-kontrole.json` ve složce katalogu, fotky ve `foto/_ke-kontrole/`;
+podklad je CSV (`soubor`, `druh`, `nadpis`, `popis`, `kandidati`, `autor`, `datum`, `zdroj`):
+
+```bash
+node tools/import-review.mjs --catalog data --list imports/ke-kontrole/ke-kontrole.csv --photos-root imports --dry-run
+```
+
+Typ stanoviště (metodika Z. Špíška) popisuje růstové vlastnosti stromu a jeho životní strategii: **S** – solitéra,
+**L** – lesní oskeruše, **E** – ekotonový strom (okraje lesa, remízky), **V** – výstavek v lese (cíleně ponechaný při těžbě
+nebo uvolňovaný od tlaku okolních stromů). Písmena se kombinují, první je hlavní typ (`LV` lesní výstavek, `SE` solitéra s rysy ekotonu, `EL` ekoton s rysy lesa).
+Polykormon / vícekmen (v metodice písmeno P) je samostatný znak `poly` (ano / ne / nezjištěno); zápis s P se při
+uložení přesune do něj. Kontrola dat nabízí stromy s vícekmenným měřením, u kterých znak chybí.
+
+Doba zrání se ukládá strukturovaně v poli `ripe` = `{ from, to }` po třetinách měsíce (index = měsíc × 3 + 0/1/2 pro
+začátek / polovinu / konec; „kon. IX. – zač. X.“ = `{ from: 29, to: 30 }`), volný text zůstává v poli `ripening`.
+Ve formuláři se vybírá „Zrání od – do“; seznam lze podle zrání řadit i filtrovat.
+
+Obvod kmene se ukládá strojově čitelně (text je jen původní zápis): `stems` – obvody kmenů jednoho stromu v cm,
+`eq` – ekvivalentní obvod √(součet čtverců), `members` – u záznamu za skupinu stromů (rodina, sestry) obvody jednotlivých
+stromů (stems/eq jsou pak největšího z nich), `sprouts` – kořenové výmladky, `approx` – odhad, `bound: "max"` – horní mez.
+Ve formuláři: `170`, `105+97`, `cca 200`, `do 20`, `33; 66; 72+20` (středník odděluje stromy), `190, výmladky 29+37`.
+Export CSV má navíc sloupec `mereni_json` se všemi měřeními.
+
 Hmotnost a rozměry plodů se u stromu ukládají jako pozorování (`fruitObs`: datum, autor, průměrná hmotnost z počtu
 vážených plodů, průměrná šířka × délka, poznámka, odkaz na fotku) – v detailu stromu v oddílu „Plody – hmotnost a rozměry“. Id stromů jsou odvozená z obsahu, takže opakovaný import dá stejný výsledek.
 Fotky se přiřazují podle inv. č. na začátku názvu souboru (`Stromy/…` = strom, `Plody/…` = plody).
@@ -97,6 +121,8 @@ Výsledná složka `data/` je počáteční obsah sdílené složky katalogu –
 | `src/core/site.js` | stanovištní údaje z veřejných služeb (ČÚZK, ČGS, MZe, Open-Meteo) |
 | `src/ui/catalog.js` | seznam, filtry, mapa, lokality, grafy, tabulka, detail stromu |
 | `src/ui/orchard.js` | sady: plán (jen k prohlížení), genotypy, grafy |
+| `tools/README.md` | postup importu (WhatsApp, fotky, pozorování plodů, Ke kontrole) a doplňování stanoviště |
+| `src/ui/review.js` | seznam Ke kontrole v záložce Kontrola dat: přiřazení nejistých fotek z importů ke stromům, otázky k údajům |
 | `src/ui/insights.js` | záložka Poznatky: přírůstek obvodu a odhad stáří, obnova lokalit, vliv nadmořské výšky, stanoviště × okolí (body v `analyza-okoli.json`), plody (počítá se živě z dat a filtru) |
 | `src/core/fruit.js` | vlastnosti plodů vyčtené z poznámek (velikost, tvar, barva, chuť, plodnost, zrání) |
 | `src/ui/edit.js`, `photos.js`, `check.js` | formulář stromu, fotky (převod na WebP v prohlížeči), kontrola dat |
