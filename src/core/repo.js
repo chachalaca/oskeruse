@@ -157,6 +157,20 @@ export class Repo {
     return this._serial(async () => { this._assertWritable(); await this._write(this.root, name, JSON.stringify(obj, null, 1) + "\n"); });
   }
 
+  /* ---------- soubory v podsložce (např. prichozi/ se záznamy z terénu) ---------- */
+  async listDir(dirPath) {
+    try { let d = this.root; for (const p of dirPath.split("/")) d = await d.getDirectoryHandle(p); const out = [];
+      for await (const e of d.values()) if (e.kind === "file" && !isTempName(e.name) && !CONFLICT_RE.test(e.name)) out.push(e.name); return out.sort(); }
+    catch (e) { return []; }
+  }
+  async readFile(dirPath, name) { let d = this.root; for (const p of dirPath.split("/")) d = await d.getDirectoryHandle(p); return (await d.getFileHandle(name)).getFile(); }
+  writeFile(dirPath, name, data) {
+    return this._serial(async () => { this._assertWritable(); let d = this.root; for (const p of dirPath.split("/")) d = await d.getDirectoryHandle(p, { create: true }); await this._write(d, name, data); });
+  }
+  removeFile(dirPath, name) {
+    return this._serial(async () => { this._assertWritable(); try { let d = this.root; for (const p of dirPath.split("/")) d = await d.getDirectoryHandle(p); await d.removeEntry(name); } catch (e) {} });
+  }
+
   /* ---------- konflikty od Syncthingu ---------- */
   async resolveConflicts() {
     const res = { merged: 0, failed: [] };

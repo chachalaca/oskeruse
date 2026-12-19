@@ -38,6 +38,29 @@ katalog/                     ← tuto složku sdílí Syncthing
 4. Aplikaci lze nainstalovat: ikona v adresním řádku nebo menu → *Nainstalovat stránku jako aplikaci*
    (jen pokud je otevřená z adresy https://, ne ze souboru).
 
+## V terénu: telefon (Android i iPhone)
+
+Telefonní prohlížeče neumí pracovat se složkou katalogu, proto má aplikace **terénní režim**, který funguje
+bez signálu a se složkou se domlouvá přes soubory:
+
+1. **Balíček stromů do telefonu.** Aplikace na počítači udržuje ve složce katalogu soubor `teren-balicek.json`
+   (stromy s polohou, obvodem, zráním – bez fotek, pár stovek kB).
+   - Android se Syncthingem: sdílejte do telefonu složku katalogu (s ignorováním `foto/`, ať se nestahují fotky).
+   - iPhone / bez Syncthingu: Kontrola dat → Z terénu → **Poslat balíček stromů do telefonu** (e-mail, WhatsApp…),
+     v telefonu soubor uložte do Souborů.
+2. V telefonu otevřete aplikaci (adresa GitHub Pages) → **Terénní režim** → **Načíst balíček**. Aplikaci si přidejte
+   na plochu (Android: menu → Nainstalovat; iPhone: Sdílet → Přidat na plochu) – pak funguje i bez signálu
+   a příště se otevře rovnou v terénu.
+3. V terénu: nejbližší stromy podle GPS (nebo hledání) → strom → fotky (fotoaparát / galerie), hmotnost a počet
+   plodů, rozměry, cukernatost (°Bx), zrání od–do, obvod kmene, poznámka. Strom, který v katalogu není,
+   se založí s polohou z GPS. Vše se ukládá jen v telefonu.
+4. **Odeslat** vytvoří soubor `teren-<jméno>-<datum>.zip` a nabídne sdílení: na Androidu ho uložte do složky
+   katalogu `prichozi/` (Syncthing), jinak ho pošlete e-mailem / WhatsAppem komukoli s aplikací na počítači.
+5. Na počítači: **Kontrola dat → Z terénu** – soubory z `prichozi/` se ukážou samy, poslané stačí přetáhnout.
+   Každý záznam lze zkontrolovat a **Uložit** (nebo **Uložit vše**). Zpracovat může kdokoli: id všech položek jsou
+   odvozená ze záznamu, takže když stejný soubor zpracují dva lidé, nic se nezdvojí. Zpracovaný soubor se přesune
+   do `prichozi/zpracovano/`. Fotky se na počítači převedou na WebP jako ostatní.
+
 ## Pro správce
 
 ```bash
@@ -122,6 +145,7 @@ Výsledná složka `data/` je počáteční obsah sdílené složky katalogu –
 | `src/ui/catalog.js` | seznam, filtry, mapa, lokality, grafy, tabulka, detail stromu |
 | `src/ui/orchard.js` | sady: plán (jen k prohlížení), genotypy, grafy |
 | `tools/README.md` | postup importu (WhatsApp, fotky, pozorování plodů, Ke kontrole) a doplňování stanoviště |
+| `src/ui/field.js`, `src/ui/inbox.js`, `src/core/field.js`, `src/core/zip.js` | terénní režim pro telefon, zpracování záznamů z terénu na počítači, formát balíčku a záznamů, ZIP bez komprese |
 | `src/ui/review.js` | seznam Ke kontrole v záložce Kontrola dat: přiřazení nejistých fotek z importů ke stromům, otázky k údajům |
 | `src/ui/insights.js` | záložka Poznatky: přírůstek obvodu a odhad stáří, obnova lokalit, vliv nadmořské výšky, stanoviště × okolí (body v `analyza-okoli.json`), plody (počítá se živě z dat a filtru) |
 | `src/core/fruit.js` | vlastnosti plodů vyčtené z poznámek (velikost, tvar, barva, chuť, plodnost, zrání) |

@@ -1,6 +1,8 @@
 import { app, $, esc } from "./util.js";
 import { validateTree, live } from "../core/model.js";
 import { renderReview, reviewOpen, reviewLoaded, loadReview, REVIEW_DIR } from "./review.js";
+import { renderInbox, inboxCount } from "./inbox.js";
+let inboxN = 0, inboxT = 0;
 
 let photoReport = null;
 export function checkSummary() {
@@ -10,11 +12,12 @@ export function checkSummary() {
   const dups = [...inv.entries()].filter(([, a]) => a.length > 1);
   const brokenRefs = [];
   app.orchards.forEach(o => o.rows.forEach(r => r.positions.forEach((p, i) => { if (p.tree && !app.byId[p.tree]) brokenRefs.push({ o, code: r.id + i }); })));
-  const n = R.errors.length + R.conflicts.length + dups.length + brokenRefs.length + reviewOpen();
+  const n = R.errors.length + R.conflicts.length + dups.length + brokenRefs.length + reviewOpen() + inboxN;
   return { n, dups, brokenRefs };
 }
 export function updateBadge() {
   if (!reviewLoaded() && app.repo) loadReview().then(() => updateBadge(), () => {});
+  if (app.repo && Date.now() - inboxT > 20000) { inboxT = Date.now(); inboxCount().then(n => { if (n !== inboxN) { inboxN = n; updateBadge(); } }, () => {}); }
   const s = checkSummary(); $("checkBadge").textContent = s.n || "";
 }
 
@@ -27,6 +30,7 @@ export function renderCheck() {
   $("checkWrap").innerHTML = `<div class="check">
     <p class="muted" style="font-size:12.5px;margin-top:4px">Složka: <b>${esc(app.folderName)}</b> · ${app.trees.length} souborů stromů · ${app.orchards.length} sadů${app.readOnly ? " · <b>jen pro čtení</b>" : ""}.
       Konfliktní kopie od Syncthingu se slučují automaticky při načtení; tady zůstávají jen ty, které sloučit nešlo.</p>
+    <h3>Z terénu${inboxN ? ` (${inboxN})` : ""}</h3><div id="inboxWrap"></div>
     <h3>Ke kontrole z importů${reviewOpen() ? ` (${reviewOpen()})` : ""}</h3><div id="reviewWrap"></div>
     <h3>Polykormon / vícekmen? (${polyCand().length})</h3><div id="polyWrap"></div>
     ${section("Soubory, které nejde načíst", R.errors.map(e => `<li><code>${esc(e.path)}</code> – ${esc(e.msg)}</li>`), "Všechny soubory jsou v pořádku.")}
@@ -37,8 +41,8 @@ export function renderCheck() {
     <h3>Stromy bez GPS (${noGps.length})</h3>${noGps.length ? `<ul>${noGps.map(t => `<li>${link(t)}</li>`).join("")}</ul>` : `<p class="ok">✓ Všechny stromy mají souřadnice.</p>`}
     <h3>Soubory fotografií</h3><div id="phCheck">${photoReport ? photoReport : `<button class="btn" id="phCheckBtn">Zkontrolovat soubory fotek</button> <span class="muted" style="font-size:12.5px">porovná záznamy fotek se soubory ve složce <code>foto/</code></span>`}</div>
   </div>`;
-  renderReview($("reviewWrap")); renderPoly($("polyWrap"));
-  [...$("checkWrap").querySelectorAll("a[data-id]")].filter(a => !a.closest("#reviewWrap, #polyWrap")).forEach(a => a.addEventListener("click", () => app.hooks.select(a.dataset.id, { fly: true })));
+  renderInbox($("inboxWrap")).then(() => inboxCount().then(n => { if (n !== inboxN) { inboxN = n; updateBadge(); } })); renderReview($("reviewWrap")); renderPoly($("polyWrap"));
+  [...$("checkWrap").querySelectorAll("a[data-id]")].filter(a => !a.closest("#reviewWrap, #polyWrap, #inboxWrap")).forEach(a => a.addEventListener("click", () => app.hooks.select(a.dataset.id, { fly: true })));
   $("phCheckBtn")?.addEventListener("click", async () => {
     $("phCheck").textContent = "Kontroluji…";
     const files = new Set(await R.listPhotoFiles());

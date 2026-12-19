@@ -62,7 +62,8 @@ export async function addPhotos(treeId, files, kind) {
   if (failed.length) toast("Některé fotky se nepodařilo zpracovat:<br>" + failed.map(esc).join("<br>"), "err");
   if (prog) prog.textContent = "";
 }
-export async function processImage(file) {
+// jpegFallback: v telefonu (Safari neumí uložit WebP) se použije JPEG – na počítači se pak převede na WebP
+export async function processImage(file, { jpegFallback = false } = {}) {
   if (/heic|heif/i.test(file.type) || /\.hei[cf]$/i.test(file.name)) throw new Error("formát HEIC prohlížeč neumí – v telefonu nastavte fotky jako JPG (Nejkompatibilnější)");
   const buf = await file.arrayBuffer();
   const exif = readExif(buf);
@@ -71,8 +72,9 @@ export async function processImage(file) {
     const s = Math.min(1, max / Math.max(bmp.width, bmp.height)), w = Math.round(bmp.width * s), h = Math.round(bmp.height * s);
     const c = document.createElement("canvas"); c.width = w; c.height = h;
     const ctx = c.getContext("2d"); ctx.imageSmoothingQuality = "high"; ctx.drawImage(bmp, 0, 0, w, h);
-    const blob = await new Promise(r => c.toBlob(r, "image/webp", q));
-    if (!blob || blob.type !== "image/webp") throw new Error("prohlížeč neumí uložit WebP (použijte Chrome nebo Edge)");
+    let blob = await new Promise(r => c.toBlob(r, "image/webp", q));
+    if ((!blob || blob.type !== "image/webp") && jpegFallback) blob = await new Promise(r => c.toBlob(r, "image/jpeg", Math.min(.85, q + .1)));
+    if (!blob || (blob.type !== "image/webp" && !(jpegFallback && blob.type === "image/jpeg"))) throw new Error("prohlížeč neumí uložit WebP (použijte Chrome nebo Edge)");
     return { blob, w, h };
   };
   const out = { display: await make(2048, .75), thumb: await make(400, .7), exif };

@@ -12,6 +12,8 @@ import { openTreeForm } from "./ui/edit.js";
 import { initOrchards, refreshOrchardOptions } from "./ui/orchard.js";
 import { initCheck, updateBadge } from "./ui/check.js";
 import { resetReview } from "./ui/review.js";
+import { schedulePack, resetInbox } from "./ui/inbox.js";
+import { startField } from "./ui/field.js";
 import { initInsights, resetInsightsData } from "./ui/insights.js";
 
 const VERSION = typeof __VERSION__ !== "undefined" ? __VERSION__ : "dev";
@@ -28,6 +30,7 @@ function rebuild(changed, opts = {}) {
   if (app.sel && !app.byId[app.sel]) select(null);
   else if (app.sel && !opts.keepDetail && (!changed || changed.has(app.sel))) { const s = $("detail").scrollTop; renderDetail(); $("detail").scrollTop = s; }
   renderCurrentTab();
+  schedulePack();
 }
 app.hooks.dataChanged = (changed, opts) => rebuild(changed, opts);
 
@@ -65,7 +68,7 @@ async function openFolder(handle, { readOnly = false } = {}) {
     const empty = await repo.isEmpty();
     return welcome({ create: handle, msg: empty ? "Složka je prázdná. Založit v ní nový katalog?" : "Ve složce není katalog (chybí soubor oskeruse.json) a obsahuje jiné soubory. Vyberte správnou složku – nebo v ní přesto založte nový katalog." });
   }
-  forgetPhotoURLs(); resetInsightsData(); resetReview();
+  forgetPhotoURLs(); resetInsightsData(); resetReview(); resetInbox();
   app.repo = repo;
   if (!readOnly) await kv.set("folder", handle);
   const T0 = performance.now(), perf = (m) => console.info(`[čas] ${m}: ${Math.round(performance.now() - T0)} ms`);
@@ -121,12 +124,15 @@ async function welcome(opt = {}) {
           : `<p class="warn">Tento prohlížeč neumí zapisovat do složek na disku. Pro úpravy katalogu použijte <b>Google Chrome</b> nebo <b>Microsoft Edge</b>. Tady můžete katalog jen prohlížet.</p>`}
         <label class="btn" style="cursor:pointer">Otevřít jen pro čtení…<input type="file" id="wRO" webkitdirectory multiple hidden></label>
       </div>
+      <div class="acts" style="margin-top:10px"><button class="btn${FS ? "" : " primary"}" id="wField">Terénní režim (telefon)</button>
+        <span class="muted" style="font-size:12px">záznamy v terénu bez připojení ke složce – fotky, váha, rozměry, cukernatost, zrání, obvod, nové stromy</span></div>
       <p class="muted" style="font-size:12px;margin-top:14px">Verze ${esc(VERSION)}</p>`;
   }
   w.innerHTML = `<div class="card"><h2>Oskeruše</h2>${body}</div>`;
   const saveName = async () => { const n = $("wName"); if (n) { app.user = n.value.trim(); await kv.set("user", app.user); } };
   const needName = () => { if (!$("wName") || $("wName").value.trim()) return false; $("wName").focus(); toast("Vyplňte prosím své jméno – zapisuje se ke změnám v katalogu.", "err"); return true; };
   $("wPick")?.addEventListener("click", async () => { if (needName()) return; await saveName(); pickFolder(); });
+  $("wField")?.addEventListener("click", async () => { await saveName(); w.hidden = true; startField(); });
   $("wResume")?.addEventListener("click", async () => {
     if (needName()) return; await saveName();
     const h = await kv.get("folder");
@@ -186,8 +192,11 @@ async function main() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   registerSW();
   app.user = (await kv.get("user")) || "";
+  if (new URLSearchParams(location.search).has("teren")) return startField();
   // test / automatizace: složka předaná oknem (např. OPFS v end-to-end testu)
   if (window.__oskeruseFolder) return openFolder(await window.__oskeruseFolder);
+  // telefon (prohlížeč bez přístupu ke složkám), který už má balíček stromů → rovnou terénní režim
+  if (!FS && await kv.get("field.pack")) return startField();
   const h = FS ? await kv.get("folder") : null;
   if (h && app.user) {
     try { if (await h.queryPermission({ mode: "readwrite" }) === "granted") return await openFolder(h); } catch (e) {}
