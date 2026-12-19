@@ -19,7 +19,7 @@ const treeLbl = t => `${t.inv ?? "–"} · ${t.short}`;
 const saveRecs = () => kv.set(K.recs, RECS);
 
 export async function startField() {
-  document.body.classList.add("field-mode");
+  document.body.classList.add("field-mode"); document.documentElement.classList.add("field-mode");
   PACK = await kv.get(K.pack); RECS = (await kv.get(K.recs)) || [];
   if (!app.user) app.user = (await kv.get("user")) || "";
   if (navigator.geolocation && !watch) watch = navigator.geolocation.watchPosition(p => { GPS = { lat: p.coords.latitude, lon: p.coords.longitude, acc: Math.round(p.coords.accuracy) }; if (view.s === "home") renderHome(true); }, () => {}, { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 });

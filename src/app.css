@@ -20,7 +20,9 @@ aside{border-right:1px solid var(--line);display:flex;flex-direction:column;over
 .search input,.search select,.filters select,.filters input{min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;font:inherit}
 .search input{flex:1}
 .search select{flex:0 0 118px}
-.filters{padding:0 12px 10px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:12.5px}
+.filters{padding:0 12px 10px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;font-size:12.5px}
+.filters select{width:100%;text-overflow:ellipsis}
+.filters label{min-width:0}
 .filters label{display:flex;flex-direction:column;gap:2px;color:var(--muted)}
 .filters label.full{grid-column:1/-1}
 .filters .rng{display:flex;gap:4px;align-items:center}
@@ -344,6 +346,8 @@ label.chk{flex-direction:row !important;align-items:center;gap:6px;align-self:en
 /* terénní režim (telefon) */
 .field{display:none}
 body.field-mode > header, body.field-mode > .app{display:none !important}
+/* počítačové rozložení má pevnou výšku a zakázané posouvání stránky – v terénu se posouvá celá stránka */
+html.field-mode,html.field-mode body{height:auto;min-height:100%;overflow:auto;-webkit-overflow-scrolling:touch}
 body.field-mode .field{display:block;max-width:640px;margin:0 auto;padding:10px 12px 60px;font-size:15px}
 .fd-top{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:6px 0 10px;border-bottom:1px solid var(--line);margin-bottom:10px}
 .fd-top b{font:600 17px var(--serif)}

@@ -260,6 +260,10 @@ if (rv0) {
     await ph.$eval("#fdName", e => { e.value = "Terénní tester"; e.dispatchEvent(new Event("change")); });
     await new Promise(r => setTimeout(r, 1500));
     await ph.screenshot({ path: path.join(SHOTS, "12a-teren-uvod.png") });
+    await ph.type("#fdQ", "Bílinka"); await new Promise(r => setTimeout(r, 300));
+    const sc = await ph.evaluate(() => { const before = window.scrollY; window.scrollTo(0, 99999); return { can: document.documentElement.scrollHeight > innerHeight, moved: window.scrollY > before }; });
+    check("terén: seznam stromů jde posouvat", sc.can && sc.moved, JSON.stringify(sc));
+    await ph.evaluate(() => { const q = document.getElementById("fdQ"); q.value = ""; q.dispatchEvent(new Event("input")); window.scrollTo(0, 0); }); await new Promise(r => setTimeout(r, 300));
     const near = await ph.$eval("#fdList li", li => li.dataset.t);
     check("terén: nejbližší strom podle GPS", near === tgt.id, near);
     await ph.click(`#fdList li[data-t="${tgt.id}"]`); await ph.waitForSelector("#fdForm");
