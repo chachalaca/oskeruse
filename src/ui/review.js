@@ -3,7 +3,7 @@
 // Přiřazení zkopíruje fotku ke stromu (jako fotku plodů nebo stromu), položku označí jako vyřešenou a zdrojový
 // soubor smaže. Vyřešené položky v souboru zůstávají (kdo, kdy, jak), aby se daly dohledat.
 import { app, $, esc, toast, modal, confirmBox } from "./util.js";
-import { newId, live } from "../core/model.js";
+import { newId, live, PHOTO_KINDS, nextKind, kindAcc } from "../core/model.js";
 import { hydrate, photoURL } from "./photos.js";
 
 export const REVIEW_FILE = "ke-kontrole.json", REVIEW_DIR = "_ke-kontrole";
@@ -53,8 +53,8 @@ function itemHTML(it, ro) {
   const acts = ro || it.resolved ? "" : it.file
     ? `<div class="rv-cands">${cands.map(t => `<label class="rv-c${S.has(t.id) ? " on" : ""}"><input type="checkbox" data-rvc="${it.id}" value="${t.id}"${S.has(t.id) ? " checked" : ""}> ${esc(treeLbl(t))}</label>`).join("")}
         <input class="rv-pick" data-rvpick="${it.id}" list="rvTrees" placeholder="jiný strom (inv. č. nebo název)…"></div>
-       <div class="rv-btns"><button class="btn sm primary" data-rvassign="${it.id}"${S.size ? "" : " disabled"}>Přiřadit${S.size > 1 ? ` ke ${S.size} stromům` : S.size ? " ke stromu" : ""} jako ${it.kind === "tree" ? "fotku stromu" : "fotku plodů"}</button>
-        <button class="btn sm" data-rvkind="${it.id}" title="Přepnout, jako co se fotka uloží">${it.kind === "tree" ? "→ plody" : "→ strom"}</button>
+       <div class="rv-btns"><button class="btn sm primary" data-rvassign="${it.id}"${S.size ? "" : " disabled"}>Přiřadit${S.size > 1 ? ` ke ${S.size} stromům` : S.size ? " ke stromu" : ""} jako ${kindAcc(it.kind)}</button>
+        <button class="btn sm" data-rvkind="${it.id}" title="Přepnout, jako co se fotka uloží">→ ${PHOTO_KINDS[nextKind(it.kind || "fruit")].toLowerCase()}</button>
         <button class="btn sm" data-rvdrop="${it.id}">Zahodit</button></div>`
     : `<div class="rv-btns">${cands.map(t => `<a data-id="${t.id}">${esc(treeLbl(t))}</a>`).join(" · ")}
         <input class="rv-note" data-rvnote="${it.id}" placeholder="jak to dopadlo (nepovinné)"><button class="btn sm primary" data-rvdone="${it.id}">Vyřešeno</button></div>`;
@@ -95,7 +95,7 @@ export function renderReview(el) {
     busy = false; rer(); app.hooks.updateBadge?.();
   }));
   act("[data-rvassign]", async b => { const it = find(b.dataset.rvassign), S = [...(sel.get(it.id) || [])]; await assign(it, S); sel.delete(it.id); toast(`Fotka přiřazena (${S.map(id => esc(app.byId[id]?.invLbl ?? "")).join(", ")}).`); });
-  act("[data-rvkind]", async b => { const it = find(b.dataset.rvkind); const d = (await app.repo.readAux(REVIEW_FILE)) || DOC; const x = d.items.find(i => i.id === it.id); x.kind = x.kind === "tree" ? "fruit" : "tree"; await app.repo.writeAux(REVIEW_FILE, d); DOC = d; });
+  act("[data-rvkind]", async b => { const it = find(b.dataset.rvkind); const d = (await app.repo.readAux(REVIEW_FILE)) || DOC; const x = d.items.find(i => i.id === it.id); x.kind = nextKind(x.kind || "fruit"); await app.repo.writeAux(REVIEW_FILE, d); DOC = d; });
   act("[data-rvdrop]", async b => { const it = find(b.dataset.rvdrop); if (!await confirmBox("Zahodit tuto fotku? Ze složky katalogu se smaže.", "Zahodit", true)) return; await markResolved(it.id, { action: "discard" }); await dropFiles(it); });
   act("[data-rvdone]", async b => { const it = find(b.dataset.rvdone), note = el.querySelector(`[data-rvnote="${it.id}"]`)?.value.trim() || null; await markResolved(it.id, { action: "done", note }); });
 }

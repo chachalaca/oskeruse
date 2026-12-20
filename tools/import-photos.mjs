@@ -12,7 +12,7 @@
 // S --map se strom nebere z názvu souboru, ale z tabulky (CSV se středníky, sloupce soubor, strom_id, druh,
 // jistota, autor, datum, zprava). Importují se řádky s jistotou „vysoká“ (a se --min střední i „střední“);
 // druh „strom“ → fotka stromu, ostatní („plody“, „srovnání“) → fotka plodů. Popis = zpráva z chatu.
-// --kind fruit → fotky se uloží jako fotky plodů (výchozí je fotka stromu).
+// --kind fruit / seed → fotky se uloží jako fotky plodů / semen (výchozí je fotka stromu); v tabulce druh „semena“.
 // Fotky se převedou na WebP (max. 2048 px, q75 a náhled 400 px, q70) pomocí ImageMagick.
 // Opakované spuštění nic nezdvojí: id fotky je odvozené z obsahu souboru, stejné soubory se přeskočí.
 import fs from "node:fs/promises";
@@ -33,7 +33,7 @@ const opt = k => { const i = args.indexOf("--" + k); return i >= 0 ? args[i + 1]
 const home = p => p && p.replace(/^~(?=\/)/, os.homedir());
 const CATALOG = home(opt("catalog") || "data"), PHOTOS = home(opt("photos")), DRY = args.includes("--dry-run");
 const MAP = home(opt("map")), MIN = opt("min") || "vysoká", KIND = opt("kind") || "tree";
-if (!["tree", "fruit"].includes(KIND)) throw new Error("--kind musí být tree nebo fruit");
+if (!["tree", "fruit", "seed"].includes(KIND)) throw new Error("--kind musí být tree, fruit nebo seed");
 const CONF = { "vysoká": 3, "střední": 2, "nízká": 1 };
 
 // jednoduché CSV (středníky, uvozovky "" uvnitř polí, volitelný BOM)
@@ -92,7 +92,7 @@ async function main() {
       const real = have.get((r.soubor || "").normalize("NFC")); if (!real) { skipped.push(`${r.soubor}: soubor chybí`); continue; }
       const ts = r.strom_id.split(/\s+/).filter(Boolean).map(id => byId.get(id));
       if (ts.some(t => !t)) { skipped.push(`${r.soubor}: strom ${r.strom_id} není v katalogu`); continue; }
-      jobs.push({ src: path.join(PHOTOS, real), name: r.soubor, trees: ts, kind: r.druh === "strom" ? "tree" : "fruit",
+      jobs.push({ src: path.join(PHOTOS, real), name: r.soubor, trees: ts, kind: r.druh === "strom" ? "tree" : r.druh === "semena" ? "seed" : "fruit",
         caption: (r.druh === "srovnání" ? "Srovnání plodů: " + r.strom + (r.zprava ? " – " + r.zprava : "") : r.zprava) || null,
         author: r.autor || null, date: /^\d{4}-\d\d-\d\d$/.test(r.datum) ? r.datum : null });
     }

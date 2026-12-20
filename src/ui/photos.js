@@ -1,5 +1,5 @@
 import { app, $, esc, toast, confirmBox } from "./util.js";
-import { newId, live, PHOTO_KINDS } from "../core/model.js";
+import { newId, live, PHOTO_KINDS, nextKind } from "../core/model.js";
 
 /* ---------- načítání obrázků ze složky ---------- */
 const urls = new Map(); // cesta → object URL
@@ -21,7 +21,7 @@ export function hydrate(root) {
 /* ---------- galerie v detailu stromu ---------- */
 const count = n => n === 1 ? "1 foto" : n < 5 ? `${n} fotky` : `${n} fotek`;
 export function photoSection(t) {
-  const p = { tree: t.photos.filter(x => x.kind !== "fruit"), fruit: t.photos.filter(x => x.kind === "fruit") };
+  const p = { tree: t.photos.filter(x => x.kind !== "fruit" && x.kind !== "seed"), fruit: t.photos.filter(x => x.kind === "fruit"), seed: t.photos.filter(x => x.kind === "seed") };
   const gal = k => {
     const a = p[k];
     if (!a.length) return `<div class="gal-h"><b>${PHOTO_KINDS[k]}</b><span>bez fotografie</span></div>`;
@@ -29,9 +29,9 @@ export function photoSection(t) {
       <div class="gal ${a.length === 1 ? "one" : a.length === 2 ? "two" : ""}">${a.map(x => `<button data-ph="${x.id}" title="${esc(x.caption || "")}"><img data-photo="${esc(a.length === 1 ? x.file : x.thumb || x.file)}" alt="${PHOTO_KINDS[k]}${x.caption ? " – " + esc(x.caption) : ""}" loading="lazy"></button>`).join("")}</div>`;
   };
   const drop = app.readOnly ? "" : `<div class="dropzone" id="phDrop">Přetáhněte sem fotky nebo <label>vyberte soubory<input type="file" id="phInput" accept="image/*" multiple hidden></label> · přidat jako
-     <select id="phKind" style="font:inherit;font-size:12px;padding:1px 4px;border:1px solid var(--line);border-radius:5px"><option value="tree">strom</option><option value="fruit">plody</option></select><div id="phProg" class="muted"></div></div>`;
+     <select id="phKind" style="font:inherit;font-size:12px;padding:1px 4px;border:1px solid var(--line);border-radius:5px"><option value="tree">strom</option><option value="fruit">plody</option><option value="seed">semena</option></select><div id="phProg" class="muted"></div></div>`;
   if (!t.photos.length && app.readOnly) return "";
-  return `<section><h4>Fotografie</h4>${t.photos.length ? gal("tree") + gal("fruit") : `<div class="muted" style="font-size:12.5px">Zatím žádné fotografie.</div>`}${drop}</section>`;
+  return `<section><h4>Fotografie</h4>${t.photos.length ? gal("tree") + gal("fruit") + (p.seed.length ? gal("seed") : "") : `<div class="muted" style="font-size:12.5px">Zatím žádné fotografie.</div>`}${drop}</section>`;
 }
 export function bindPhotoSection(el, t) {
   hydrate(el);
@@ -119,7 +119,7 @@ let lb = { tree: null, i: 0, list: [] };
 export function openLightbox(treeId, photoId) {
   const t = app.byId[treeId]; if (!t) return;
   lb.tree = treeId;
-  lb.list = [...t.photos.filter(x => x.kind !== "fruit"), ...t.photos.filter(x => x.kind === "fruit")];
+  lb.list = [...t.photos.filter(x => x.kind !== "fruit" && x.kind !== "seed"), ...t.photos.filter(x => x.kind === "fruit"), ...t.photos.filter(x => x.kind === "seed")];
   lb.i = Math.max(0, lb.list.findIndex(p => p.id === photoId));
   showLb(); $("lb").classList.add("on");
 }
@@ -129,9 +129,9 @@ function showLb() {
   photoURL(x.file).then(u => { if (lb.list[lb.i] === x) img.src = u; }, () => { img.alt = "Soubor fotografie ve složce chybí."; });
   const extra = x.caption && !(t.short + " " + t.name).toLowerCase().includes(x.caption.replace(/´/g, "").toLowerCase()) ? ` – ${esc(x.caption)}` : "";
   $("lbCap").innerHTML = `<span><b>${PHOTO_KINDS[x.kind] || "Foto"}</b> · ${esc(t.invLbl)} ${esc(t.short)}${extra}${x.date ? ` · ${/^\d{4}$/.test(x.date) ? x.date : new Date(x.date).toLocaleDateString("cs-CZ")}` : ""}${x.author ? ` · ${esc(x.author)}` : ""}</span><span class="n">${lb.i + 1} / ${lb.list.length}</span>
-    ${app.readOnly ? "" : `<button class="btn" id="lbKind">změnit na ${x.kind === "fruit" ? "strom" : "plody"}</button><button class="btn" id="lbCaption">popis</button><button class="btn" id="lbDel">smazat</button>`}`;
+    ${app.readOnly ? "" : `<button class="btn" id="lbKind">změnit na ${PHOTO_KINDS[nextKind(x.kind)].toLowerCase()}</button><button class="btn" id="lbCaption">popis</button><button class="btn" id="lbDel">smazat</button>`}`;
   $("lbPrev").style.display = $("lbNext").style.display = lb.list.length > 1 ? "" : "none";
-  $("lbKind")?.addEventListener("click", () => updatePhoto(x.id, { kind: x.kind === "fruit" ? "tree" : "fruit" }));
+  $("lbKind")?.addEventListener("click", () => updatePhoto(x.id, { kind: nextKind(x.kind) }));
   $("lbCaption")?.addEventListener("click", () => { const c = prompt("Popis fotografie:", x.caption || ""); if (c !== null) updatePhoto(x.id, { caption: c.trim() || null }); });
   $("lbDel")?.addEventListener("click", async () => {
     if (!await confirmBox("Smazat tuto fotografii z katalogu?", "Smazat", true)) return;

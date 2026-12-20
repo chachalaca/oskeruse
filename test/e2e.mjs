@@ -263,9 +263,28 @@ if (rv0) {
     await ph.type("#fdQ", "Bílinka"); await new Promise(r => setTimeout(r, 300));
     const sc = await ph.evaluate(() => { const before = window.scrollY; window.scrollTo(0, 99999); return { can: document.documentElement.scrollHeight > innerHeight, moved: window.scrollY > before }; });
     check("terén: seznam stromů jde posouvat", sc.can && sc.moved, JSON.stringify(sc));
+    { // posouvání prstem (dotyková obrazovka) při současně se měnící poloze z GPS
+      await ph.evaluate(() => window.scrollTo(0, 0));
+      const cdp = await ph.target().createCDPSession();
+      const geo = setInterval(() => ph.setGeolocation({ latitude: tgt.lat + Math.random() * 0.001, longitude: tgt.lon, accuracy: 8 }).catch(() => {}), 150);
+      await cdp.send("Input.synthesizeScrollGesture", { x: 180, y: 500, yDistance: -400, gestureSourceType: "touch", speed: 600 });
+      clearInterval(geo); const y = await ph.evaluate(() => window.scrollY);
+      check("terén: posouvání prstem", y > 100, `scrollY=${y}`);
+    }
     await ph.evaluate(() => { const q = document.getElementById("fdQ"); q.value = ""; q.dispatchEvent(new Event("input")); window.scrollTo(0, 0); }); await new Promise(r => setTimeout(r, 300));
     const near = await ph.$eval("#fdList li", li => li.dataset.t);
     check("terén: nejbližší strom podle GPS", near === tgt.id, near);
+    await ph.click('[data-mode="map"]'); await ph.waitForSelector("#fdMap .leaflet-interactive", { timeout: 10000 });
+    const nMark = await ph.$$eval("#fdMap path.leaflet-interactive", e => e.length);
+    check("terén: mapa ukazuje stromy z balíčku", nMark === pack.trees.length, `${nMark}/${pack.trees.length}`);
+    await ph.type("#fdQ", String(tgt.inv)); await new Promise(r => setTimeout(r, 600));
+    await ph.screenshot({ path: path.join(SHOTS, "12a2-teren-mapa.png") });
+    const one = await ph.$$("#fdMap path.leaflet-interactive"); await one[0].click();
+    await ph.waitForSelector(".leaflet-popup [data-open]", { timeout: 5000 }); await ph.click(".leaflet-popup [data-open]");
+    await ph.waitForSelector("#fdForm"); const ttl = await ph.$eval(".fd-top b", e => e.textContent);
+    check("terén: z mapy se otevře záznam stromu", ttl.startsWith(String(tgt.inv)), ttl);
+    await ph.click("#fdBack"); await ph.waitForSelector('[data-mode="list"]'); await ph.click('[data-mode="list"]'); await ph.waitForSelector("#fdList li");
+    await ph.evaluate(() => { const q = document.getElementById("fdQ"); q.value = ""; q.dispatchEvent(new Event("input")); }); await new Promise(r => setTimeout(r, 300));
     await ph.click(`#fdList li[data-t="${tgt.id}"]`); await ph.waitForSelector("#fdForm");
     await (await ph.$("#fdGal")).uploadFile(path.join(tmp, "plody.jpg"));
     await ph.waitForSelector("#fdPh img", { timeout: 10000 });

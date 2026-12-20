@@ -34,7 +34,11 @@ export const STATUS = [
   ["pojmenovaná", "pojmenovaná"], ["památná", "památná"], ["mladá", "mladý strom / výsadba"],
   ["poškozená", "poškozená"], ["zaniklá", "zaniklá"], ["nenalezena", "nenalezena"],
 ];
-export const PHOTO_KINDS = { tree: "Strom", fruit: "Plody" };
+export const PHOTO_KINDS = { tree: "Strom", fruit: "Plody", seed: "Semena" };
+// druh fotky po kliknutí na „změnit na …“ (strom → plody → semena → strom)
+export const nextKind = k => k === "fruit" ? "seed" : k === "seed" ? "tree" : "fruit";
+const KIND_ACC = { tree: "fotku stromu", fruit: "fotku plodů", seed: "fotku semen" };
+export const kindAcc = k => KIND_ACC[k] || KIND_ACC.fruit;
 
 /* ---------------- id a čas ---------------- */
 const B32 = "abcdefghijkmnpqrstuvwxyz23456789"; // bez l, o, 0, 1

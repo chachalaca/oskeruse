@@ -67,7 +67,7 @@ async function main() {
     const cands = (r.kandidati || "").split(",").map(x => x.trim()).filter(Boolean).map(x => byId.get(x) || byInv.get(x)).filter(Boolean).map(t => t.id);
     const missingC = (r.kandidati || "").split(",").map(x => x.trim()).filter(x => x && !byId.get(x) && !byInv.get(x));
     if (missingC.length) warn.push(`${r.nadpis}: kandidát ${missingC.join(", ")} není v katalogu`);
-    let item = { kind: r.druh === "strom" ? "tree" : "fruit", title: r.nadpis || r.soubor, hint: r.popis || null, candidates: cands,
+    let item = { kind: r.druh === "strom" ? "tree" : r.druh === "semena" ? "seed" : "fruit", title: r.nadpis || r.soubor, hint: r.popis || null, candidates: cands,
       author: r.autor || null, date: /^\d{4}(-\d\d-\d\d)?$/.test(r.datum || "") ? r.datum : null, source: r.zdroj || null, created: new Date().toISOString(), resolved: null };
     if (r.soubor) {
       const src = await findFile(r.soubor); if (!src) { warn.push(`${r.soubor}: soubor nenalezen`); continue; }

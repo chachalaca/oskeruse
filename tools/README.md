@@ -8,7 +8,7 @@ Podklady (fotky, exporty chatu, tabulky přiřazení) patří do složky `import
 | Nástroj | K čemu |
 |---|---|
 | `import-legacy.mjs` | jednorázový převod původního HTML katalogu do prázdné složky |
-| `import-photos.mjs` | fotky ke stromům – podle inv. č. na začátku názvu souboru, nebo podle tabulky `--map` |
+| `import-photos.mjs` | fotky ke stromům – podle inv. č. na začátku názvu souboru, nebo podle tabulky `--map` (druh strom / plody / semena) |
 | `whatsapp-chat.mjs` | z exportu chatu WhatsApp návrh tabulky fotka → strom pro `import-photos --map` |
 | `import-fruitobs.mjs` | pozorování plodů (hmotnost, rozměry, cukernatost) z tabulky |
 | `import-review.mjs` | nejisté fotky a otázky do seznamu **Ke kontrole** (záložka Kontrola dat) |
