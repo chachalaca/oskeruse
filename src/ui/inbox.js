@@ -10,23 +10,31 @@ import { buildPack, derivedId, recordSummary, PACK_FILE, INBOX_DIR, DONE_DIR } f
 import { processImage } from "./photos.js";
 
 /* ---------- balíček pro telefony ---------- */
-let lastPack = null, packTimer = null;
+let packTimer = null;
 function packJSON() { const p = buildPack(app.trees, app.folderName); return JSON.stringify(p); }
-// zapíše teren-balicek.json, jen když se obsah změnil (ať Syncthing zbytečně nesynchronizuje)
-export function schedulePack() {
+// Zapíše teren-balicek.json, jen když se liší od souboru na disku. Katalog mají otevřený i jiné počítače
+// (Syncthing): kdyby balíček přepisovaly současně, vznikají konfliktní kopie. Proto:
+//  – porovnává se vždy s aktuálním souborem (bez data vytvoření a pisatele), ne s vlastním posledním zápisem,
+//  – balíček, který jiný počítač zapsal před méně než PACK_QUIET, se nepřepisuje – jeho změny stromů ještě
+//    nemusely dorazit sem; zkusí se to znovu později.
+const PACK_QUIET = 10 * 60 * 1000, writerId = (() => {
+  try { let w = localStorage.getItem("osk.writer"); if (!w) { w = Math.random().toString(36).slice(2, 10); localStorage.setItem("osk.writer", w); } return w; } catch (e) { return "?"; }
+})();
+const packCmp = p => JSON.stringify({ ...p, created: undefined, writer: undefined });
+export function schedulePack(delay = 3000) {
   if (!app.repo || app.readOnly) return;
   clearTimeout(packTimer);
   packTimer = setTimeout(async () => {
     try {
-      const body = packJSON();
-      if (lastPack == null) { const cur = await app.repo.readAux(PACK_FILE); lastPack = cur ? JSON.stringify({ ...cur, created: undefined }) : ""; }
-      const cmp = JSON.stringify({ ...JSON.parse(body), created: undefined });
-      if (cmp === lastPack) return;
-      await app.repo.writeAux(PACK_FILE, { ...JSON.parse(body), created: new Date().toISOString() }); lastPack = cmp;
+      const next = JSON.parse(packJSON()), cur = await app.repo.readAux(PACK_FILE).catch(() => null);
+      if (cur && packCmp(cur) === packCmp(next)) return;
+      const age = cur?.created ? Date.now() - Date.parse(cur.created) : Infinity;
+      if (cur && cur.writer !== writerId && age < PACK_QUIET) { schedulePack(PACK_QUIET - age + 5000); return; }
+      await app.repo.writeAux(PACK_FILE, { ...next, created: new Date().toISOString(), writer: writerId });
     } catch (e) { console.warn("balíček pro terén", e); }
-  }, 3000);
+  }, delay);
 }
-export function resetInbox() { lastPack = null; loaded.clear(); }
+export function resetInbox() { clearTimeout(packTimer); loaded.clear(); }
 async function sharePack() {
   const file = new File([JSON.stringify({ ...JSON.parse(packJSON()), created: new Date().toISOString() })], PACK_FILE, { type: "application/json" });
   if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: "Oskeruše – balíček stromů pro terén" }); return; } catch (e) { if (e.name === "AbortError") return; } }
