@@ -507,3 +507,10 @@ a.btn{text-decoration:none;color:inherit;display:inline-block}.fd-card a.btn.fd-
 .in-phi img{cursor:zoom-in}
 .in-name .in-edit{display:inline-flex}
 .in-newb{font-size:11px;font-weight:600;background:#2e8b57;color:#fff;border-radius:4px;padding:0 6px}
+/* doplňující název */
+#list .nm .sub,.tbl .sub{font-weight:400;color:var(--muted);font-style:italic}
+#list li.arch .nm .sub{text-decoration:none}
+.detail .full.sub{color:var(--ink);font:italic 15px var(--serif);margin-top:2px}
+.fd-tt .sub{font-weight:400;color:var(--muted);font-style:italic}
+.in-ed.bad{background:#f7d4c9;color:#8f2d12}
+.fd-dh .sub{font:italic 15px var(--serif);color:var(--ink)}

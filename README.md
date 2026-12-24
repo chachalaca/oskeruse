@@ -19,12 +19,16 @@ katalog/                     ← tuto složku sdílí Syncthing
   foto/<id stromu>/<id>.t.webp   náhled (400 px)
 ```
 
+- **Názvy stromu:** `short` = **Název** (lokalita [část] číslo, jedinečný – např. „Berberk XI“), `subname` = nepovinný
+  **doplňující název** („Ohnivka“, „matka Kodlova“, „sestra II“, „v zahradě u chaty“), `name` = dlouhý název
+  „Oskeruše {Název} – {doplňující}“ (skládá se sám, jen pro vyhledávání a export), `formerNames` = dřívější názvy
+  (vyhledávají se). Katalog ukazuje Název a doplňující název. Pravidla a nástroj: `tools/normalize-names.mjs`.
 - Každý záznam má časy změn jednotlivých polí (`_ts`) a krátkou historii změn (kdo, kdy, která pole).
 - Když dva lidé upraví tentýž strom bez synchronizace, Syncthing vytvoří konfliktní kopii
   (`…sync-conflict-….json`). Aplikace ji **sloučí automaticky** – u každého pole vyhraje novější změna,
   měření a fotky se spojí, smazané položky se nevrátí. Nesloučitelné kopie ukáže v záložce *Kontrola dat*.
-- Stromy se nemažou, jen **vyřazují z evidence** (`archived`) – smazání souboru by se přes Syncthing šířilo
-  a offline zařízení by mohlo strom vrátit.
+- Strom se obvykle jen **vyřadí z evidence** (`archived`); úplné smazání (i s fotkami) je ve formuláři stromu
+  a přes Syncthing se rozšíří na ostatní počítače.
 - Stanovištní údaje (terén DMR 5G, horizont, půda, geologie, BPEJ, klima, katastr) se zjistí při prvním
   otevření detailu stromu a **uloží se do souboru stromu** – ostatní je pak mají bez dalších dotazů.
 
@@ -94,7 +98,8 @@ npm install
 npm run build          # → dist/ (index.html, app.js, app.css, sw.js, manifest, ikony)
 npm run serve          # http://localhost:8080 (na localhost jde aplikace i nainstalovat)
 npm test               # testy datového modelu, slučování a úložiště (Node)
-node test/e2e.mjs data # end-to-end test ve skutečném Chrome nad kopií složky `data`
+node test/e2e.mjs data # end-to-end test ve skutečném Chrome nad kopií složky `data` (~2,5 min)
+E2E_ONLY=detail,strom node test/e2e.mjs data   # jen vybrané sekce: cache, detail, sady, strom, poznatky, kontrola, teren
 ```
 
 `dist/` je hotová aplikace – lze ji zveřejnit na GitHub Pages (workflow `.github/workflows/pages.yml`)

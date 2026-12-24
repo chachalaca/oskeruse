@@ -16,7 +16,7 @@ export function buildPack(trees, catalogName) {
     app: "oskeruse-balicek", version: 1, catalog: catalogName || null,
     // i vyřazené a zaniklé stromy (v telefonu se zobrazí šedě se štítkem); obv = text posledního měření, oc = obvod v cm
     trees: trees.filter(t => t.has).map(t => ({
-      id: t.id, inv: t.inv ?? null, short: t.short, lat: t.lat, lon: t.lon, alt: t.alt ?? null,
+      id: t.id, inv: t.inv ?? null, short: t.short, sub: t.sub || null, lat: t.lat, lon: t.lon, alt: t.alt ?? null,
       obv: t.obvTxt || null, obvY: t.obvYear ?? null, oc: t.obv ?? null,
       st: t.archived ? "vyřazený" : t.st.includes("zaniklá") ? "zaniklý" : t.st.includes("nenalezena") ? "nenalezený" : null,
       zr: t.zr || null, ripe: t.ripe || null, typ: t.typ || null, poly: t.poly ?? null,

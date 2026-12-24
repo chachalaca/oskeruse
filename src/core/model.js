@@ -23,7 +23,7 @@ const HISTORY_MAX = 60;
 
 // pořadí klíčů v souboru (pro čitelnost a stabilní diffy)
 const ORDER = {
-  tree: ["schema", "type", "id", "inv", "name", "short", "area", "place", "cultivars", "lat", "lon", "acc", "alt", "altText",
+  tree: ["schema", "type", "id", "inv", "name", "short", "subname", "formerNames", "area", "place", "cultivars", "lat", "lon", "acc", "alt", "altText",
     "height", "crown", "habitat", "poly", "ripening", "ripe", "status", "archived", "note", "measurements", "fruitObs", "photos", "site", "legacy",
     "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
   orchard: ["schema", "type", "id", "name", "place", "lat", "lon", "altRange", "note", "genotypes", "rows", "layout",
@@ -51,8 +51,20 @@ export function newId(n = 10) {
 export const nowISO = () => new Date().toISOString();
 
 /* ---------------- nové záznamy ---------------- */
+// Názvy stromu: krátký „Název“ (jedinečný, např. „Berberk XI“), nepovinný doplňující název („Ohnivka“, „sestra II“,
+// „v zahradě u chaty“) a dlouhý název pro vyhledávání a export – vždy „Oskeruše {Název} – {doplňující}“ (nezobrazuje se).
+export const longName = (short, sub) => "Oskeruše " + String(short || "").trim() + (sub && String(sub).trim() ? " – " + String(sub).trim() : "");
+export const fromRoman = r => { const v = { I: 1, V: 5, X: 10, L: 50, C: 100 }; let n = 0; for (let i = 0; i < r.length; i++) { const a = v[r[i]], b = v[r[i + 1]] || 0; n += a < b ? -a : a; } return n; };
+export const toRoman = n => [[100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]].reduce((s, [v, r]) => { while (n >= v) { s += r; n -= v; } return s; }, "");
+// návrh volného názvu: stejný základ (bez římského čísla na konci) s dalším číslem po nejvyšším použitém
+export function nextFreeName(short, area, allShorts) {
+  const base = String(short || "").trim().replace(/\s+[IVXLC]+$/, "") || String(area || "").trim(); if (!base) return null;
+  const low = base.toLocaleLowerCase("cs"); let max = 0;
+  for (const s of allShorts) { const m = String(s || "").trim().match(/^(.*?)\s+([IVXLC]+)$/); if (m && m[1].toLocaleLowerCase("cs") === low) max = Math.max(max, fromRoman(m[2])); else if (String(s || "").trim().toLocaleLowerCase("cs") === low) max = Math.max(max, 1); }
+  return base + " " + toRoman(max + 1);
+}
 export function emptyTree(id = newId()) {
-  return { schema: SCHEMA, type: "tree", id, inv: null, name: "", short: "", area: "", place: null, cultivars: [],
+  return { schema: SCHEMA, type: "tree", id, inv: null, name: "", short: "", subname: null, formerNames: [], area: "", place: null, cultivars: [],
     lat: null, lon: null, acc: null, alt: null, altText: null, height: null, crown: null, habitat: null, poly: null, ripening: null, ripe: null,
     status: [], archived: false, note: null, measurements: [], fruitObs: [], photos: [], site: null, _ts: {}, history: [] };
 }

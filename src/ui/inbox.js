@@ -4,7 +4,7 @@
 // takže opakované nebo souběžné zpracování nic nezdvojí. Zpracovaný soubor se přesune do prichozi/zpracovano/.
 import { app, $, esc, toast, confirmBox, plural, modal, ramp, R_OBV, OBV_MAX, NODATA, txtOn, obvStr } from "./util.js";
 import L from "leaflet";
-import { emptyTree, live, parseCirc, fruitObsFrom, PHOTO_KINDS, hav } from "../core/model.js";
+import { emptyTree, live, parseCirc, fruitObsFrom, PHOTO_KINDS, hav, longName, nextFreeName } from "../core/model.js";
 import { ripeLabel } from "../core/fruit.js";
 import { unzip } from "../core/zip.js";
 import { buildPack, derivedId, recordSummary, OBS, obsKind, obsValue, sizesFrom, sizesText, parseSizes, INBOX_DIR, DONE_DIR } from "../core/field.js";
@@ -44,8 +44,15 @@ async function pendingNewTrees() {
   return [...new Set([...items.values()].filter(it => it.r.tree.new && isOpen(it, state) && !app.byId[treeIdOf(it.r)]).map(it => treeIdOf(it.r)))].sort();
 }
 // vybere frontu záznamů z Telegramu do prichozi/ (samo nejvýš jednou za 2 minuty, tlačítkem hned)
+// Souběžné vybírání (tlačítko během samočinného): tlačítko počká na probíhající a pak vybere znovu.
+let tgPullP = null;
 export async function pullTelegram(force = false) {
-  if (!app.repo || app.readOnly || tgBusy || (!force && Date.now() - tgPullT < 2 * 60000)) return 0;
+  if (!app.repo || app.readOnly) return 0;
+  if (tgBusy) { if (!force) return 0; const n = await tgPullP.catch(() => 0); return n + await pullTelegram(true); }
+  if (!force && Date.now() - tgPullT < 2 * 60000) return 0;
+  return (tgPullP = pullOnce());
+}
+async function pullOnce() {
   const cfg = await tgConf(); if (!cfg) return 0;
   tgBusy = true; tgPullT = Date.now();
   try {
@@ -197,7 +204,7 @@ async function applyRecord(r, files) {
   const tid = treeIdOf(r), date = r.at.slice(0, 10), who = r.author || app.user || null;
   if (r.tree.new && !app.byId[tid]) {
     const n = r.tree.new;
-    await app.repo.create("tree", { ...emptyTree(tid), inv: n.inv ?? null, name: "Oskeruše " + n.name, short: n.name, area: n.area || "", lat: n.lat, lon: n.lon, acc: n.acc, note: `Založeno v terénu ${date}${who ? " (" + who + ")" : ""}.` }, app.user);
+    await app.repo.create("tree", { ...emptyTree(tid), inv: n.inv ?? null, name: longName(n.name), short: n.name, area: n.area || "", lat: n.lat, lon: n.lon, acc: n.acc, note: `Založeno v terénu ${date}${who ? " (" + who + ")" : ""}.` }, app.user);
     await app.repo.scan(); app.hooks.dataChanged?.(new Set([tid]));
   }
   if (!app.byId[tid] && !app.repo.get("tree", tid)) throw new Error("strom v katalogu není (byl smazán?)");
@@ -396,7 +403,7 @@ export async function renderInbox(el, force = false) {
   };
   const blocks = gl.map(g => {
     const c = g.t?.obv ? ramp(R_OBV, g.t.obv / OBV_MAX) : NODATA, invLbl = g.t ? g.t.invLbl : g.n ? g.n.inv : "?";
-    const invTaken = g.n && app.trees.find(x => String(x.inv) === String(g.n.inv));
+    const invTaken = g.n && app.trees.find(x => String(x.inv) === String(g.n.inv)), nameTaken = g.n && app.trees.find(x => String(x.short || "").trim().toLocaleLowerCase("cs") === String(g.n.name || "").trim().toLocaleLowerCase("cs"));
     const near = g.n ? nearestTrees(g.n) : [], dup = near.find(x => x.d <= 30);
     const multi = g.authors.length > 1;
     const body = multi ? g.authors.map(a => { const its = g.rows.filter(it => (it.r.author || "neznámý autor") === a); return its.length ? `<tr class="in-arow"><td colspan="5">👤 ${esc(a)}</td></tr>${its.map(it => row(it, g)).join("")}` : ""; }).join("")
@@ -407,7 +414,7 @@ export async function renderInbox(el, force = false) {
       !multi ? `👤 ${esc(g.authors[0])}` : "", esc(shortTime(g.last))].filter(Boolean).join(" · ");
     return `<div class="in-tree${g.nt ? " in-new" : ""}" data-tid="${esc(g.tid)}"${g.nt ? ` data-rid="${esc(g.nt.r.id)}"` : ""}>
       <div class="in-th"><span class="dot" style="background:${c};color:${txtOn(c)}">${esc(String(invLbl).length > 4 ? String(invLbl).replace(/\s/g, "") : invLbl)}</span>
-        <div class="in-tt"><div class="in-name">${g.t ? `<a data-id="${g.t.id}">${esc(g.label)}</a>` : g.nt ? `🌱 <span class="in-ed${ro ? "" : " in-click"}" data-ed="name" title="Klikněte pro změnu názvu">${esc(g.label)}</span>
+        <div class="in-tt"><div class="in-name">${g.t ? `<a data-id="${g.t.id}">${esc(g.label)}</a>` : g.nt ? `🌱 <span class="in-ed${ro ? "" : " in-click"}${nameTaken ? " bad" : ""}" data-ed="name" title="${nameTaken ? `Název už má strom ${esc(nameTaken.invLbl)} – klikněte pro změnu` : "Klikněte pro změnu názvu"}">${esc(g.label)}</span>
             <span class="in-inv${invTaken ? " bad" : ""}${ro ? "" : " in-click"}" data-ed="inv" title="${invTaken ? `Inv. č. už má strom ${esc(invTaken.short)}` : "Navržené inv. č. – klikněte pro změnu"}">č. ${esc(g.n.inv)}</span>
             <span class="in-newb">nový strom</span>
             ${state[g.nt.r.id]?.st === "upraveno" && !ro ? `<button class="in-link" data-revert title="Vrátit název a číslo z telefonu">↺ vrátit</button>` : ""}` : esc(g.label)}
@@ -459,8 +466,11 @@ export async function renderInbox(el, force = false) {
     toast(`${msg} <button class="btn sm" id="tUndo">Zpět</button>`, "undo");
     $("tUndo")?.addEventListener("click", async () => { $("toast").className = "toast"; await setStates(snap); await unmoveFiles(ids); await done(); });
   };
-  const checkInv = r => { const inv = r.tree.new?.inv; if (!r.tree.new || app.byId[treeIdOf(r)] || !inv) return; const t = app.trees.find(x => String(x.inv) === String(inv));
-    if (t) throw userErr(`inv. č. ${inv} už má strom ${t.short} – změňte ho kliknutím na číslo`); };
+  // nový strom: inv. č. i název musí být jedinečné
+  const checkInv = r => { if (!r.tree.new || app.byId[treeIdOf(r)]) return; const inv = r.tree.new.inv, nm = String(r.tree.new.name || "").trim();
+    const t = inv && app.trees.find(x => String(x.inv) === String(inv)); if (t) throw userErr(`inv. č. ${inv} už má strom ${t.short} – změňte ho kliknutím na číslo`);
+    const u = app.trees.find(x => String(x.short || "").trim().toLocaleLowerCase("cs") === nm.toLocaleLowerCase("cs"));
+    if (u) throw userErr(`název „${nm}“ už má strom ${u.invLbl} – změňte ho kliknutím na název (volný je např. „${nextFreeName(nm, "", app.trees.map(x => x.short))}“)`); };
   const save = async it => { const r = rec.get(it.r.id); checkInv(r); await applyRecord(r, it.P.files); await markState([it.r.id], "uloženo"); };
   const saveGroup = async g => {
     if (!g.t && !g.nt && !app.byId[g.tid]) throw new Error(`strom ${g.label}: v katalogu není (byl smazán?) – pozorování můžete zahodit`);
@@ -531,6 +541,8 @@ export async function renderInbox(el, force = false) {
           const t = app.trees.find(x => String(x.inv) === v), o = [...rec.values()].find(x => x.id !== it.r.id && x.tree.new && String(x.tree.new.inv) === v);
           if (t || o) throw userErr(`inv. č. ${v} už má ${t ? "strom " + t.short : "nový strom " + o.tree.new.name}`);
         }
+        if (key === "name" && v) { const u = app.trees.find(x => String(x.short || "").trim().toLocaleLowerCase("cs") === v.toLocaleLowerCase("cs"));
+          if (u) throw userErr(`název „${v}“ už má strom ${u.invLbl} – volný je např. „${nextFreeName(v, "", app.trees.map(x => x.short))}“`); }
         if (v) r.tree.new[key] = v; return r; });
   }));
 }

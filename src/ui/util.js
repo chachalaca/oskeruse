@@ -29,7 +29,7 @@ function typGroup(typ) { return parseHabitat(typ)?.main || ""; }
 // záznam ze souboru → objekt pro zobrazení (odvozené hodnoty)
 export function derive(rec) {
   const t = { rec, id: rec.id, inv: rec.inv ?? null, name: rec.name || rec.short || "(bez názvu)", short: rec.short || rec.name || "(bez názvu)",
-    area: rec.area || "(bez lokality)", cv: rec.cultivars && rec.cultivars.length ? rec.cultivars : null, acc: rec.acc ?? null,
+    area: rec.area || "(bez lokality)", sub: rec.subname || (rec.cultivars && rec.cultivars.length ? rec.cultivars.join(", ") : null), former: rec.formerNames || [], acc: rec.acc ?? null,
     alt: rec.alt ?? null, altTxt: rec.altText ?? null, h: rec.height ?? null, kor: rec.crown ?? null, typ: rec.habitat ?? null,
     zr: rec.ripe && rec.ripe.from != null ? ripeLabel(rec.ripe) : rec.ripening ?? null, ripe: rec.ripe && rec.ripe.from != null ? rec.ripe : null, note: rec.note ?? null, st: [...(rec.status || [])], archived: !!rec.archived };
   t.invNum = t.inv ? parseInt(t.inv) : null; if (isNaN(t.invNum)) t.invNum = null;
@@ -50,7 +50,8 @@ export function derive(rec) {
   // souhrn přes všechna pozorování (vážený počtem plodů)
   const wavg = (k, n) => { const xs = t.fobs.filter(o => o[k] != null); const s = xs.reduce((a, o) => a + (o[n] || 1), 0); return s ? xs.reduce((a, o) => a + o[k] * (o[n] || 1), 0) / s : null; };
   t.fruitW = wavg("weight", "weightN"); t.fruitSugar = wavg("sugar", "_"); t.fruitWidth = wavg("width", "sizeN"); t.fruitLen = wavg("length", "sizeN");
-  t.search = (t.invLbl + " " + t.name + " " + (t.note || "") + " " + t.area + " " + (t.cv || []).join(" ")).toLowerCase();
+  // hledá se i v dlouhém názvu (nezobrazuje se), doplňujícím názvu a dřívějších názvech
+  t.search = [t.invLbl, t.short, t.name, t.sub, ...t.former, t.note, t.area].filter(Boolean).join(" ").toLowerCase();
   return t;
 }
 export function fmtGPS(t) { return `${t.lat.toFixed(7)}N, ${t.lon.toFixed(7)}E`; }

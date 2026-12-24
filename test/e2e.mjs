@@ -1,6 +1,6 @@
 // End-to-end test ve skutečném Chrome (headless): data katalogu se zkopírují do OPFS
 // (stejné rozhraní FileSystemDirectoryHandle jako u složky vybrané uživatelem) a aplikace nad nimi běží.
-//   node test/e2e.mjs [složka s daty] [složka pro snímky]      (E2E_ONLY=teren – jen terénní část)
+//   node test/e2e.mjs [složka s daty] [složka pro snímky]      (E2E_ONLY=detail,teren – jen vybrané sekce, viz níže)
 import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -103,9 +103,13 @@ await new Promise(r => setTimeout(r, 1500)); await shot("01-mapa");
   check("hlavička se při kontrole složky neposouvá", seen.size === 1, [...seen].join(" | "));
 }
 
-// E2E_ONLY=teren: jen načtení katalogu a terénní část (sekce 3–11 se přeskočí)
-const ONLY = process.env.E2E_ONLY || "";
-if (ONLY !== "teren") {
+// E2E_ONLY=detail,teren… – spustí jen vybrané sekce (načtení katalogu běží vždy); bez proměnné vše:
+//   cache (3) · detail (4–7) · sady (8–9) · strom (10–10b) · poznatky (11: tabulka, přehled, poznatky) · kontrola (plody, Kontrola dat) · teren (12)
+const ONLY = (process.env.E2E_ONLY || "").split(",").map(s => s.trim()).filter(Boolean);
+const SECS = ["cache", "detail", "sady", "strom", "poznatky", "kontrola", "teren"];
+for (const s of ONLY) if (!SECS.includes(s)) { console.error(`Neznámá sekce ${s}, možnosti: ${SECS.join(", ")}`); process.exit(2); }
+const on = s => !ONLY.length || ONLY.includes(s);
+if (on("cache")) {
 // 3) opětovné načtení z mezipaměti
 t0 = Date.now();
 await page.reload();
@@ -116,6 +120,9 @@ const warmFull = Date.now() - t0;
 check("bez falešné nabídky aktualizace", await page.$eval("#upd", e => getComputedStyle(e).display === "none"));
 check("načtení z mezipaměti", warm < cold || warm < 1500, `zobrazeno za ${warm} ms, kontrola složky hotova za ${warmFull} ms`);
 
+}
+
+if (on("detail")) {
 // 4) detail stromu s fotkami
 await page.type("#q", "ohnivka"); await new Promise(r => setTimeout(r, 300));
 await page.click("#list li[data-id]"); await page.waitForSelector("#detail .gal img[src^='blob:']", { timeout: 10000 });
@@ -165,6 +172,9 @@ const after = await page.evaluate(async id => {
 }, selId);
 check("konflikt sloučen", after.names.length === 1 && after.ripening === "KONFLIKT IX." && after.note === "ZMĚNA ZVENKU", JSON.stringify(after));
 
+}
+
+if (on("sady")) {
 // 8) sady
 await page.click('.tab[data-v="vOrch"]'); await page.waitForSelector("#plan .pos");
 const nPos = await page.$$eval("#plan .pos", a => a.length);
@@ -175,6 +185,9 @@ check("plán sadu jen k prohlížení", !(await page.$("#oEditPlan")) && !(await
 // 9) mapa se sadem
 await page.click("#oMap"); await new Promise(r => setTimeout(r, 1500)); await shot("06-mapa-sad");
 
+}
+
+if (on("strom")) {
 // 10) nový strom
 await page.click("#newTree"); await page.waitForSelector("#tf");
 await page.type("#tf [name=short]", "Testovací strom");
@@ -195,6 +208,30 @@ const newDisk = await page.evaluate(async () => { const id = location.hash.split
 check("formulář: typ, polykormon a zrání uloženy", newDisk.habitat === "LV" && newDisk.poly === true && newDisk.ripening === "padá dlouho" && newDisk.ripe && newDisk.ripe.from === 29 && newDisk.ripe.to === 30, JSON.stringify({ h: newDisk.habitat, p: newDisk.poly, r: newDisk.ripening, z: newDisk.ripe }));
 check("detail: doba zrání", (await page.$eval("#detail", d => d.textContent)).includes("kon. IX. – zač. X."));
 
+// 10b) názvy: Název je jedinečný (s návrhem dalšího čísla), dlouhý název se nezobrazuje, hledá se i v doplňujícím a dřívějším názvu
+{
+  const ex = await page.evaluate(() => { const t = window.oskeruse.trees.find(t => /\s[IVX]+$/.test(t.short || "")); return { short: t.short, sub: window.oskeruse.trees.find(x => x.sub)?.sub, subId: window.oskeruse.trees.find(x => x.sub)?.id }; });
+  await page.click("#newTree"); await page.waitForSelector("#tf [name=short]");
+  check("formulář: jen Název a Doplňující název", !!(await page.$("#tf [name=subname]")) && !(await page.$("#tf [name=name]")) && !(await page.$("#tf [name=cultivars]")));
+  await page.type("#tf [name=short]", ex.short); await new Promise(r => setTimeout(r, 300));
+  const err = await page.$eval("#tfMsgs", e => e.textContent), sug = await page.$eval("#tfMsgs [data-sugg]", a => a.dataset.sugg).catch(() => null);
+  if (sug) { await page.click("#tfMsgs [data-sugg]"); await new Promise(r => setTimeout(r, 200)); }
+  const val = await page.$eval("#tf [name=short]", e => e.value);
+  await page.keyboard.press("Escape"); await new Promise(r => setTimeout(r, 300));
+  check("formulář: obsazený Název nejde uložit, nabídne další číslo", /už má strom/.test(err) && !!sug && val === sug && sug !== ex.short, `${ex.short} → ${sug}`);
+  if (ex.sub) {
+    await page.$eval("#q", (e, v) => { e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); }, ex.sub.slice(0, 12)); await new Promise(r => setTimeout(r, 400));
+    const found = await page.$$eval("#list li[data-id]", (a, id) => a.some(li => li.dataset.id === id), ex.subId);
+    await page.evaluate(id => window.oskeruse.hooks.select(id), ex.subId); await new Promise(r => setTimeout(r, 300));
+    const hd = await page.$eval("#detail .hd", e => e.innerText);
+    await page.$eval("#q", e => { e.value = ""; e.dispatchEvent(new Event("input", { bubbles: true })); }); await new Promise(r => setTimeout(r, 300));
+    check("katalog: hledání podle doplňujícího názvu, v detailu Název + doplňující, bez dlouhého názvu", found && hd.includes(ex.sub) && !/Oskeruše /.test(hd), hd.replace(/\s+/g, " ").slice(0, 80));
+  }
+}
+
+}
+
+if (on("poznatky")) {
 // 11) tabulka, přehled, kontrola dat
 await page.click('.tab[data-v="vTbl"]'); await new Promise(r => setTimeout(r, 400)); await shot("08-tabulka");
 check("tabulka (jen viditelné řádky)", (await page.$$eval("#tbl tbody tr[data-id]", a => a.length)) < 200);
@@ -233,6 +270,9 @@ check("poznatky: změna pásma přepočítá", (await page.$$eval("#insElev tr[d
 await page.select("#fArea", "Skalky"); await page.$eval("#fArea", e => e.dispatchEvent(new Event("change"))); await new Promise(r => setTimeout(r, 300));
 check("poznatky: reagují na filtr", (await page.$eval("#insNote", e => e.textContent)).includes("vybraných filtrem"));
 await page.click("#fReset");
+}
+
+if (on("kontrola")) {
 // pozorování plodů: přidání přes formulář v detailu stromu
 await page.type("#q", "V dolíku"); await new Promise(r => setTimeout(r, 400));
 await page.click("#list li[data-id]"); await page.waitForSelector("#fobsForm", { timeout: 10000 });
@@ -274,15 +314,19 @@ if (rv0) {
 
 // 12) záložka Terén + Telegram: nastavení → QR kód → telefon (čistý prohlížeč) stáhne balíček, zapíše záznamy
 //     a odešle je do skupiny → počítač je vybere a uloží ke stromům
-{
+if (on("teren")) {
   const OPFS = async (pg, ...names) => pg.evaluate(async ns => { let d = await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog"); for (const n of ns.slice(0, -1)) d = await d.getDirectoryHandle(n); return JSON.parse(await (await (await d.getFileHandle(ns[ns.length - 1])).getFile()).text()); }, names);
   // na počítači: strom 321 zanikl (komentář) – v telefonu se pak ukáže šedě se štítkem
   const T321 = await page.evaluate(() => window.oskeruse.trees.find(t => String(t.inv) === "321")?.id), T322 = await page.evaluate(() => window.oskeruse.trees.find(t => String(t.inv) === "322")?.id), T654 = await page.evaluate(() => window.oskeruse.trees.find(t => String(t.inv) === "654")?.id);
-  await page.evaluate(id => window.oskeruse.hooks.select(id), T321); await page.waitForSelector("#dGone", { timeout: 5000 });
+  await page.evaluate(id => window.oskeruse.hooks.select(id), T321); await page.waitForSelector("#dEdit", { timeout: 5000 });
+  check("katalog: Zaniklý… není v hlavičce detailu", !(await page.$("#detail #dGone")));
+  await page.click("#dEdit"); await page.waitForSelector("#tf #tfArch + #dGone, .mfoot #tfArch + #dGone", { timeout: 5000 });
   await page.click("#dGone"); await page.waitForSelector("#goneNote"); await page.type("#goneNote", "pokácen při stavbě");
   await page.screenshot({ path: path.join(SHOTS, "12-0-zanikly.png") });
   await page.click("#goneOk"); await new Promise(r => setTimeout(r, 1200));
-  { const r = await OPFS(page, "stromy", T321 + ".json"); check("katalog: označit strom jako zaniklý (s komentářem)", (r.status || []).includes("zaniklá") && /zaniklý – pokácen při stavbě/.test(r.note || "") && !(await page.$("#dGone")), r.note); }
+  { const r = await OPFS(page, "stromy", T321 + ".json"); check("katalog: označit strom jako zaniklý (s komentářem)", (r.status || []).includes("zaniklá") && /zaniklý – pokácen při stavbě/.test(r.note || "") && !(await page.$("#dGone")), r.note);
+    await page.evaluate(id => window.oskeruse.hooks.editTree(window.oskeruse.byId[id]), T321); await page.waitForSelector("#tfArch");
+    check("formulář: zaniklý strom už Zaniklý… nenabízí", !(await page.$("#dGone"))); await page.keyboard.press("Escape"); await new Promise(r => setTimeout(r, 300)); }
   await page.bringToFront(); await page.click('.tab[data-v="vField"]'); await page.waitForSelector("#tgSetup", { timeout: 10000 });
   check("terén: vlastní záložka, Kontrola dat bez terénu", !(await page.$("#checkWrap #inboxWrap")) && !!(await page.$("#vField.on #inboxWrap")));
   await page.click("#tgSetup"); await page.waitForSelector("#tgTok");

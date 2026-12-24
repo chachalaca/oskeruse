@@ -163,10 +163,10 @@ function bindTop() {
 function treeItems() {
   const q = view.q.trim().toLowerCase();
   let list = allTrees().map(t => ({ t, d: GPS && t.lat != null ? hav(GPS, t) : null }));
-  if (q) list = list.filter(x => `${x.t.inv ?? ""} ${x.t.short}`.toLowerCase().includes(q));
+  if (q) list = list.filter(x => `${x.t.inv ?? ""} ${x.t.short} ${x.t.sub || ""}`.toLowerCase().includes(q));
   list.sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9) || String(a.t.inv ?? "").localeCompare(String(b.t.inv ?? ""), "cs", { numeric: true }));
   return list.slice(0, q ? 40 : 10).map(x => { const i = treeInfo(x.t);
-    return `<li data-t="${x.t.id}" class="fd-tr${i.st ? " dead" : ""}">${dotHTML(x.t)}<span class="fd-tt"><b>${esc(x.t.short)}${x.t.local ? ` <em class="fd-new">nový</em>` : ""}${stTag(i.st)}</b>
+    return `<li data-t="${x.t.id}" class="fd-tr${i.st ? " dead" : ""}">${dotHTML(x.t)}<span class="fd-tt"><b>${esc(x.t.short)}${x.t.sub ? ` <span class="sub">${esc(x.t.sub)}</span>` : ""}${x.t.local ? ` <em class="fd-new">nový</em>` : ""}${stTag(i.st)}</b>
       <span>${[x.d != null ? `<b>${fmtDist(x.d)}</b>` : "poloha neznámá", i.obv ? esc(i.obv) : ""].filter(Boolean).join(" · ")}</span></span></li>`; }).join("");
 }
 function renderPage(gpsOnly) {
@@ -335,7 +335,7 @@ function renderTree() {
   const mine = RECS.filter(r => (r.tree.id || derivedId(r.id, "tree", 10)) === t.id), info = treeInfo(t);
   if (cmp.tree !== t.id) cmp = { on: false, tree: t.id };
   root().innerHTML = `<div class="fd-top"><button class="btn" id="fdBack">‹ Zpět</button><b>${esc(treeLbl(t))}</b></div>
-    <div class="fd-card"><div class="fd-dh">${dotHTML(t, true)}<div><b>${esc(t.short)}</b>${t.local ? ` <em class="fd-new">nový strom</em>` : ""}${stTag(info.st)}
+    <div class="fd-card"><div class="fd-dh">${dotHTML(t, true)}<div><b>${esc(t.short)}</b>${t.local ? ` <em class="fd-new">nový strom</em>` : ""}${stTag(info.st)}${t.sub ? `<div class="sub">${esc(t.sub)}</div>` : ""}
         ${info.obv ? `<div class="muted">${esc(info.obv)}</div>` : ""}<div class="muted" id="fdDist">${GPS && t.lat != null ? `${fmtDist(hav(GPS, t))} od vás` : ""}</div></div></div>
       ${t.lat != null ? `<div class="fd-row"><a class="btn fd-btn" href="https://mapy.com/fnc/v1/showmap?mapset=outdoor&center=${t.lon},${t.lat}&zoom=17&marker=true" target="_blank" rel="noopener">🗺 Mapy.com</a>
         <button class="btn fd-btn" id="fdCmpBtn">🧭 Kompas</button></div><div id="fdCmp"></div>` : ""}</div>
