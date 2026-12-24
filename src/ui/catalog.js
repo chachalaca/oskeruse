@@ -6,6 +6,8 @@ import { photoSection, bindPhotoSection, openLightbox } from "./photos.js";
 import { fruitTraits, TRAITS, ripeLabel } from "../core/fruit.js";
 import { denseAreas, DENS, zonesFor, OUTSIDE } from "../core/clusters.js";
 import { openZone, renderZone } from "./zone.js";
+import { ageClass, ageLimits } from "./insights.js";
+import { ripeLabel1 } from "../core/fruit.js";
 
 let ALT_MIN = 150, ALT_MAX = 500, Y_MIN = 2000, Y_MAX = 2026, AREAS = {}, ZONES = [];
 let FILT = [];
@@ -266,20 +268,24 @@ function renderLoc() {
 
 /* ======================= PŘEHLED ======================= */
 const AX = "#6f6a5e", GRID = "#eee6d6";
-function histogram(svg, vals, step, lo, hi, colorFn, unit) {
+// opts.lab = popisek hodnoty, opts.axis = popis osy, opts.cat = kategorie (popisek pod středem sloupce)
+function histogram(svg, vals, step, lo, hi, colorFn, unit, opts = {}) {
   const W = 520, H = 250, l = 40, r = 10, t = 10, b = 34; svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = "";
-  const bins = []; for (let x = lo; x < hi; x += step) bins.push({ x, n: 0, ts: [] });
-  vals.forEach(([v, tr]) => { let i = Math.floor((v - lo) / step); i = Math.max(0, Math.min(bins.length - 1, i)); bins[i].n++; bins[i].ts.push(tr); });
+  const lab = opts.lab || (v => String(+v.toFixed(2)).replace(".", ","));
+  if (!vals.length) { svgEl("text", { x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 12, fill: "#9a937f" }, svg).textContent = "ve výběru zatím žádná data"; return; }
+  const nb = Math.max(1, Math.round((hi - lo) / step)), bins = [...Array(nb)].map((_, i) => ({ x: lo + i * step, n: 0, ts: [] }));
+  vals.forEach(([v, tr]) => { let i = Math.floor((v - lo) / step + 1e-9); i = Math.max(0, Math.min(bins.length - 1, i)); bins[i].n++; bins[i].ts.push(tr); });
   const maxN = Math.max(1, ...bins.map(b => b.n)), nice = maxN <= 10 ? 2 : maxN <= 40 ? 10 : maxN <= 100 ? 20 : 50, top = Math.ceil(maxN / nice) * nice;
   const Y = n => t + (1 - n / top) * (H - t - b);
   for (let n = 0; n <= top; n += nice) { svgEl("line", { x1: l, x2: W - r, y1: Y(n), y2: Y(n), stroke: n ? GRID : "#cfc6b0" }, svg); const tx = svgEl("text", { x: l - 6, y: Y(n) + 4, "text-anchor": "end", "font-size": 11, fill: AX }, svg); tx.textContent = n; }
-  const bw = (W - l - r) / bins.length;
+  const bw = (W - l - r) / bins.length, every = Math.max(1, Math.round(nb / (opts.cat ? 7 : 10)));
   bins.forEach((bn, i) => {
     const x = l + i * bw; if (bn.n) { const y = Y(bn.n); svgEl("path", { d: `M${x + 1},${Y(0)}V${y + 3}a3,3 0 0 1 3,-3H${x + bw - 4}a3,3 0 0 1 3,3V${Y(0)}Z`, fill: colorFn(bn.x + step / 2) }, svg); }
-    svgEl("rect", { x, y: t, width: bw, height: H - t - b, fill: "transparent", "data-tip": `<b>${bn.x}–${bn.x + step} ${unit}</b><br>${bn.n} stromů${bn.ts.length ? "<br><span style='opacity:.75'>" + bn.ts.slice(0, 4).map(t => esc(t.short)).join(", ") + (bn.ts.length > 4 ? "…" : "") + "</span>" : ""}` }, svg);
-    if (i % 2 === 0) { const tx = svgEl("text", { x, y: H - b + 15, "text-anchor": "middle", "font-size": 11, fill: AX }, svg); tx.textContent = bn.x; }
+    const rng = opts.cat ? lab(bn.x) : `${lab(bn.x)}–${lab(bn.x + step)} ${unit}`;
+    svgEl("rect", { x, y: t, width: bw, height: H - t - b, fill: "transparent", "data-tip": `<b>${rng}</b><br>${bn.n} stromů${bn.ts.length ? "<br><span style='opacity:.75'>" + bn.ts.slice(0, 4).map(t => esc(t.short)).join(", ") + (bn.ts.length > 4 ? "…" : "") + "</span>" : ""}` }, svg);
+    if (i % every === 0) { const tx = svgEl("text", { x: x + (opts.cat ? bw / 2 : 0), y: H - b + 15, "text-anchor": "middle", "font-size": 11, fill: AX }, svg); tx.textContent = lab(bn.x); }
   });
-  const tx = svgEl("text", { x: (l + W - r) / 2, y: H - 3, "text-anchor": "middle", "font-size": 11.5, fill: "#2b2a25" }, svg); tx.textContent = unit === "cm" ? "obvod kmene (cm)" : "nadmořská výška (m n. m.)";
+  const tx = svgEl("text", { x: (l + W - r) / 2, y: H - 3, "text-anchor": "middle", "font-size": 11.5, fill: "#2b2a25" }, svg); tx.textContent = opts.axis || (unit === "cm" ? "obvod kmene (cm)" : "nadmořská výška (m n. m.)");
 }
 function hbars(svg, items, valFmt, colorFn, attr) {
   const rowH = 22, l = 210, r = 60, W = 520, H = items.length * rowH + 8; svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = "";
@@ -326,6 +332,24 @@ function renderOver() {
   hbars($("cTop"), [...ob].sort((a, b) => b.obv - a.obv).slice(0, 15).map(t => ({ key: t.id, v: t.obv, label: `${t.invLbl} · ${t.short}`, t, tip: `<b>${esc(t.short)}</b><br>${obvStr(t)}${t.obvYear ? " (" + t.obvYear + ")" : ""}<br>${t.alt ?? "?"} m n. m.` })), v => Math.round(v) + " cm", it => ramp(R_OBV, it.v / OBV_MAX), "data-sel");
   const g = {}; F_.forEach(t => { if (t.zone !== OUTSIDE) g[t.zone] = (g[t.zone] || 0) + 1; });
   hbars($("cLoc"), Object.entries(g).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([a, n]) => ({ key: a, v: n, label: a, tip: `<b>${esc(a)}</b><br>${n} stromů` })), v => v, () => "#4f6b2c", "data-area");
+  // plody: počet stromů s údajem, histogramy (průměr za strom), věková skladba a typ stanoviště
+  const fr = F_.filter(t => t.fruitW != null || t.fruitWidth != null || t.fruitLen != null || t.fruitSugar != null);
+  const md = k => med(F_.map(t => t[k]).filter(v => v != null));
+  $("fruitKpis").innerHTML = [[fr.length, "stromů se změřenými plody"], [md("fruitW") != null ? fmt1(md("fruitW")) + " g" : "—", "medián hmotnosti plodu"],
+    [md("fruitWidth") != null ? `${fmt1(md("fruitWidth"))} × ${fmt1(md("fruitLen"))} cm` : "—", "medián šířky × délky"], [md("fruitSugar") != null ? fmt1(md("fruitSugar")) + " °Bx" : "—", "medián cukernatosti"],
+    [F_.filter(t => t.ripe).length, "stromů s dobou zrání"]].map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
+  const fh = (id, k, step, unit, axis, col, opts = {}) => { const v = F_.map(t => [typeof k === "function" ? k(t) : t[k], t]).filter(([x]) => x != null && isFinite(x)), xs = v.map(([x]) => x);
+    const lo = xs.length ? Math.floor(Math.min(...xs) / step) * step : 0, hi = xs.length ? Math.floor(Math.max(...xs) / step) * step + step : step;
+    histogram($(id), v, step, lo, hi, () => col, unit, { axis, ...opts }); };
+  fh("cFwid", "fruitWidth", .25, "cm", "šířka plodu (cm)", "#c98a3a"); fh("cFlen", "fruitLen", .25, "cm", "délka plodu (cm)", "#b8742c");
+  fh("cFw", "fruitW", 2, "g", "hmotnost plodu (g)", "#a0522d"); fh("cFsug", "fruitSugar", 1, "°Bx", "cukernatost (°Bx)", "#c4a233");
+  fh("cFripe", t => t.ripe ? t.ripe.from : null, 1, "", "začátek zrání", "#7a8f3c", { cat: true, lab: ripeLabel1 });
+  const lim = ageLimits(), ag = {}; F_.forEach(t => ag[ageClass(t)] = (ag[ageClass(t)] || 0) + 1);
+  const AGE = [["young", `mladé (< ${lim.young} cm)`, "#7fb069"], ["mature", "střední", "#d9a441"], ["old", `staré (≥ ${lim.old} cm)`, "#9b4a1f"], ["unknown", "bez obvodu", "#d6d0c4"], ["gone", "zaniklé / nenalezené", "#8c8c8c"]];
+  const pc = n => F_.length ? Math.round(n / F_.length * 100) + " %" : "";
+  hbars($("cAge"), AGE.map(([k, l, c]) => ({ key: k, v: ag[k] || 0, label: l, c, tip: `<b>${l}</b><br>${ag[k] || 0} stromů (${pc(ag[k] || 0)})` })), v => `${v} (${pc(v)})`, it => it.c, "data-k");
+  const hab = {}; F_.forEach(t => hab[t.tg || ""] = (hab[t.tg || ""] || 0) + 1);
+  hbars($("cHab"), TYP_GROUPS.map(([k, l, c]) => ({ key: k || "-", v: hab[k] || 0, label: l, c, tip: `<b>${esc(l)}</b><br>${hab[k] || 0} stromů (${pc(hab[k] || 0)})` })), v => `${v} (${pc(v)})`, it => it.c, "data-k");
   const gr = F_.filter(t => t.growth != null);
   scatter($("cGrow"), gr.map(t => ({ id: t.id, x: t.obv, y: t.growth, c: TYP_COL[t.tg], tip: `<b>${esc(t.short)}</b><br>${t.meas.filter(m => m.eq).map(m => `${m.year || "?"}: ${esc(circText(m))} cm`).join("<br>")}<br>přírůstek ${fmt1(t.growth)} cm/rok` })), [0, 400], [-2, 6], "obvod při posledním měření (cm)", "přírůstek obvodu (cm/rok)", 50, 1);
 }

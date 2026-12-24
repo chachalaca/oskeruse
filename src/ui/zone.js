@@ -4,6 +4,7 @@ import { app, $, esc, fmt1, plural, ramp, R_OBV, OBV_MAX, TYP_GROUPS, TYP_COL, s
 import { denseAreas, DENS, OUTSIDE } from "../core/clusters.js";
 import { siteKey } from "../core/site.js";
 import { ageClass, ageLimits } from "./insights.js";
+import { ripeLabel1 } from "../core/fruit.js";
 
 let zMap = null, cmpKey = "", shapeCache = { trees: null, list: [] };
 const NOW_Y = new Date().getFullYear();
@@ -49,7 +50,7 @@ function stats(ts, shape) {
     young: pct(ag.young, L_.length), mature: pct(ag.mature, L_.length), old: pct(ag.old, L_.length), unknown: pct(ag.unknown, L_.length), gone: pct(ag.gone, ts.length), ag,
     dmg: pct(L_.filter(t => t.st.includes("poškozená")).length, L_.length), poly: pct(L_.filter(t => t.poly).length, L_.length),
     growth: med(L_.map(t => t.growth)), lastMed: med(years), stale: pct(L_.filter(t => !t.lastYear || t.lastYear <= NOW_Y - 5).length, L_.length),
-    fruitN: fw.length, fruitW: med(fw.map(t => t.fruitW)), sugar: med(L_.map(t => t.fruitSugar)), ripeTop: top(ripe),
+    fruitN: L_.filter(t => t.fruitW != null || t.fruitWidth != null || t.fruitLen != null || t.fruitSugar != null).length, fruitW: med(fw.map(t => t.fruitW)), fruitWid: med(L_.map(t => t.fruitWidth)), fruitLen: med(L_.map(t => t.fruitLen)), sugar: med(L_.map(t => t.fruitSugar)), ripeTop: top(ripe),
     photo: pct(L_.filter(t => t.photos.length).length, L_.length), named: L_.filter(t => t.sub && /^\p{Lu}/u.test(t.sub)).length, mem: L_.filter(t => t.st.includes("památná")).length,
     frost: med(cl.map(c => c.prob)), sun: med(tr.map(r => r.sun)), slope: med(tr.map(r => r.slope)), aspTop: top(asp), soilTop: top(soils), siteN: sites.length,
     hab, inOrch: L_.filter(t => app.orchards.some(o => !o.archived && o.genotypes.some(g => g.tree === t.id))).length,
@@ -74,6 +75,8 @@ const ROWS = [
   ["Naposledy měřeno (medián)", s => s.lastMed ? String(Math.round(s.lastMed)) : "—", "lastMed", 1],
   ["Neměřeno 5 a více let", s => P(s.stale), "stale", -1],
   ["Stromy se změřenými plody", s => String(s.fruitN), null],
+  ["Šířka plodu (medián)", s => s.fruitWid != null ? fmt1(s.fruitWid) + " cm" : "—", "fruitWid", 1],
+  ["Délka plodu (medián)", s => s.fruitLen != null ? fmt1(s.fruitLen) + " cm" : "—", "fruitLen", 1],
   ["Hmotnost plodu (medián)", s => s.fruitW != null ? fmt1(s.fruitW) + " g" : "—", "fruitW", 1],
   ["Cukernatost (medián)", s => s.sugar != null ? fmt1(s.sugar) + " °Bx" : "—", "sugar", 1],
   ["Nejčastější začátek zrání", s => s.ripeTop != null ? MONTHS[s.ripeTop] + "." : "—", null],
@@ -93,6 +96,7 @@ function diff(a, b, k) {
   const d = a[k] - b[k];
   if (share) return Math.abs(d) >= .08 ? Math.sign(d) : 0;
   if (k === "lastMed") return Math.abs(d) >= 2 ? Math.sign(d) : 0;
+  if (k === "fruitWid" || k === "fruitLen") return b[k] && Math.abs(d / b[k]) >= .1 ? Math.sign(d) : 0;
   return b[k] && Math.abs(d / b[k]) >= .25 ? Math.sign(d) : 0;
 }
 
@@ -117,7 +121,7 @@ export function renderZone() {
       [S.altMed != null ? Math.round(S.altMed) + " m" : "—", "medián nadm. výšky"], [S.obvMed != null ? Math.round(S.obvMed) + " cm" : "—", "medián obvodu"], [P(S.young), "mladých stromů"]].map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
     <div id="zMap" class="z-map"></div>
     <div class="z-cmp"><label>Porovnat s <select id="zCmp"><option value="">celým katalogem</option>${others.map(z => `<option value="${esc(z)}"${z === cmpKey ? " selected" : ""}>${esc(z)}</option>`).join("")}</select></label>
-      <span class="muted">Zvýrazněny jsou výrazné rozdíly (o čtvrtinu, u podílů o 8 procentních bodů). Mladé &lt; ${lim.young} cm, staré ≥ ${lim.old} cm (nastavení v Poznatcích).</span></div>
+      <span class="muted">Zvýrazněny jsou výrazné rozdíly (o čtvrtinu, u rozměrů plodů o 10 %, u podílů o 8 procentních bodů). Mladé &lt; ${lim.young} cm, staré ≥ ${lim.old} cm (nastavení v Poznatcích).</span></div>
     <ul class="ins-find" id="zFind"></ul>
     <h3>Ukazatele</h3><div class="z-tblwrap"><table class="tbl ins-tbl z-tbl"><tr><th></th><th class="num">${esc(name)}</th><th class="num">${esc(cName)}</th></tr>
         ${ROWS.map(([l, f, k, good]) => { const d = k ? diff(S, C, k) : 0, cls = !d ? "" : good ? (d === good ? " z-good" : " z-bad") : " z-diff";
@@ -129,6 +133,14 @@ export function renderZone() {
       <div><h3>Věková skladba</h3><svg id="zAge" class="z-chart"></svg></div>
       <div><h3>Typ stanoviště</h3><svg id="zHab" class="z-chart"></svg></div>
     </div>
+    <h3>Plody</h3><p class="note muted">Průměr za strom ze všech pozorování (vážený počtem plodů); v závorce počet stromů s údajem.</p>
+    <div class="z-grid">
+      <div><h4>Šířka plodu</h4><svg id="zFwid" class="z-chart"></svg></div>
+      <div><h4>Délka plodu</h4><svg id="zFlen" class="z-chart"></svg></div>
+      <div><h4>Hmotnost plodu</h4><svg id="zFw" class="z-chart"></svg></div>
+      <div><h4>Cukernatost</h4><svg id="zFsug" class="z-chart"></svg></div>
+      <div><h4>Začátek zrání</h4><svg id="zFripe" class="z-chart"></svg></div>
+    </div>
     <h3>Stromy v oblasti</h3><div class="ins-scroll"><table class="tbl ins-tbl" id="zTrees"></table></div>`;
   $("zBack").onclick = closeZone;
   $("zFilter").onclick = () => { app.hooks.setArea(name); app.hooks.showTab("vMap"); };
@@ -139,6 +151,12 @@ export function renderZone() {
   overlay($("zAlt"), [ts, cTs].map(x => x.map(t => t.alt).filter(v => v != null)), Math.floor(Math.min(S.altMin, C.altMin) / 25) * 25, Math.ceil((Math.max(S.altMax, C.altMax) + 1) / 25) * 25, 25, "m", pair);
   stacked($("zAge"), [[name, S.ag], [cName, C.ag]], [["young", "mladé", "#7fb069"], ["mature", "střední", "#d9a441"], ["old", "staré", "#9b4a1f"], ["unknown", "bez obvodu", "#d6d0c4"], ["gone", "zaniklé", "#8c8c8c"]]);
   stacked($("zHab"), [[name, S.hab], [cName, C.hab]], TYP_GROUPS.map(g => [g[0], g[1], g[2]]));
+  // plody: rozsah os ze společných dat, krok podle veličiny
+  const fruit = (id, get, step, unit, opts) => { const v = [ts, cTs].map(x => x.filter(live).map(get).filter(x => x != null && isFinite(x))), all = v.flat();
+    const lo = all.length ? Math.floor(Math.min(...all) / step) * step : 0, hi = all.length ? Math.floor(Math.max(...all) / step) * step + step : step;
+    overlay($(id), v, lo, hi, step, unit, pair, opts); };
+  fruit("zFwid", t => t.fruitWidth, .25, "cm"); fruit("zFlen", t => t.fruitLen, .25, "cm"); fruit("zFw", t => t.fruitW, 2, "g");
+  fruit("zFsug", t => t.fruitSugar, 1, "°Bx"); fruit("zFripe", t => t.ripe ? t.ripe.from : null, 1, "", { cat: true, lab: ripeLabel1 });
   treeTable(ts);
   drawZoneMap(ts, shape, cmpKey ? shapeFor(cTs) : null);
 }
@@ -158,15 +176,20 @@ function findingsFor(name, S, C, cName) {
   $("zFind").innerHTML = f.slice(0, 7).map(s => `<li>${s}</li>`).join("") || `<li>Oblast se od srovnání výrazně neliší.</li>`;
 }
 // dva překryté histogramy v procentech
-function overlay(svg, series, lo, hi, step, unit, pair) {
+// opts.lab = popisek hodnoty (osa, bublina); opts.cat = kategorie (popisek pod středem sloupce, např. třetiny měsíců)
+function overlay(svg, series, lo, hi, step, unit, pair, opts = {}) {
   svg.innerHTML = ""; const W = 460, H = 190, l = 36, r = 8, t = 22, b = 26; svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  if (!(hi > lo)) return;
-  const nb = Math.max(1, Math.round((hi - lo) / step)), hs = series.map(v => { const h = new Array(nb).fill(0); v.forEach(x => h[Math.max(0, Math.min(nb - 1, Math.floor((x - lo) / step)))]++); return h.map(c => v.length ? c / v.length : 0); });
+  const lab = opts.lab || (v => String(+v.toFixed(2)).replace(".", ","));
+  pair.forEach(([, n, c], s) => { svgEl("rect", { x: l + s * 210, y: 4, width: 10, height: 10, fill: c }, svg); svgEl("text", { x: l + 14 + s * 210, y: 13, "font-size": 10.5, fill: "#2b2a25" }, svg).textContent = `${n.length > 24 ? n.slice(0, 23) + "…" : n} (${series[s].length})`; });
+  if (!series.some(v => v.length) || !(hi > lo)) { svgEl("text", { x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 12, fill: "#9a937f" }, svg).textContent = "zatím žádná data"; return; }
+  const nb = Math.max(1, Math.round((hi - lo) / step)), hs = series.map(v => { const h = new Array(nb).fill(0); v.forEach(x => h[Math.max(0, Math.min(nb - 1, Math.floor((x - lo) / step + 1e-9)))]++); return h.map(c => v.length ? c / v.length : 0); });
   const ym = Math.max(.05, ...hs.flat()), bw = (W - l - r) / nb, Y = v => H - b - v / ym * (H - t - b);
   for (let k = 0; k <= 4; k++) { const v = ym * k / 4; svgEl("line", { x1: l, x2: W - r, y1: Y(v), y2: Y(v), stroke: "#eee6d6" }, svg); svgEl("text", { x: l - 4, y: Y(v) + 3, "text-anchor": "end", "font-size": 9.5, fill: "#6f6a5e" }, svg).textContent = Math.round(v * 100) + " %"; }
-  hs.forEach((h, s) => h.forEach((v, i) => { if (!v) return; const x = l + i * bw + (s ? bw * .45 : bw * .08); const rc = svgEl("rect", { x, y: Y(v), width: bw * .47, height: H - b - Y(v), fill: pair[s][2], opacity: s ? .75 : .9 }, svg); svgEl("title", {}, rc).textContent = `${pair[s][1]}: ${lo + i * step}–${lo + (i + 1) * step} ${unit} · ${Math.round(v * 100)} %`; }));
-  for (let i = 0; i <= nb; i += Math.max(1, Math.round(nb / 8))) svgEl("text", { x: l + i * bw, y: H - b + 13, "text-anchor": "middle", "font-size": 9.5, fill: "#6f6a5e" }, svg).textContent = lo + i * step;
-  pair.forEach(([, n, c], s) => { svgEl("rect", { x: l + s * 210, y: 4, width: 10, height: 10, fill: c }, svg); svgEl("text", { x: l + 14 + s * 210, y: 13, "font-size": 10.5, fill: "#2b2a25" }, svg).textContent = n.length > 30 ? n.slice(0, 29) + "…" : n; });
+  hs.forEach((h, s) => h.forEach((v, i) => { if (!v) return; const x = l + i * bw + (s ? bw * .45 : bw * .08); const rc = svgEl("rect", { x, y: Y(v), width: bw * .47, height: H - b - Y(v), fill: pair[s][2], opacity: s ? .75 : .9 }, svg);
+    svgEl("title", {}, rc).textContent = `${pair[s][1]}: ${opts.cat ? lab(lo + i * step) : `${lab(lo + i * step)}–${lab(lo + (i + 1) * step)} ${unit}`} · ${Math.round(v * 100)} % (${Math.round(v * series[s].length)})`; }));
+  const every = Math.max(1, Math.round(nb / (opts.cat ? 6 : 8)));
+  for (let i = 0; i <= nb - (opts.cat ? 1 : 0); i += every) svgEl("text", { x: l + (i + (opts.cat ? .5 : 0)) * bw, y: H - b + 13, "text-anchor": "middle", "font-size": 9.5, fill: "#6f6a5e" }, svg).textContent = lab(lo + i * step);
+  if (unit && !opts.cat) svgEl("text", { x: W - r, y: H - 2, "text-anchor": "end", "font-size": 9.5, fill: "#6f6a5e" }, svg).textContent = unit;
 }
 // vodorovné skládané pruhy (podíly) pro dvě skupiny
 function stacked(svg, rows, keys) {
