@@ -173,13 +173,14 @@ Výsledná složka `data/` je počáteční obsah sdílené složky katalogu –
 | `src/core/repo.js` | úložiště nad složkou: načítání s mezipamětí, zápis (vždy nad aktuální verzí z disku), konflikty, fotky |
 | `src/core/idb.js` | mezipaměť načtených souborů a nastavení v IndexedDB |
 | `src/core/site.js` | stanovištní údaje z veřejných služeb (ČÚZK, ČGS, MZe, Open-Meteo) |
-| `src/ui/catalog.js` | seznam, filtry, mapa, lokality, grafy, tabulka, detail stromu |
+| `src/ui/catalog.js` | seznam, filtry, mapa (i husté oblasti), oblasti, grafy, tabulka, detail stromu |
+| `src/core/clusters.js` | husté oblasti stromů (DBSCAN, obrysy); **oblasti** v katalogu = husté oblasti s výchozím nastavením (5 stromů / 300 m, sloučení pod 400 m), název z nejčastějších míst (≥ 20 % stromů); pole Lokalita zůstává u stromu jako název místa |
 | `src/ui/orchard.js` | sady: plán (jen k prohlížení), genotypy, grafy |
 | `tools/README.md` | postup importu (WhatsApp, fotky, pozorování plodů, Ke kontrole) a doplňování stanoviště |
 | `src/teren.html`, `src/teren.js`, `src/ui/field.js`, `src/ui/inbox.js`, `src/core/field.js`, `src/core/zip.js` | terénní aplikace pro telefon (adresa teren/, výzva k instalaci), záložka Z terénu (Telegram, zpracování záznamů z terénu), formát balíčku a záznamů, ZIP bez komprese |
 | `src/core/tg.js` | výměna dat přes Telegram: šifrování, pozvánka (QR), fronta záznamů v připnutých zprávách, balíček odkazovaný z popisu skupiny (test s falešným Telegramem: `test/fake-telegram.mjs`) |
 | `src/ui/review.js` | seznam Ke kontrole v záložce Kontrola dat: přiřazení nejistých fotek z importů ke stromům, otázky k údajům |
-| `src/ui/insights.js` | záložka Poznatky: přírůstek obvodu a odhad stáří, obnova lokalit, vliv nadmořské výšky, stanoviště × okolí (body v `analyza-okoli.json`), plody (počítá se živě z dat a filtru) |
+| `src/ui/insights.js` | záložka Poznatky: přírůstek obvodu a odhad stáří, obnova hustých oblastí, vliv nadmořské výšky, stanoviště × okolí (body v `analyza-okoli.json`), plody (počítá se živě z dat a filtru) |
 | `src/core/fruit.js` | vlastnosti plodů vyčtené z poznámek (velikost, tvar, barva, chuť, plodnost, zrání) |
 | `src/ui/edit.js`, `photos.js`, `check.js` | formulář stromu, fotky (převod na WebP v prohlížeči), kontrola dat |
 | `tools/nodefs.mjs` | rozhraní složky nad `node:fs` – stejný `repo.js` běží v importu i testech |

@@ -4,8 +4,10 @@ import { hav, live, newId, parseCirc, circText, STATUS, fruitObsFrom, parseHabit
 import { SITE_PARTS, CLIM_Y, HOR_AZ, siteKey, fetchSite } from "../core/site.js";
 import { photoSection, bindPhotoSection, openLightbox } from "./photos.js";
 import { fruitTraits, TRAITS, ripeLabel } from "../core/fruit.js";
+import { denseAreas, DENS, zonesFor, OUTSIDE } from "../core/clusters.js";
+import { openZone, renderZone } from "./zone.js";
 
-let ALT_MIN = 150, ALT_MAX = 500, Y_MIN = 2000, Y_MAX = 2026, AREAS = {};
+let ALT_MIN = 150, ALT_MAX = 500, Y_MIN = 2000, Y_MAX = 2026, AREAS = {}, ZONES = [];
 let FILT = [];
 const F = { q: "", area: "", typ: "", flags: new Set(), obvMin: null, obvMax: null, altMin: null, altMax: null };
 const FLAGS = [["pojmenovaná", "pojmenované"], ["památná", "památné"], ["mladá", "mladé"], ["poškozená", "poškozené"], ["zaniklá", "zaniklé"], ["nogps", "bez GPS"], ["remeas", "opakovaně měřené"], ["poly", "polykormon / vícekmen"], ["photos", "s fotkou"], ["fruit", "s fotkou plodů"], ["archived", "vyřazené"]];
@@ -13,15 +15,19 @@ const FLAGS = [["pojmenovaná", "pojmenované"], ["památná", "památné"], ["m
 /* ======================= DATA → POHLED ======================= */
 export function refreshCatalog() {
   const T = app.trees.filter(t => !t.archived);
-  AREAS = {}; T.forEach(t => (AREAS[t.area] = AREAS[t.area] || []).push(t));
+  // oblasti = husté oblasti stromů (místo z pole Lokalita zůstává u stromu jako název místa)
+  const Z = zonesFor(T.map(t => ({ id: t.id, lat: t.lat, lon: t.lon, has: t.has, area: t.area, dead: t.cat === "zaniklá" })));
+  T.forEach(t => { t.zone = Z.byId.get(t.id) || OUTSIDE; }); ZONES = Z.zones;
+  AREAS = {}; T.forEach(t => (AREAS[t.zone] = AREAS[t.zone] || []).push(t));
   const ALTS = T.map(t => t.alt).filter(v => v != null); ALT_MIN = ALTS.length ? Math.min(...ALTS) : 150; ALT_MAX = ALTS.length ? Math.max(...ALTS) : 500;
   if (ALT_MAX === ALT_MIN) ALT_MAX = ALT_MIN + 1;
   const YEARS = T.map(t => t.lastYear).filter(Boolean); Y_MIN = YEARS.length ? Math.min(...YEARS) : 2000; Y_MAX = YEARS.length ? Math.max(...YEARS) : 2026;
   if (Y_MAX === Y_MIN) Y_MAX = Y_MIN + 1;
-  $("sAll").textContent = T.length; $("sLoc").textContent = Object.keys(AREAS).length; $("sOrch").textContent = app.orchards.filter(o => !o.archived).length;
+  $("sAll").textContent = T.length; $("sLoc").textContent = ZONES.length; $("sOrch").textContent = app.orchards.filter(o => !o.archived).length;
   // volby filtrů (zachová vybranou hodnotu)
   const fa = $("fArea"), cur = fa.value;
-  fa.innerHTML = `<option value="">všechny lokality</option>` + Object.keys(AREAS).sort((a, b) => a.localeCompare(b, "cs")).map(a => `<option value="${esc(a)}">${esc(a)} (${AREAS[a].length})</option>`).join("");
+  const zn = Object.keys(AREAS).filter(a => a !== OUTSIDE).sort((a, b) => a.localeCompare(b, "cs"));
+  fa.innerHTML = `<option value="">všechny oblasti</option>` + [...zn, ...(AREAS[OUTSIDE] ? [OUTSIDE] : [])].map(a => `<option value="${esc(a)}">${esc(a)} (${AREAS[a].length})</option>`).join("");
   fa.value = AREAS[cur] ? cur : "";
   const typCount = {}; T.forEach(t => typCount[t.typ || ""] = (typCount[t.typ || ""] || 0) + 1);
   const ft = $("fTyp"), ct = ft.value;
@@ -45,7 +51,7 @@ export function colorOf(t, mode) {
 function passes(t) {
   if (t.archived && !F.flags.has("archived")) return false;
   if (F.q && !F.q.split(/\s+/).every(w => t.search.includes(w))) return false;
-  if (F.area && t.area !== F.area) return false;
+  if (F.area && t.zone !== F.area) return false;
   if (F.typ && (F.typ === "-" ? t.typ : t.typ !== F.typ)) return false;
   if (F.ripe) { if (F.ripe === "-") { if (t.ripe) return false; } else { const [a, b] = F.ripe.split("-").map(Number); if (!t.ripe || (t.ripe.to ?? t.ripe.from) < a || t.ripe.from > b) return false; } }
   for (const f of F.flags) {
@@ -115,14 +121,14 @@ export function showTab(id) {
   renderCurrentTab();
 }
 export function renderCurrentTab() {
-  if (app.tab === "vLoc") renderLoc(); if (app.tab === "vOver") renderOver(); if (app.tab === "vTbl") renderTable();
+  if (app.tab === "vLoc") { renderLoc(); if (app.zoneSel) renderZone(); } if (app.tab === "vOver") renderOver(); if (app.tab === "vTbl") renderTable();
   if (app.tab === "vOrch") app.hooks.renderOrchards?.(); if (app.tab === "vCheck") app.hooks.renderCheck?.(); if (app.tab === "vField") app.hooks.renderField?.();
   if (app.tab === "vIns") app.hooks.renderInsights?.();
 }
 
 /* ======================= MAPA ======================= */
 export let map;
-let baseLayer = null, miniMap = null, miniBase = null, reliefLayer = null, markerLayer, selLayer, orchLayer;
+let baseLayer = null, miniMap = null, miniBase = null, reliefLayer = null, markerLayer, selLayer, orchLayer, densLayer;
 export function tileLayerFor(ms) {
   const esri = s => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${s}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, attribution: "Tiles &copy; Esri" });
   return esri(ms === "aerial" ? "World_Imagery" : "World_Topo_Map");
@@ -131,10 +137,11 @@ function setBase() {
   const ms = $("mapset").value; if (baseLayer) map.removeLayer(baseLayer); baseLayer = tileLayerFor(ms).addTo(map);
   if (miniMap) { if (miniBase) miniMap.removeLayer(miniBase); miniBase = tileLayerFor(ms).addTo(miniMap); }
 }
-function radiusOf(t) { if (!$("sizeObv").checked) return 6; if (!t.obv) return 3.5; return 3 + Math.sqrt(t.obv) * 0.55; }
+function radiusOf(t) { if ($("showDens").checked) return 3; if (!$("sizeObv").checked) return 6; if (!t.obv) return 3.5; return 3 + Math.sqrt(t.obv) * 0.55; }
 export function drawMarkers() {
   if (!map) return;
-  markerLayer.clearLayers(); selLayer.clearLayers(); orchLayer.clearLayers();
+  markerLayer.clearLayers(); selLayer.clearLayers(); orchLayer.clearLayers(); densLayer.clearLayers();
+  if ($("showDens").checked) drawDense();
   const mode = $("colorBy").value, lbl = $("showLbl").checked && map.getZoom() >= 13.5;
   const o = app.byOrch[$("mapOrch").value];
   const inOrch = o ? new Set(o.genotypes.map(g => g.tree)) : null;
@@ -163,6 +170,30 @@ export function drawMarkers() {
   if (s && s.has) L.circleMarker([s.lat, s.lon], { radius: radiusOf(s) + 4, color: "#d9481c", weight: 3.5, fill: false, interactive: false }).addTo(selLayer);
   drawLegend();
 }
+// husté oblasti z právě vybraných stromů (filtry platí), zaniklé se nepočítají
+let denseLast = [];
+// poloha posuvníku obrysu (0–100) → vyhlazení v metrech; 100 = konvexní obal
+const smoothM = v => v >= 100 ? 0 : Math.round((v / 99) ** 2 * 2500 / 50) * 50;
+const fmtDist = m => m >= 1000 ? fmt1(m / 1000) + " km" : Math.round(m) + " m";
+// nastavení z ovládacích prvků (počet stromů, okruh); okraj obrysu roste s okruhem
+function densOpt() {
+  const minPts = Math.max(3, Math.min(50, parseInt($("densN").value) || DENS.minPts)), eps = +$("densEps").value || DENS.eps, gap = +$("densGap").value || DENS.gap;
+  const sm = +$("densSmooth").value;
+  return { minPts, eps, gap, pad: eps / 2, convex: sm >= 100, smooth: smoothM(sm) };
+}
+function drawDense() {
+  const A = denseLast = denseAreas(FILT.filter(t => t.has && t.cat !== "zaniklá"), densOpt());
+  const ds = A.map(a => a.members.length / Math.max(.01, a.areaKm2)), dMax = Math.max(1, ...ds);
+  A.forEach((a, k) => {
+    const loc = {}; a.members.forEach(t => loc[t.area] = (loc[t.area] || 0) + 1);
+    const top = Object.entries(loc).sort((x, y) => y[1] - x[1]), f = Math.sqrt(ds[k] / dMax);
+    const col = `rgb(${Math.round(240 - 70 * f)},${Math.round(150 - 110 * f)},${Math.round(60 - 40 * f)})`;
+    const pg = L.polygon(a.shape, { color: col, weight: 2, opacity: .9, fillColor: col, fillOpacity: .12 + .18 * f, dashArray: "5 4" }).addTo(densLayer);
+    pg.bindTooltip(`<b>Hustá oblast ${k + 1}: ${plural(a.members.length, "strom", "stromy", "stromů")}</b><br>${fmt1(a.areaKm2)} km² · ${Math.round(ds[k])} stromů/km²${a.nearest != null ? ` · nejbližší oblast ${fmtDist(a.nearest)}` : ""}<br>${esc(top.slice(0, 4).map(([n, c]) => `${n} (${c})`).join(", "))}${top.length > 4 ? "…" : ""}`, { sticky: true });
+    pg.on("click", () => map.fitBounds(pg.getBounds(), { padding: [30, 30] }));
+    L.tooltip({ permanent: true, direction: "center", className: "dens-lbl", interactive: false }).setLatLng(a.center).setContent(`${a.members.length}`).addTo(densLayer);
+  });
+}
 function drawLegend() {
   const mode = $("colorBy").value; let h = "";
   const grad = (st, a, b, t) => `<b>${t}</b><div class="grad" style="background:linear-gradient(90deg,${[0, .25, .5, .75, 1].map(f => ramp(st, f)).join(",")})"></div><div style="display:flex;justify-content:space-between"><span>${a}</span><span>${b}</span></div>`;
@@ -174,7 +205,8 @@ function drawLegend() {
   if (mode === "cat") { const c = cnt(t => t.cat); h = "<b>Kategorie</b>" + CATS.map(([k, l, col]) => `<div class="row"><span class="sw" style="background:${col}"></span>${l} <span class="muted">(${c[k] || 0})</span></div>`).join(""); }
   if (mode === "orch") { const o = app.byOrch[$("mapOrch").value]; h = o ? `<b>Genotypy – ${esc(o.name)}</b><div class="muted">barvy jako v plánu sadu, ostatní stromy šedě</div>` : `<b>Genotyp v sadu</b><div class="muted">Vyberte sad v nabídce „Sad“.</div>`; }
   if (!["typ", "cat", "orch"].includes(mode)) h += `<div class="row muted"><span class="sw" style="background:${NODATA}"></span>bez údaje</div>`;
-  if ($("sizeObv").checked && mode !== "orch") h += `<div class="muted" style="margin-top:4px">velikost bodu = obvod kmene</div>`;
+  if ($("sizeObv").checked && mode !== "orch" && !$("showDens").checked) h += `<div class="muted" style="margin-top:4px">velikost bodu = obvod kmene</div>`;
+  if ($("showDens").checked) h += `<div style="margin-top:6px"><b>Husté oblasti</b>: ${denseLast.length} <span class="muted">(${denseLast.reduce((s, a) => s + a.members.length, 0)} stromů; aspoň ${densOpt().minPts} stromů v okruhu ${densOpt().eps} m${densOpt().gap > densOpt().eps ? `, oblasti bližší než ${densOpt().gap} m sloučené` : ""}${denseLast.length > 1 ? `; nejmenší odstup ${fmtDist(Math.min(...denseLast.map(a => a.nearest)))}` : ""}; číslo = počet stromů, sytější = hustší; stromy jako malé body)</span></div>`;
   h += `<div class="row muted"><span class="sw" style="background:#ddd;border-style:dashed"></span>zaniklý / nenalezený strom</div>`;
   if ($("mapOrch").value) h += `<div class="row"><span style="font-size:14px">🏡</span> sad a spojnice k matečným stromům</div>`;
   const nog = FILT.filter(t => !t.has).length; if (nog) h += `<div class="muted" style="margin-top:3px">${nog} vybraných stromů bez GPS</div>`;
@@ -211,20 +243,25 @@ function initTip() {
 /* ======================= LOKALITY ======================= */
 function renderLoc() {
   // lokality s jediným stromem v katalogu se jako karty nezobrazují (počítá se celý katalog, ne filtr)
-  const groups = {}; FILT.forEach(t => { if ((AREAS[t.area] || []).length < 2) return; (groups[t.area] = groups[t.area] || []).push(t); });
+  // husté oblasti (+ stromy mimo ně jako poslední karta)
+  const groups = {}; FILT.forEach(t => (groups[t.zone] = groups[t.zone] || []).push(t));
   const L_ = Object.entries(groups).map(([a, ts]) => {
     const al = ts.map(t => t.alt).filter(v => v != null), ob = ts.map(t => t.obv).filter(Boolean), g = ts.filter(t => t.has);
-    return { a, ts, n: ts.length, amin: al.length ? Math.min(...al) : null, amax: al.length ? Math.max(...al) : null, omax: ob.length ? Math.max(...ob) : 0, ob, lon: g.length ? g.reduce((s, t) => s + t.lon, 0) / g.length : 99, cv: ts.filter(t => t.sub && /^\p{Lu}/u.test(t.sub)).map(t => t.sub) };
+    return { a, ts, n: ts.length, amin: al.length ? Math.min(...al) : null, amax: al.length ? Math.max(...al) : null, omax: ob.length ? Math.max(...ob) : 0, ob, lon: g.length ? g.reduce((s, t) => s + t.lon, 0) / g.length : 99, cv: ts.filter(t => t.sub && /^\p{Lu}/u.test(t.sub)).map(t => t.sub),
+      places: Object.entries(ts.reduce((m, t) => (m[t.area] = (m[t.area] || 0) + 1, m), {})).sort((x, y) => y[1] - x[1]) };
   });
   const s = $("locSort").value;
+  const out = L_.findIndex(l => l.a === OUTSIDE), outL = out >= 0 ? L_.splice(out, 1)[0] : null;
   L_.sort({ n: (a, b) => b.n - a.n || a.a.localeCompare(b.a, "cs"), name: (a, b) => a.a.localeCompare(b.a, "cs"), obv: (a, b) => b.omax - a.omax, alt: (a, b) => (b.amax ?? 0) - (a.amax ?? 0), lon: (a, b) => a.lon - b.lon }[s]);
+  if (outL) L_.push(outL);
   $("locGrid").innerHTML = L_.map(l => {
     const W = 226, H = 16, ticks = l.ob.map(o => `<rect x="${Math.min(W - 2, o / 400 * W).toFixed(1)}" y="2" width="2" height="${H - 4}" rx="1" fill="${ramp(R_OBV, o / OBV_MAX)}" stroke="#2b2a25" stroke-width=".3"/>`).join("");
-    return `<div class="loc" data-a="${esc(l.a)}"><h5>${esc(l.a)}<span>${l.n}</span></h5>
+    return `<div class="loc${l.a === OUTSIDE ? " out" : ""}" data-a="${esc(l.a)}"><h5>${esc(l.a)}<span>${l.n}</span></h5>
+    <div class="lp">${l.a === OUTSIDE ? `${l.places.length} míst · stromy, které do žádné husté oblasti nepatří` : esc(l.places.slice(0, 6).map(([p, n]) => `${p} ${n}`).join(" · ")) + (l.places.length > 6 ? " …" : "")}</div>
     <div class="lm">${l.amin != null ? (l.amin === l.amax ? l.amin : l.amin + "–" + l.amax) + " m n. m." : "výška neuvedena"} · největší ${l.omax ? Math.round(l.omax) + " cm" : "—"}</div>
     <svg width="${W}" height="${H}"><rect x="0" y="0" width="${W}" height="${H}" rx="3" fill="#f1ece0"/>${ticks}</svg>
     ${l.cv.length ? `<div class="cvs">${[...new Set(l.cv)].slice(0, 8).map(c => `<i>${esc(c)}</i>`).join("")}${l.cv.length > 8 ? `<i>+${l.cv.length - 8}</i>` : ""}</div>` : ""}</div>`;
-  }).join("") || `<p class="muted">Filtru neodpovídá žádná lokalita.</p>`;
+  }).join("") || `<p class="muted">Filtru neodpovídá žádná oblast.</p>`;
 }
 
 /* ======================= PŘEHLED ======================= */
@@ -278,7 +315,7 @@ function renderOver() {
   const total = app.trees.filter(t => !t.archived).length;
   $("overNote").textContent = F_.length === total ? "Všechny evidované stromy." : `Grafy ukazují ${F_.length} stromů vybraných filtrem vlevo.`;
   const med = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
-  const k = [[F_.length, "stromů"], [new Set(F_.map(t => t.area)).size, "lokalit"], [F_.filter(t => t.has).length, "s GPS souřadnicí"], [ob.length ? Math.round(med(ob.map(t => t.obv))) + " cm" : "—", "medián obvodu"],
+  const k = [[F_.length, "stromů"], [new Set(F_.map(t => t.zone).filter(z => z !== OUTSIDE)).size, "hustých oblastí"], [F_.filter(t => t.has).length, "s GPS souřadnicí"], [ob.length ? Math.round(med(ob.map(t => t.obv))) + " cm" : "—", "medián obvodu"],
     [ob.filter(t => t.obv >= 200).length, "stromů s obvodem ≥ 200 cm"], [al.length ? Math.min(...al.map(t => t.alt)) + "–" + Math.max(...al.map(t => t.alt)) + " m" : "—", "rozpětí nadm. výšky"],
     [F_.filter(t => t.sub).length, "stromů s doplňujícím názvem"], [F_.filter(t => t.photos.length).length, "stromů s fotografií"]];
   $("kpis").innerHTML = k.map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
@@ -287,7 +324,7 @@ function renderOver() {
   const sc = $("cScat"); scatter(sc, F_.filter(t => t.obv && t.alt != null).map(t => ({ id: t.id, x: t.alt, y: t.obv, c: TYP_COL[t.tg], tip: `<b>${esc(t.invLbl)} · ${esc(t.short)}</b><br>${t.alt} m n. m. · ${obvStr(t)}<br>typ: ${esc(t.typ || "neuvedeno")}` })), [125, 500], [0, 400], "nadmořská výška (m n. m.)", "obvod kmene (cm)", 50, 50);
   if (!sc.previousElementSibling.classList.contains("lg")) sc.insertAdjacentHTML("beforebegin", `<div class="lg">${legendRow(TYP_GROUPS.map(g => [g[1], g[2]]))}</div>`);
   hbars($("cTop"), [...ob].sort((a, b) => b.obv - a.obv).slice(0, 15).map(t => ({ key: t.id, v: t.obv, label: `${t.invLbl} · ${t.short}`, t, tip: `<b>${esc(t.short)}</b><br>${obvStr(t)}${t.obvYear ? " (" + t.obvYear + ")" : ""}<br>${t.alt ?? "?"} m n. m.` })), v => Math.round(v) + " cm", it => ramp(R_OBV, it.v / OBV_MAX), "data-sel");
-  const g = {}; F_.forEach(t => g[t.area] = (g[t.area] || 0) + 1);
+  const g = {}; F_.forEach(t => { if (t.zone !== OUTSIDE) g[t.zone] = (g[t.zone] || 0) + 1; });
   hbars($("cLoc"), Object.entries(g).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([a, n]) => ({ key: a, v: n, label: a, tip: `<b>${esc(a)}</b><br>${n} stromů` })), v => v, () => "#4f6b2c", "data-area");
   const gr = F_.filter(t => t.growth != null);
   scatter($("cGrow"), gr.map(t => ({ id: t.id, x: t.obv, y: t.growth, c: TYP_COL[t.tg], tip: `<b>${esc(t.short)}</b><br>${t.meas.filter(m => m.eq).map(m => `${m.year || "?"}: ${esc(circText(m))} cm`).join("<br>")}<br>přírůstek ${fmt1(t.growth)} cm/rok` })), [0, 400], [-2, 6], "obvod při posledním měření (cm)", "přírůstek obvodu (cm/rok)", 50, 1);
@@ -426,7 +463,7 @@ export function renderDetail() {
   const c = colorOf(t), lo = Math.floor(ALT_MIN / 50) * 50, hi = Math.ceil(ALT_MAX / 50) * 50, f = a => ((a - lo) / (hi - lo) * 100).toFixed(1) + "%";
   const GEO = app.trees.filter(o => o.has && !o.archived);
   const near = t.has ? GEO.filter(o => o.id !== t.id).map(o => ({ o, d: hav(t, o) })).sort((a, b) => a.d - b.d).slice(0, 6) : [];
-  const same = (AREAS[t.area] || []).length;
+  const same = (AREAS[t.zone] || []).length;
   const inOrch = app.orchards.filter(o => !o.archived).map(o => ({ o, pos: o.rows.flatMap(r => r.positions.map((p, i) => ({ code: r.id + i, ...p }))).filter(p => p.tree === t.id), g: o.genotypes.find(g => g.tree === t.id) })).filter(x => x.pos.length || x.g);
   const ro = app.readOnly;
   el.innerHTML = `
@@ -439,7 +476,8 @@ export function renderDetail() {
    ${fruitCard(t)}
    <section><h4>Strom</h4><dl class="kv">
      <dt>Inv. č.</dt><dd>${esc(t.invLbl)}</dd>
-     <dt>Lokalita</dt><dd><a href="#" data-area="${esc(t.area)}" style="color:var(--accent)">${esc(t.area)}</a> <span class="muted">(${plural(same, "strom", "stromy", "stromů")})</span></dd>
+     <dt>Lokalita</dt><dd>${esc(t.area)}</dd>
+     <dt>Oblast</dt><dd>${t.zone && t.zone !== OUTSIDE ? `<a href="#" data-area="${esc(t.zone)}" style="color:var(--accent)">${esc(t.zone)}</a> <span class="muted">(${plural(same, "strom", "stromy", "stromů")})</span>` : `<span class="muted">${OUTSIDE}</span>`}</dd>
      <dt>GPS</dt><dd>${t.has ? `<span class="copy" title="Kliknutím zkopírujete" data-copy="${t.lat}, ${t.lon}">${fmtGPS(t)}</span>${t.acc ? ` <span class="muted">(± ${t.acc} m)</span>` : ""}` : `<span class="muted">neuvedeno</span>`}</dd>
      <dt>Nadm. výška</dt><dd>${t.alt != null ? (t.altTxt || t.alt) + " m n. m." : "—"}</dd>
      ${t.h != null ? `<dt>Výška stromu</dt><dd>${fmtN(t.h)} m</dd>` : ""}${t.kor != null ? `<dt>Nasazení koruny</dt><dd>${fmtN(t.kor)} m</dd>` : ""}
@@ -470,7 +508,7 @@ export function renderDetail() {
   el.querySelector("#dClose").onclick = () => select(null);
   el.querySelector("#dEdit")?.addEventListener("click", () => app.hooks.editTree(t));
   el.querySelectorAll(".near li").forEach(li => li.addEventListener("click", () => select(li.dataset.id, { fly: true })));
-  el.querySelectorAll("[data-area]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); setArea(a.dataset.area); }));
+  el.querySelectorAll("[data-area]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); app.zoneSel = a.dataset.area; showTab("vLoc"); $("locScroll").scrollTop = 0; }));
   el.querySelectorAll("[data-orch]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); app.orch = a.dataset.orch; showTab("vOrch"); }));
   el.querySelectorAll("[data-copy]").forEach(s => s.addEventListener("click", () => { navigator.clipboard && navigator.clipboard.writeText(s.dataset.copy); s.textContent = "zkopírováno ✓"; }));
   el.querySelector("#siteRetry")?.addEventListener("click", () => ensureSite(t, true));
@@ -605,7 +643,7 @@ export function initCatalog() {
   $("sort").addEventListener("change", renderList);
   document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => showTab(b.dataset.v)));
   map = L.map("map", { zoomSnap: .5, preferCanvas: true }).setView([50.53, 14.05], 11);
-  markerLayer = L.layerGroup().addTo(map); orchLayer = L.layerGroup().addTo(map); selLayer = L.layerGroup().addTo(map);
+  densLayer = L.layerGroup().addTo(map); markerLayer = L.layerGroup().addTo(map); orchLayer = L.layerGroup().addTo(map); selLayer = L.layerGroup().addTo(map);
   setBase();
   $("mapset").addEventListener("change", setBase);
   $("relief").addEventListener("change", e => {
@@ -613,11 +651,20 @@ export function initCatalog() {
     reliefLayer = L.tileLayer.wms("https://ags.cuzk.gov.cz/arcgis2/services/dmr5g/ImageServer/WMSServer", { layers: e.target.value, format: "image/png", transparent: true, version: "1.3.0", opacity: e.target.value.includes("Hillshade") ? .5 : .55, attribution: 'DMR 5G &copy; <a href="https://geoportal.cuzk.gov.cz" target="_blank">ČÚZK</a>' }).addTo(map);
   });
   map.on("zoomend", () => { if ($("showLbl").checked) drawMarkers(); });
-  ["colorBy", "sizeObv", "showLbl"].forEach(id => $(id).addEventListener("change", () => { drawMarkers(); renderList(); }));
+  ["colorBy", "sizeObv", "showLbl", "showDens"].forEach(id => $(id).addEventListener("change", () => { drawMarkers(); renderList(); }));
+  // husté oblasti: nastavení se pamatuje v prohlížeči
+  const DK = "osk-dens3", dSave = () => { try { localStorage.setItem(DK, JSON.stringify({ n: $("densN").value, e: $("densEps").value, g: $("densGap").value, s: $("densSmooth").value })); } catch (e) {} };
+  try { const v = JSON.parse(localStorage.getItem(DK) || "null"); if (v) { $("densN").value = v.n; $("densEps").value = v.e; $("densGap").value = v.g; $("densSmooth").value = v.s ?? 0; } } catch (e) {}
+  const dUi = () => { $("densOpts").hidden = !$("showDens").checked; $("densEpsV").textContent = $("densEps").value + " m";
+    $("densGapV").textContent = +$("densGap").value > +$("densEps").value ? $("densGap").value + " m" : "neslučovat";
+    const sm = +$("densSmooth").value; $("densSmoothV").textContent = sm >= 100 ? "konvexní" : sm <= 0 ? "podle stromů" : "vyhlazení " + smoothM(sm) + " m"; };
+  $("showDens").addEventListener("change", dUi); dUi();
+  let dT = 0; const dRedraw = () => { dUi(); dSave(); clearTimeout(dT); dT = setTimeout(drawMarkers, 120); };
+  ["densN", "densEps", "densGap"].forEach(id => $(id).addEventListener("input", dRedraw)); $("densSmooth").addEventListener("input", dRedraw);
   $("mapOrch").addEventListener("change", () => { if ($("mapOrch").value && $("colorBy").value !== "orch") $("colorBy").value = "orch"; drawMarkers(); renderList(); });
   $("fitBtn").addEventListener("click", fitFiltered);
   $("locSort").addEventListener("change", renderLoc);
-  $("locGrid").addEventListener("click", e => { const c = e.target.closest(".loc"); if (!c) return; setArea(c.dataset.a); showTab("vMap"); });
+  $("locGrid").addEventListener("click", e => { const c = e.target.closest(".loc"); if (!c) return; openZone(c.dataset.a); $("locScroll").scrollTop = 0; });
   $("tbl").addEventListener("click", e => {
     const th = e.target.closest("th"); if (th) { const k = th.dataset.k; tblSort = { k, dir: tblSort.k === k ? -tblSort.dir : (["obv", "alt", "h", "kor", "growth", "obvYear", "ph"].includes(k) ? -1 : 1) }; renderTable(); return; }
     const tr = e.target.closest("tr[data-id]"); if (tr) select(tr.dataset.id);
@@ -627,6 +674,7 @@ export function initCatalog() {
   initTip();
   window.addEventListener("resize", () => { if (app.tab === "vOver") renderOver(); });
   app.hooks.select = select; app.hooks.showTab = showTab; app.hooks.pickOnMap = pickOnMap; app.hooks.saveTree = saveTree;
+  app.hooks.setArea = setArea; app.hooks.tileLayer = tileLayerFor;
   app.hooks.redrawMap = drawMarkers; app.hooks.ensureSite = t => ensureSite(t);
   app.hooks.fitPoints = pts => pts.length === 1 ? map.setView(pts[0], 14) : map.fitBounds(pts, { padding: [40, 40] });
 }

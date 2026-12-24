@@ -102,6 +102,24 @@ await new Promise(r => setTimeout(r, 1500)); await shot("01-mapa");
   for (let i = 0; i < 25; i++) { seen.add(await pos()); await new Promise(r => setTimeout(r, 40)); }
   check("hlavička se při kontrole složky neposouvá", seen.size === 1, [...seen].join(" | "));
 }
+{ // mapa: husté oblasti stromů
+  await page.click("#showDens"); await new Promise(r => setTimeout(r, 600));
+  const d = await page.evaluate(() => ({ n: document.querySelectorAll(".leaflet-tooltip.dens-lbl").length, leg: document.getElementById("legend")?.textContent || document.querySelector(".legend")?.textContent || "" }));
+  await page.evaluate(() => window.oskeruse.hooks.fitPoints(window.oskeruse.trees.filter(t => t.has && ["Skalky", "Encovany", "Holý vrch", "Křešice"].includes(t.area)).map(t => [t.lat, t.lon])));
+  await new Promise(r => setTimeout(r, 1500)); await shot("01b-huste-oblasti");
+  check("mapa: husté oblasti stromů", d.n >= 5 && /Husté oblasti/.test(d.leg), `${d.n} oblastí`);
+  await page.$eval("#densEps", e => { e.value = "600"; e.dispatchEvent(new Event("input")); }); await page.$eval("#densN", e => { e.value = "20"; e.dispatchEvent(new Event("input")); }); await page.$eval("#densGap", e => { e.value = "300"; e.dispatchEvent(new Event("input")); });
+  await new Promise(r => setTimeout(r, 1000));
+  const d2 = await page.evaluate(() => { const L = [...document.querySelectorAll(".leaflet-tooltip.dens-lbl")].filter(e => +getComputedStyle(e).opacity > .5); return { n: L.length, nums: L.map(e => +e.textContent), leg: document.getElementById("legend").textContent }; });
+  check("mapa: husté oblasti – nastavitelný počet stromů a okruh", d2.n > 0 && d2.n !== d.n && d2.nums.every(v => v >= 20) && /20 stromů v okruhu 600 m/.test(d2.leg), `${d.n} → ${d2.n} oblastí (${d2.nums.join(", ")})`);
+  { const area = () => page.evaluate(() => [...document.querySelectorAll(".leaflet-tooltip.dens-lbl")].length);
+    await page.$eval("#densSmooth", e => { e.value = "60"; e.dispatchEvent(new Event("input")); }); await new Promise(r => setTimeout(r, 800)); await shot("01c-huste-vyhlazene");
+    const lbl = await page.$eval("#densSmoothV", e => e.textContent);
+    await page.$eval("#densSmooth", e => { e.value = "0"; e.dispatchEvent(new Event("input")); }); await new Promise(r => setTimeout(r, 400));
+    check("mapa: husté oblasti – posuvník vyhlazení obrysu", /vyhlazení \d+ m/.test(lbl) && (await area()) > 0, lbl); }
+  await page.$eval("#densEps", e => { e.value = "400"; e.dispatchEvent(new Event("input")); }); await page.$eval("#densN", e => { e.value = "4"; e.dispatchEvent(new Event("input")); }); await page.$eval("#densGap", e => { e.value = "600"; e.dispatchEvent(new Event("input")); });
+  await page.click("#showDens"); await new Promise(r => setTimeout(r, 300));
+}
 
 // E2E_ONLY=detail,teren… – spustí jen vybrané sekce (načtení katalogu běží vždy); bez proměnné vše:
 //   cache (3) · detail (4–7) · sady (8–9) · strom (10–10b) · poznatky (11: tabulka, přehled, poznatky) · kontrola (plody, Kontrola dat) · teren (12)
@@ -257,6 +275,19 @@ if (on("poznatky")) {
 // 11) tabulka, přehled, kontrola dat
 await page.click('.tab[data-v="vTbl"]'); await new Promise(r => setTimeout(r, 400)); await shot("08-tabulka");
 check("tabulka (jen viditelné řádky)", (await page.$$eval("#tbl tbody tr[data-id]", a => a.length)) < 200);
+await page.evaluate(() => { const b = document.getElementById("fReset"); if (!b.disabled) b.click(); });
+await page.click('.tab[data-v="vLoc"]'); await new Promise(r => setTimeout(r, 400)); await shot("08b-oblasti");
+{ const o = await page.evaluate(() => ({ cards: document.querySelectorAll("#locGrid .loc").length, out: !!document.querySelector("#locGrid .loc.out"), stat: +document.getElementById("sLoc").textContent, opts: document.querySelectorAll("#fArea option").length }));
+  check("oblasti: karty hustých oblastí + mimo oblasti, filtr a počet v hlavičce", o.out && o.cards === o.stat + 1 && o.opts === o.stat + 2 && o.stat > 10, JSON.stringify(o)); }
+{ // detail oblasti: mapa s obrysem a stromy, ukazatele, srovnání s jinou oblastí
+  await page.click("#locGrid .loc"); await page.waitForSelector("#zoneView:not([hidden]) #zTrees tr[data-sel]", { timeout: 10000 });
+  await new Promise(r => setTimeout(r, 1200)); await page.setViewport({ width: 1440, height: 2600 }); await new Promise(r => setTimeout(r, 500)); await shot("08c-oblast-detail");
+  const z = await page.evaluate(() => ({ trees: document.querySelectorAll("#zTrees tr[data-sel]").length, rows: document.querySelectorAll(".z-tbl tr").length, poly: document.querySelectorAll("#zMap .leaflet-overlay-pane canvas, #zMap path").length, find: document.querySelectorAll("#zFind li").length, charts: [...document.querySelectorAll(".z-chart")].every(s => s.children.length) }));
+  const opt = await page.$eval("#zCmp", e => e.options[1].value); await page.select("#zCmp", opt); await new Promise(r => setTimeout(r, 800));
+  const hdr = await page.$eval(".z-tbl tr th:nth-child(3)", e => e.textContent);
+  await page.setViewport({ width: 1440, height: 960 });
+  await page.click("#zBack"); await new Promise(r => setTimeout(r, 300));
+  check("oblasti: detail – mapa, ukazatele, grafy, stromy, srovnání s jinou oblastí", z.trees > 20 && z.rows > 20 && z.poly > 0 && z.find > 0 && z.charts && hdr === opt && await page.$eval("#zoneView", e => e.hidden), JSON.stringify({ ...z, hdr })); }
 await page.click('.tab[data-v="vOver"]'); await new Promise(r => setTimeout(r, 400)); await shot("09-prehled");
 await page.evaluate(() => { const b = document.getElementById("fReset"); if (!b.disabled) b.click(); });
 await page.click('.tab[data-v="vIns"]'); await new Promise(r => setTimeout(r, 400));
@@ -289,7 +320,7 @@ check("poznatky: filtr hmotnosti kandidátů", candW.length > 0 && candW.every(v
 await page.$eval("#insCW", e => { e.value = ""; e.dispatchEvent(new Event("change")); }); await new Promise(r => setTimeout(r, 200));
 check("poznatky: filtr vlastnosti plodů", (await page.$$eval("#insFruit .ins-scroll", s => s[s.length - 1].querySelectorAll("tr[data-sel]").length)) < 12);
 check("poznatky: změna pásma přepočítá", (await page.$$eval("#insElev tr[data-alt]", a => a.length)) <= 5);
-await page.select("#fArea", "Skalky"); await page.$eval("#fArea", e => e.dispatchEvent(new Event("change"))); await new Promise(r => setTimeout(r, 300));
+await page.select("#fArea", await page.$eval("#fArea", e => [...e.options].find(o => o.value && o.value !== "mimo husté oblasti").value)); await page.$eval("#fArea", e => e.dispatchEvent(new Event("change"))); await new Promise(r => setTimeout(r, 300));
 check("poznatky: reagují na filtr", (await page.$eval("#insNote", e => e.textContent)).includes("vybraných filtrem"));
 await page.click("#fReset");
 }

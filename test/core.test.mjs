@@ -205,3 +205,56 @@ test("vlastnosti plodů z poznámky", async () => {
   assert.equal(f("", "zač. X").ripe.lab, "X.");
   assert.equal(f("v roce 2023 zralé plody pod stromem ve velkém množství ještě 18.11 !!!").ripe.lab, "XI.");
 });
+
+test("husté oblasti: dvě skupiny a osamělý strom", async () => {
+  const { denseAreas } = await import("../src/core/clusters.js");
+  const at = (lat, lon, n, step = .0008) => [...Array(n)].map((_, i) => ({ lat: lat + (i % 3) * step, lon: lon + Math.floor(i / 3) * step, id: lat + ":" + i }));
+  const pts = [...at(50.50, 14.00, 12), ...at(50.60, 14.20, 9), { lat: 50.70, lon: 14.40, id: "sam" }, ...at(50.40, 13.90, 5)];
+  const A = denseAreas(pts, { eps: 300, minPts: 8, gap: 0 });
+  assert.equal(A.length, 2);
+  assert.deepEqual(A.map(a => a.members.length), [12, 9]);
+  assert.ok(A.every(a => a.shape.length >= 1 && a.shape[0][0].length >= 3 && a.areaKm2 > 0));
+  assert.ok(!A.some(a => a.members.some(p => p.id === "sam")));
+});
+
+test("husté oblasti: blízké oblasti se sloučí podle odstupu", async () => {
+  const { denseAreas } = await import("../src/core/clusters.js");
+  const at = (lat, lon) => [...Array(6)].map((_, i) => ({ lat: lat + (i % 2) * .0005, lon: lon + Math.floor(i / 2) * .0005 }));
+  const pts = [...at(50.5, 14.0), ...at(50.5, 14.0085)]; // mezera cca 500 m
+  const sep = denseAreas(pts, { eps: 300, minPts: 4, gap: 0 });
+  assert.equal(sep.length, 2); assert.ok(sep[0].nearest > 400 && sep[0].nearest < 600);
+  const merged = denseAreas(pts, { eps: 300, minPts: 4, gap: 700 });
+  assert.equal(merged.length, 1); assert.equal(merged[0].members.length, 12); assert.equal(merged[0].nearest, null);
+});
+
+test("husté oblasti: obrys podle stromů je menší než konvexní a může mít víc částí", async () => {
+  const { denseAreas } = await import("../src/core/clusters.js");
+  const at = (lat, lon) => [...Array(6)].map((_, i) => ({ lat: lat + (i % 2) * .0005, lon: lon + Math.floor(i / 2) * .0005 }));
+  const pts = [...at(50.5, 14.0), ...at(50.5, 14.0085)];
+  const [c] = denseAreas(pts, { eps: 300, minPts: 4, gap: 700, convex: true }), [n] = denseAreas(pts, { eps: 300, minPts: 4, gap: 700 });
+  assert.equal(c.shape.length, 1); assert.equal(n.shape.length, 2); // sloučená oblast = dvě oddělené části
+  assert.ok(n.areaKm2 < c.areaKm2 && n.areaKm2 > 0);
+});
+
+test("husté oblasti: vyhlazení spojí části a zvětšuje plochu až ke konvexnímu obalu", async () => {
+  const { denseAreas } = await import("../src/core/clusters.js");
+  const at = (lat, lon) => [...Array(6)].map((_, i) => ({ lat: lat + (i % 2) * .0005, lon: lon + Math.floor(i / 2) * .0005 }));
+  const pts = [...at(50.5, 14.0), ...at(50.5, 14.0085)], o = { eps: 300, minPts: 4, gap: 700 };
+  const a = [0, 150, 600].map(smooth => denseAreas(pts, { ...o, smooth })[0]), c = denseAreas(pts, { ...o, convex: true, pad: 150 })[0];
+  assert.equal(a[0].shape.length, 2); assert.equal(a[2].shape.length, 1);
+  assert.ok(a[0].areaKm2 < a[1].areaKm2 && a[1].areaKm2 <= a[2].areaKm2 && a[2].areaKm2 <= c.areaKm2 * 1.02);
+});
+
+test("oblasti v katalogu: členové, zaniklé, bez GPS podle místa, názvy bez okrajových míst", async () => {
+  const { zonesFor, OUTSIDE } = await import("../src/core/clusters.js");
+  const T = [];
+  for (let i = 0; i < 10; i++) T.push({ id: "a" + i, lat: 50.5 + (i % 3) * .0006, lon: 14 + Math.floor(i / 3) * .0006, has: true, area: i < 7 ? "Skalky" : i < 9 ? "Encovany" : "Kočka" });
+  T.push({ id: "dead", lat: 50.5012, lon: 14.0006, has: true, area: "Skalky", dead: true });
+  T.push({ id: "nogps", has: false, area: "Skalky" }, { id: "nogps2", has: false, area: "Jinde" });
+  T.push({ id: "far", lat: 50.7, lon: 14.4, has: true, area: "Jinde" });
+  const { byId, zones } = zonesFor(T);
+  assert.equal(zones.length, 1);
+  assert.equal(zones[0].name, "Skalky – Encovany"); // Kočka má 10 % → vynechána
+  assert.equal(byId.get("dead"), zones[0].name); assert.equal(byId.get("nogps"), zones[0].name);
+  assert.equal(byId.get("nogps2"), OUTSIDE); assert.equal(byId.get("far"), OUTSIDE);
+});

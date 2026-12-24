@@ -1,5 +1,5 @@
 // Poznatky: analytické přehledy počítané živě z dat katalogu (přepočítají se při každé změně dat i filtru).
-//   1) přírůstek obvodu a odhad stáří   2) obnova lokalit (věková skladba)   3) vliv nadmořské výšky
+//   1) přírůstek obvodu a odhad stáří   2) obnova hustých oblastí (věková skladba)   3) vliv nadmořské výšky
 //   4) stanoviště: kde oskeruše rostou ve srovnání s okolím   5) vlastnosti plodů z poznámek
 import { app, $, esc, fmt1, plural, svgEl, ramp, R_ALT, toast } from "./util.js";
 import { filtered, setArea, showTab, select, fitAll } from "./catalog.js";
@@ -29,6 +29,9 @@ const f1 = v => v == null ? "—" : fmt1(v);
 function corrWord(r) { if (r == null) return "nelze určit (málo dat)"; const a = Math.abs(r), s = a < .1 ? "žádná" : a < .3 ? "slabá" : a < .5 ? "střední" : "silná"; return `${s}${a >= .1 ? (r > 0 ? " kladná" : " záporná") : ""} (ρ = ${r.toFixed(2).replace(".", ",")})`; }
 
 /* ---------- třídy stromů ---------- */
+// věková třída podle nastavení v Poznatcích (mladé < youngT cm nebo stav mladá, staré ≥ oldT cm)
+export const ageClass = t => cls(t);
+export const ageLimits = () => ({ young: S.youngT, old: S.oldT });
 function cls(t) {
   if (t.st.includes("zaniklá") || t.st.includes("nenalezena")) return "gone";
   if (t.st.includes("mladá") || (t.obv && t.obv < S.youngT)) return "young";
@@ -156,7 +159,7 @@ function ageCurve(svg, M) {
 const LOC_KEYS = ["young", "mature", "old", "unknown", "gone"];
 function renderLocs(T) {
   const el = $("insLoc");
-  const by = {}; T.forEach(t => (by[t.area] = by[t.area] || []).push(t));
+  const by = {}; T.forEach(t => { if (t.zone && t.zone !== "mimo husté oblasti") (by[t.zone] = by[t.zone] || []).push(t); });
   const locs = Object.entries(by).map(([a, ts]) => {
     const parts = {}; ts.forEach(t => { const c = cls(t); parts[c] = (parts[c] || 0) + 1; });
     const live = ts.length - (parts.gone || 0), years = ts.flatMap(t => t.meas.map(m => m.year).filter(Boolean));
@@ -171,21 +174,21 @@ function renderLocs(T) {
   L.sort(SORT[S.locSort]);
   const worst = [...noYoung].sort((a, b) => b.n - a.n).slice(0, 4);
   const best = [...L].filter(l => l.parts.young).sort((a, b) => (b.parts.young || 0) - (a.parts.young || 0)).slice(0, 4);
-  el.innerHTML = kpis([[`${pct(tot.young || 0, liveAll)} %`, "mladých stromů (z žijících)"], [`${pct(tot.old || 0, liveAll)} %`, `starých stromů (≥ ${S.oldT} cm)`], [`${noYoung.length} z ${L.length}`, `lokalit (≥ ${S.minN} stromů) bez mladých stromů`], [stale.length, `lokalit neměřených ${NOW_Y - 5} a dříve`]]) +
+  el.innerHTML = kpis([[`${pct(tot.young || 0, liveAll)} %`, "mladých stromů (z žijících)"], [`${pct(tot.old || 0, liveAll)} %`, `starých stromů (≥ ${S.oldT} cm)`], [`${noYoung.length} z ${L.length}`, `oblastí (≥ ${S.minN} stromů) bez mladých stromů`], [stale.length, `lokalit neměřených ${NOW_Y - 5} a dříve`]]) +
     findings([
       `Ve výběru je ${tot.young || 0} mladých, ${tot.mature || 0} středně starých a ${tot.old || 0} starých stromů${tot.gone ? `, ${tot.gone} zaniklých nebo nenalezených` : ""}. Na jeden mladý strom připadá ${tot.young ? f1((tot.old || 0) / tot.young) : "∞"} starých.`,
       worst.length ? `Bez zmlazení (žádný mladý strom): ${worst.map(l => `<a href="#" data-area="${esc(l.a)}">${esc(l.a)}</a> (${l.n})`).join(", ")}${noYoung.length > worst.length ? ` a ${noYoung.length - worst.length} dalších` : ""}.` : null,
       best.length ? `Nejvíc mladých stromů: ${best.map(l => `<a href="#" data-area="${esc(l.a)}">${esc(l.a)}</a> (${l.parts.young})`).join(", ")}.` : null,
       `Pozor: chybějící mladé stromy mohou znamenat i to, že se při průzkumu nezapisovaly.`,
     ]) +
-    `<div class="ins-ctl"><label>Lokality s alespoň <select id="insMinN">${[2, 3, 5, 8, 10, 15].map(v => `<option${v === S.minN ? " selected" : ""}>${v}</option>`).join("")}</select> stromy</label>
+    `<div class="ins-ctl"><label>Oblasti s alespoň <select id="insMinN">${[2, 3, 5, 8, 10, 15].map(v => `<option${v === S.minN ? " selected" : ""}>${v}</option>`).join("")}</select> stromy</label>
       <label>Řadit <select id="insLocSort">${[["n", "dle počtu stromů"], ["old", "dle podílu starých"], ["young", "dle podílu mladých"], ["last", "nejdéle neměřené"], ["name", "dle názvu"]].map(([k, l]) => `<option value="${k}"${k === S.locSort ? " selected" : ""}>${l}</option>`).join("")}</select></label>
       ${legend(LOC_KEYS)}</div>
-    <div class="ins-scroll"><table class="tbl ins-tbl"><tr><th>Lokalita</th><th class="num">Stromů</th><th>Věková skladba</th><th class="num">Mladé</th><th class="num">Staré</th><th class="num">Poškoz.</th><th class="num">Med. obvod</th><th class="num" title="Rok posledního měření">Měřeno</th><th></th></tr>
+    <div class="ins-scroll"><table class="tbl ins-tbl"><tr><th>Oblast</th><th class="num">Stromů</th><th>Věková skladba</th><th class="num">Mladé</th><th class="num">Staré</th><th class="num">Poškoz.</th><th class="num">Med. obvod</th><th class="num" title="Rok posledního měření">Měřeno</th><th></th></tr>
     ${L.map(l => `<tr data-area="${esc(l.a)}" data-tip="<b>${esc(l.a)}</b><br>${LOC_KEYS.filter(k => l.parts[k]).map(k => `${CLS_LBL[k]}: ${l.parts[k]}`).join("<br>")}">
       <td>${esc(l.a)}</td><td class="num">${l.n}</td><td>${stripSVG(l.parts, l.n, LOC_KEYS)}</td><td class="num">${Math.round(l.youngP * 100)} %</td><td class="num">${Math.round(l.oldP * 100)} %</td>
       <td class="num">${l.dmg || ""}</td><td class="num">${l.med ? Math.round(l.med) + " cm" : "—"}</td><td class="num${!l.last || l.last <= NOW_Y - 5 ? " ins-stale" : ""}">${l.last || "—"}</td>
-      <td>${!l.parts.young && l.live >= S.minN ? `<span class="ins-tag">bez zmlazení</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="9" class="muted">Žádná lokalita nemá ve výběru alespoň ${S.minN} stromů.</td></tr>`}</table></div>`;
+      <td>${!l.parts.young && l.live >= S.minN ? `<span class="ins-tag">bez zmlazení</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="9" class="muted">Žádná oblast nemá ve výběru alespoň ${S.minN} stromů.</td></tr>`}</table></div>`;
   $("insMinN").addEventListener("change", e => { S.minN = +e.target.value; renderLocs(T); });
   $("insLocSort").addEventListener("change", e => { S.locSort = e.target.value; renderLocs(T); });
 }

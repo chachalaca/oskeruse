@@ -29,7 +29,7 @@ function typGroup(typ) { return parseHabitat(typ)?.main || ""; }
 // záznam ze souboru → objekt pro zobrazení (odvozené hodnoty)
 export function derive(rec) {
   const t = { rec, id: rec.id, inv: rec.inv ?? null, name: rec.name || rec.short || "(bez názvu)", short: rec.short || rec.name || "(bez názvu)",
-    area: rec.area || "(bez lokality)", sub: rec.subname || (rec.cultivars && rec.cultivars.length ? rec.cultivars.join(", ") : null), former: rec.formerNames || [], acc: rec.acc ?? null,
+    area: rec.area || "(bez lokality)", zone: null, sub: rec.subname || (rec.cultivars && rec.cultivars.length ? rec.cultivars.join(", ") : null), former: rec.formerNames || [], acc: rec.acc ?? null,
     alt: rec.alt ?? null, altTxt: rec.altText ?? null, h: rec.height ?? null, kor: rec.crown ?? null, typ: rec.habitat ?? null,
     zr: rec.ripe && rec.ripe.from != null ? ripeLabel(rec.ripe) : rec.ripening ?? null, ripe: rec.ripe && rec.ripe.from != null ? rec.ripe : null, note: rec.note ?? null, st: [...(rec.status || [])], archived: !!rec.archived };
   t.invNum = t.inv ? parseInt(t.inv) : null; if (isNaN(t.invNum)) t.invNum = null;
