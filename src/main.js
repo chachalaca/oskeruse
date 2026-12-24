@@ -8,12 +8,12 @@ import { kv, idbCache } from "./core/idb.js";
 import { dirFromFileList } from "./core/filelist-dir.js";
 import { initCatalog, refreshCatalog, renderDetail, renderCurrentTab, select, fitAll } from "./ui/catalog.js";
 import { initLightbox, forgetPhotoURLs } from "./ui/photos.js";
-import { openTreeForm } from "./ui/edit.js";
+import { openTreeForm, markGone } from "./ui/edit.js";
 import { initOrchards, refreshOrchardOptions } from "./ui/orchard.js";
 import { initCheck, updateBadge } from "./ui/check.js";
 import { resetReview } from "./ui/review.js";
 import { schedulePack, resetInbox } from "./ui/inbox.js";
-import { startField } from "./ui/field.js";
+import { registerSW } from "./ui/swreg.js";
 import { initInsights, resetInsightsData } from "./ui/insights.js";
 
 const VERSION = typeof __VERSION__ !== "undefined" ? __VERSION__ : "dev";
@@ -132,7 +132,7 @@ async function welcome(opt = {}) {
   const saveName = async () => { const n = $("wName"); if (n) { app.user = n.value.trim(); await kv.set("user", app.user); } };
   const needName = () => { if (!$("wName") || $("wName").value.trim()) return false; $("wName").focus(); toast("Vyplňte prosím své jméno – zapisuje se ke změnám v katalogu.", "err"); return true; };
   $("wPick")?.addEventListener("click", async () => { if (needName()) return; await saveName(); pickFolder(); });
-  $("wField")?.addEventListener("click", async () => { await saveName(); w.hidden = true; startField(); });
+  $("wField")?.addEventListener("click", async () => { await saveName(); location.href = "teren/"; });
   $("wResume")?.addEventListener("click", async () => {
     if (needName()) return; await saveName();
     const h = await kv.get("folder");
@@ -165,25 +165,11 @@ function openSettings() {
   m.el.querySelector("#sCache").onclick = async () => { await app.repo.cache.clear(); app.repo.files.clear(); app.repo.records.tree.clear(); app.repo.records.orchard.clear(); m.close(); await rescan(); rebuild(); toast("Katalog načten znovu ze složky."); };
 }
 
-/* ======================= SERVICE WORKER ======================= */
-function registerSW() {
-  if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
-  navigator.serviceWorker.register("sw.js").then(reg => {
-    const ask = w => { $("upd").hidden = false; $("updBtn").onclick = () => w.postMessage("skipWaiting"); };
-    if (reg.waiting && navigator.serviceWorker.controller) ask(reg.waiting);
-    reg.addEventListener("updatefound", () => { const w = reg.installing; w && w.addEventListener("statechange", () => { if (w.state === "installed" && navigator.serviceWorker.controller) ask(w); }); });
-    setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
-  }).catch(e => console.warn("SW", e));
-  // znovu načíst jen při aktualizaci (ne při prvním nainstalování service workeru)
-  const hadController = !!navigator.serviceWorker.controller; let reloaded = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
-}
-
 /* ======================= START ======================= */
 window.oskeruse = app; // pro ladění z konzole
 async function main() {
   initCatalog(); initLightbox(); initOrchards(); initCheck(); initInsights();
-  app.hooks.editTree = t => openTreeForm(t);
+  app.hooks.editTree = t => openTreeForm(t); app.hooks.markGone = t => markGone(t);
   $("newTree").addEventListener("click", () => openTreeForm(null));
   $("settingsBtn").addEventListener("click", openSettings);
   $("syncSt").addEventListener("click", () => rescan());
@@ -192,11 +178,12 @@ async function main() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   registerSW();
   app.user = (await kv.get("user")) || "";
-  if (new URLSearchParams(location.search).has("teren")) return startField();
+  // terénní aplikace má vlastní adresu teren/ (staré odkazy ?teren)
+  if (new URLSearchParams(location.search).has("teren")) return location.replace("teren/" + location.hash);
   // test / automatizace: složka předaná oknem (např. OPFS v end-to-end testu)
   if (window.__oskeruseFolder) return openFolder(await window.__oskeruseFolder);
   // telefon (prohlížeč bez přístupu ke složkám), který už má balíček stromů → rovnou terénní režim
-  if (!FS && await kv.get("field.pack")) return startField();
+  if (!FS && (await kv.get("field.pack") || await kv.get("field.tg"))) return location.replace("teren/");
   const h = FS ? await kv.get("folder") : null;
   if (h && app.user) {
     try { if (await h.queryPermission({ mode: "readwrite" }) === "granted") return await openFolder(h); } catch (e) {}

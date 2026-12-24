@@ -41,25 +41,47 @@ katalog/                     ← tuto složku sdílí Syncthing
 ## V terénu: telefon (Android i iPhone)
 
 Telefonní prohlížeče neumí pracovat se složkou katalogu, proto má aplikace **terénní režim**, který funguje
-bez signálu a se složkou se domlouvá přes soubory:
+bez signálu a s katalogem si vyměňuje data přes soukromou skupinu v Telegramu (zdarma, šifrovaně).
+Na počítači k tomu slouží záložka **Z terénu**.
 
-1. **Balíček stromů do telefonu.** Aplikace na počítači udržuje ve složce katalogu soubor `teren-balicek.json`
-   (stromy s polohou, obvodem, zráním – bez fotek, pár stovek kB).
-   - Android se Syncthingem: sdílejte do telefonu složku katalogu (s ignorováním `foto/`, ať se nestahují fotky).
-   - iPhone / bez Syncthingu: Kontrola dat → Z terénu → **Poslat balíček stromů do telefonu** (e-mail, WhatsApp…),
-     v telefonu soubor uložte do Souborů.
-2. V telefonu otevřete aplikaci (adresa GitHub Pages) → **Terénní režim** → **Načíst balíček**. Aplikaci si přidejte
-   na plochu (Android: menu → Nainstalovat; iPhone: Sdílet → Přidat na plochu) – pak funguje i bez signálu
-   a příště se otevře rovnou v terénu.
-3. V terénu: nejbližší stromy podle GPS (nebo hledání) → strom → fotky (fotoaparát / galerie), hmotnost a počet
-   plodů, rozměry, cukernatost (°Bx), zrání od–do, obvod kmene, poznámka. Strom, který v katalogu není,
-   se založí s polohou z GPS. Vše se ukládá jen v telefonu.
-4. **Odeslat** vytvoří soubor `teren-<jméno>-<datum>.zip` a nabídne sdílení: na Androidu ho uložte do složky
-   katalogu `prichozi/` (Syncthing), jinak ho pošlete e-mailem / WhatsAppem komukoli s aplikací na počítači.
-5. Na počítači: **Kontrola dat → Z terénu** – soubory z `prichozi/` se ukážou samy, poslané stačí přetáhnout.
-   Každý záznam lze zkontrolovat a **Uložit** (nebo **Uložit vše**). Zpracovat může kdokoli: id všech položek jsou
-   odvozená ze záznamu, takže když stejný soubor zpracují dva lidé, nic se nezdvojí. Zpracovaný soubor se přesune
-   do `prichozi/zpracovano/`. Fotky se na počítači převedou na WebP jako ostatní.
+1. **Nastavení (jednou):** v Telegramu napište @BotFather → `/newbot` → dostanete token. Založte skupinu,
+   přidejte do ní bota jako **správce** (připínat zprávy, měnit informace o skupině, mazat zprávy) a napište tam
+   libovolnou zprávu. Prohlížeč neumí stahovat soubory přímo z Telegramu (chybí hlavička CORS), proto ještě
+   zdarma na **dash.cloudflare.com** → Workers & Pages → Create → Worker vložte kód z `tools/telegram-proxy.js`
+   (`BOT_ID` = číslo před dvojtečkou v tokenu) – jen předává šifrované soubory. Pak buď v aplikaci: záložka Z terénu → **Nastavit…** → vložit token → Najít skupinu → Uložit,
+   nebo `TELEGRAM_TOKEN=… node tools/telegram-setup.mjs --catalog data --proxy https://….workers.dev`. Nastavení (`telegram.json`) je v katalogu,
+   Syncthing ho rozešle a platí pro všechny počítače.
+2. **Telefon:** terénní aplikace má vlastní adresu **`…/teren/`** (adresa GitHub Pages + `teren/`) a instaluje se
+   zvlášť od katalogu. V telefonu ji otevřete – nejdřív vyzve k instalaci (Android: tlačítko Nainstalovat nebo
+   menu ⋮ → Nainstalovat aplikaci; iPhone: Safari → Sdílet → Přidat na plochu) – a pak ji otevřete z plochy
+   (na iPhonu má aplikace z plochy oddělená data od Safari). Tam **📷 Vyfotit QR kód** z počítače (záložka
+   Z terénu → Připojit telefon). Kód jde poslat i zprávou a vložit. Na počítači adresa `teren/` jen upozorní,
+   že je pro telefon; stará adresa `?teren` přesměruje.
+   Telefon si pak sám stahuje balíček stromů (když se katalog změní, je ve skupině do minuty).
+3. **Přihlášení:** vyfocení QR kódu – kód je osobní, nese i jméno (na počítači se zadá v průvodci, předvyplní se jméno z katalogu). Vpravo nahoře je jméno a **Odhlásit** –
+   odhlášení z telefonu smaže připojení, jméno, seznam stromů i neodeslané záznamy (předtím upozorní).
+4. Stránky **Stromy** (nejbližší podle GPS, hledání, nahoře **+ Nový strom**; bez lokalit), **Mapa** a **Synchronizace** (kdy se
+   naposledy aktualizoval seznam stromů a stav odeslání každého záznamu). V detailu stromu jsou samostatné akce:
+   fotka stromu, plodů, semen, obvod kmene, hmotnost plodů, rozměry plodů (každý plod zvlášť, uloží se průměr),
+   cukernatost (u měření s nepovinnou fotkou), poznámka a **zaniklý strom** (nepovinný komentář a fotka); dále
+   odkaz na Mapy.com a **kompas** (šipka a vzdálenost ke stromu; na iPhonu po povolení pohybu a orientace).
+   Stromy mají číslo v kolečku barvy podle obvodu (jako v katalogu) a poslední obvod; zaniklé a vyřazené jsou šedé
+   se štítkem. Na počítači se strom označí jako zaniklý tlačítkem **🪦 Zaniklý…** v detailu. Nový strom se založí s polohou z GPS, která se během vyplňování sama
+   zpřesňuje (vážený průměr měření), a rovnou se k němu dají přidávat údaje.
+5. Každé pozorování se **odešle hned po uložení**; bez signálu čeká v telefonu a odešle se samo, jakmile to půjde.
+   Počítač s otevřeným katalogem je každé 2 minuty vybere do `prichozi/` (nebo hned tlačítkem Aktualizovat). Seznam
+   stromů se do skupiny pošle po 10 minutách bez úprav katalogu, telefony ho samy kontrolují jednou za 15 minut
+   (tlačítka Aktualizovat vždy hned) – přes proxy se stahuje jen nová verze, takže limit Cloudflare je daleko.
+6. Na počítači: záložka **Z terénu** – pozorování podle stromu a autora; každé lze **Upravit** (Uložit úpravu – čeká dál),
+   **Přidat do katalogu** nebo **Zahodit** (u stromu i **Přidat vše do katalogu**). Novému stromu se navrhne další volné
+   inv. č. a lokalita podle nejbližšího stromu (obojí lze změnit v Upravit). Stav zpracování je v `prichozi/zpracovani.json` (sdílí všechny počítače),
+   soubory, ve kterých už nic nečeká, se samy přesunou do `prichozi/zpracovano/`. Zpracovat může kdokoli – stejné
+   pozorování se nikdy neuloží dvakrát. Fotky se převedou na WebP.
+
+Vše ve skupině je zašifrované klíčem z QR kódu (AES-GCM) – Telegram ani členové skupiny polohy stromů nevidí;
+QR kód proto dávejte jen lidem z týmu. Při úniku: v @BotFather `/revoke` (nový token) a
+`node tools/telegram-setup.mjs --catalog data --new-key` (nový klíč – telefony pak znovu načtou QR kód).
+Ve skupině nepřipínejte vlastní zprávy – připnuté zprávy slouží jako fronta záznamů.
 
 ## Pro správce
 
@@ -145,7 +167,8 @@ Výsledná složka `data/` je počáteční obsah sdílené složky katalogu –
 | `src/ui/catalog.js` | seznam, filtry, mapa, lokality, grafy, tabulka, detail stromu |
 | `src/ui/orchard.js` | sady: plán (jen k prohlížení), genotypy, grafy |
 | `tools/README.md` | postup importu (WhatsApp, fotky, pozorování plodů, Ke kontrole) a doplňování stanoviště |
-| `src/ui/field.js`, `src/ui/inbox.js`, `src/core/field.js`, `src/core/zip.js` | terénní režim pro telefon, zpracování záznamů z terénu na počítači, formát balíčku a záznamů, ZIP bez komprese |
+| `src/teren.html`, `src/teren.js`, `src/ui/field.js`, `src/ui/inbox.js`, `src/core/field.js`, `src/core/zip.js` | terénní aplikace pro telefon (adresa teren/, výzva k instalaci), záložka Z terénu (Telegram, zpracování záznamů z terénu), formát balíčku a záznamů, ZIP bez komprese |
+| `src/core/tg.js` | výměna dat přes Telegram: šifrování, pozvánka (QR), fronta záznamů v připnutých zprávách, balíček odkazovaný z popisu skupiny (test s falešným Telegramem: `test/fake-telegram.mjs`) |
 | `src/ui/review.js` | seznam Ke kontrole v záložce Kontrola dat: přiřazení nejistých fotek z importů ke stromům, otázky k údajům |
 | `src/ui/insights.js` | záložka Poznatky: přírůstek obvodu a odhad stáří, obnova lokalit, vliv nadmořské výšky, stanoviště × okolí (body v `analyza-okoli.json`), plody (počítá se živě z dat a filtru) |
 | `src/core/fruit.js` | vlastnosti plodů vyčtené z poznámek (velikost, tvar, barva, chuť, plodnost, zrání) |

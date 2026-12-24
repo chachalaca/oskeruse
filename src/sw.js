@@ -22,8 +22,11 @@ self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);
   if (e.request.method === "GET" && u.hostname === "server.arcgisonline.com" && u.pathname.includes("/tile/")) return e.respondWith(tile(e.request));
   if (e.request.method !== "GET" || u.origin !== location.origin) return;
+  // teren bez lomítka → teren/ (jinak by stránka načetla app.js katalogu)
+  if (e.request.mode === "navigate" && /\/teren$/.test(u.pathname)) return e.respondWith(Response.redirect(u.origin + u.pathname + "/" + u.search + u.hash, 301));
   e.respondWith(caches.open(CACHE).then(async c => {
-    const hit = await c.match(e.request, { ignoreSearch: true }) || (e.request.mode === "navigate" ? await c.match("index.html") : null);
+    const nav = e.request.mode === "navigate" ? (/\/teren(\/|$)/.test(u.pathname) ? "teren/index.html" : "index.html") : null;
+    const hit = await c.match(e.request, { ignoreSearch: true }) || (nav ? await c.match(nav) : null);
     return hit || fetch(e.request);
   }));
 });

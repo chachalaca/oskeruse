@@ -51,8 +51,8 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden
 .toolbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);font-size:13px}
 .toolbar label{display:flex;align-items:center;gap:6px}
 .toolbar select{padding:4px 6px;border:1px solid var(--line);border-radius:5px;font:inherit;background:#fff}
-button.btn{padding:5px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;font:inherit}
-button.btn:hover{border-color:var(--accent)}
+button.btn,label.btn,a.btn{padding:5px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;font:inherit}
+button.btn:hover,label.btn:hover,a.btn:hover{border-color:var(--accent)}
 #map{flex:1}
 .legend{position:absolute;right:10px;bottom:24px;z-index:500;background:rgba(255,253,248,.95);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;max-width:250px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
 .legend .row{display:flex;align-items:center;gap:6px;margin:2px 0}
@@ -137,12 +137,12 @@ header .hdr-actions{display:flex;align-items:center;gap:8px;margin-left:18px}
 .syncst{font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .syncst i{width:8px;height:8px;border-radius:50%;background:#7fb069;flex:0 0 auto}
 .syncst.busy i{background:#f2b134}.syncst.ro i{background:#9a937f}.syncst.err i{background:#d1495b}
-button.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+button.btn.primary,label.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
 button.btn.primary:hover{filter:brightness(1.08)}
 button.btn.danger{color:#a23b1b;border-color:#e0b4a4}
 button.btn.danger:hover{background:#a23b1b;color:#fff}
 button.btn.icon{width:32px;padding:5px 0;text-align:center}
-button.btn.sm{padding:2px 8px;font-size:12px}
+button.btn.sm,label.btn.sm{padding:2px 8px;font-size:12px}
 .badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#d1495b;color:#fff;font-size:11px;line-height:18px;text-align:center;margin-left:3px}
 .badge:empty{display:none}
 #list .cam{margin-left:auto;font-size:11px;color:var(--muted);white-space:nowrap}
@@ -382,3 +382,85 @@ body.field-mode .field{display:block;max-width:640px;margin:0 auto;padding:10px 
 .fd-seg{display:flex;gap:0;margin:8px 0}.fd-seg .btn{flex:1;border-radius:0;padding:9px}.fd-seg .btn:first-child{border-radius:8px 0 0 8px}.fd-seg .btn:last-child{border-radius:0 8px 8px 0}
 .fd-seg .btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .fd-map{height:62vh;min-height:320px;border-radius:10px;border:1px solid var(--line);margin:8px 0}
+.fd-link{display:block;text-align:center;font-size:13px;color:var(--muted);text-decoration:underline;margin:2px 0;cursor:pointer}
+.fd-team textarea{font:13px monospace;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:6px}
+.fd-team details{margin:4px 0}.fd-team summary{font-size:13px;cursor:pointer;padding:4px 0}
+.tg-box{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0 0 10px;max-width:900px;background:#fff;font-size:13px}
+.tg-box .in-acts{margin:6px 0 0}
+.tg-qr{display:flex;justify-content:center;margin:0 0 8px}.tg-qr svg{width:min(300px,80vw);height:auto;background:#fff}
+.tg-steps{margin:6px 0 10px;padding-left:20px;font-size:13.5px}.tg-steps li{margin:4px 0}
+.tg-code{font:12px monospace;width:100%;box-sizing:border-box;margin-top:4px;word-break:break-all}
+.tg-box .err{color:#8f2d12;margin:3px 0}
+.fd-card label.btn,.fd-form label.btn{display:block;color:inherit;font-size:15px;margin:8px 0}.fd-card label.btn.primary{color:#fff}
+label.btn{display:inline-block}
+.fd-err{color:#8f2d12;font-size:13px;margin:4px 0}
+.fd-gate p{margin:6px 0}.fd-gate a.btn{text-decoration:none;color:#fff}
+.fd-steps{margin:6px 0;padding-left:20px}.fd-steps li{margin:6px 0}
+.fd-ico{width:18px;height:18px;vertical-align:-3px;fill:none;stroke:#1a73e8;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+button.fd-link{background:none;border:0;width:100%;padding:8px;font:inherit;font-size:13px}
+.fd-gate a.btn{display:block;background:var(--accent);border:1px solid var(--accent);border-radius:6px}
+.tg-nav{display:flex;gap:4px;padding:10px 18px 0;flex-wrap:wrap}
+.tg-nav button{flex:1;min-width:110px;border:0;border-bottom:3px solid var(--line);background:none;padding:6px 4px;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;text-align:left}
+.tg-nav button b{display:inline-block;width:20px;height:20px;line-height:20px;text-align:center;border-radius:50%;background:var(--line);color:#fff;font-size:12px;margin-right:4px}
+.tg-nav button.on{border-color:var(--accent);color:inherit}.tg-nav button.on b{background:var(--accent)}
+.tg-nav button.done b{background:var(--accent2)}
+.tg-split{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}.tg-split>.tg-qr{flex:0 0 240px;margin:0}.tg-split>.tg-qr svg{width:240px}.tg-split>div:last-child{flex:1;min-width:280px}
+.tg-cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:8px 0}.tg-cols>div{background:var(--bg,#f6f3ec);border-radius:8px;padding:8px 12px;font-size:13.5px}
+.tg-cols h4{margin:0 0 4px;font-size:14px}.tg-cols ol{margin:4px 0;padding-left:18px}.tg-cols li{margin:4px 0}.tg-cols p{margin:4px 0}
+.tg-url{font-family:monospace;word-break:break-all;color:var(--accent)}
+#tgStep p{margin:6px 0}
+@media (max-width:640px){.tg-cols{grid-template-columns:1fr}}
+.tg-qr-key{flex-direction:column;align-items:center}.tg-qr-key span{font-size:12px;color:#8f2d12;margin-top:4px}
+/* terénní aplikace: přihlášení, záložky, akce, synchronizace */
+.fd-user{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.fd-login h3{margin:2px 0 8px;font:600 18px var(--serif)}
+.fd-ok{color:var(--accent2);font-weight:600;margin:10px 0 4px}
+.fd-tabs{display:flex;margin:0 0 10px;border-bottom:1px solid var(--line)}
+.fd-tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;padding:10px 4px;font:inherit;font-size:15px;color:var(--muted);cursor:pointer}
+.fd-tabs button.on{border-color:var(--accent);color:var(--ink);font-weight:600}
+.fd-tabs i{font-style:normal;background:var(--accent);color:#fff;border-radius:9px;padding:0 6px;font-size:12px;margin-left:5px}
+.fd-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.fd-act{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 10px;font:inherit;font-size:14.5px;text-align:left;cursor:pointer;color:var(--ink)}
+.fd-act span{font-size:20px}
+.fd-act:active{background:#f3ede1}
+.fd-h{margin:14px 2px 4px;font:600 15px var(--serif)}
+.fd-sub{margin:-4px 2px 8px}
+.fd-hint{font-size:12.5px;margin:2px 0 8px}
+.fd-phbox{margin:8px 0}
+.fd-obs li{cursor:default}
+.fd-ob span:last-child{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fd-st{font-size:12.5px}.fd-st.ok{color:var(--accent2)}.fd-st.err{color:#8f2d12}
+.fd-pack{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:8px;justify-content:space-between;margin:2px 2px 8px}
+.fd-new{font-style:normal;font-size:11px;background:#2e8b57;color:#fff;border-radius:4px;padding:0 5px;margin-left:4px;font-weight:600}
+.fd-banner{border-color:#e0b4a4}
+/* Z terénu: pozorování podle stromu a autora */
+.in-tree{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;max-width:980px;background:#fff}
+.in-th{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.in-th a{color:var(--accent);cursor:pointer}.in-th .btn{margin-left:auto}
+.in-auth{margin:6px 0 0 4px}.in-ah{font-size:12.5px;color:var(--muted);margin:4px 0 2px}
+.in-auth ul{list-style:none;margin:0;padding:0}
+.in-auth li{display:flex;align-items:flex-start;gap:8px;padding:5px 0;border-top:1px dashed var(--line);font-size:13px}
+.in-body{flex:1;min-width:0}.in-btns{display:flex;gap:4px;flex-shrink:0}
+.in-edit{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:flex-end;margin-top:6px}
+.in-edit label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:2px}
+.in-edit input,.in-edit select,.in-edit textarea{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line);border-radius:5px}
+.in-edit .in-wide{flex-basis:100%}.in-edit .in-wide textarea{width:100%;box-sizing:border-box}
+.tg-who{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--muted);margin:0 0 8px}.tg-who input{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;color:var(--ink)}
+.in-inv{font-size:12px;background:#f3ede1;border-radius:4px;padding:0 5px}.in-auth .in-tag{font-size:11px;background:#fbecc9;color:#7a5208;border-radius:4px;padding:0 5px}
+.tg-qr-key svg{width:300px !important}.tg-split>.tg-qr.tg-qr-key{flex-basis:300px}
+a.btn{text-decoration:none;color:inherit;display:inline-block}.fd-card a.btn.fd-btn{display:block;color:var(--ink)}
+/* terénní aplikace: kolečka s číslem, stav, kompas */
+.fd-list li.fd-tr{flex-direction:row;align-items:center;gap:10px}
+.fd-tt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.fd-dot.dead{border-style:dashed;border-color:#777;opacity:.85}
+.fd-dot.big{width:46px;height:46px;font-size:13px}
+.fd-tr.dead .fd-tt>b{color:var(--muted)}
+.fd-dead{font-style:normal;font-size:11px;background:#eee;color:#555;border:1px solid #bbb;border-radius:4px;padding:0 5px;margin-left:4px;font-weight:600}
+.fd-dh{display:flex;gap:10px;align-items:center}
+.fd-size{margin-bottom:2px}
+.fd-cmp{display:flex;align-items:center;gap:14px;margin:8px 0 2px}
+.fd-rose{width:130px;height:130px;flex-shrink:0}
+.fd-rose .ring{fill:#fff;stroke:var(--line);stroke-width:2}
+.fd-rose text{font:700 10px var(--sans);fill:#a23b1b}
+.fd-rose #fdArrow path{fill:var(--accent);stroke:#fff;stroke-width:1.5;transition:transform .15s}
+.fd-rose #fdArrow.off path{fill:#b9b2a3}
+.fd-cmp-d{font:600 26px var(--serif)}

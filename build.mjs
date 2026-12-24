@@ -11,6 +11,14 @@ const pkg = JSON.parse(await fs.readFile("package.json", "utf8"));
 async function finish(version) {
   const html = (await fs.readFile("src/index.html", "utf8")).replaceAll("__VERSION__", version);
   await fs.writeFile(`${OUT}/index.html`, html);
+  // terénní aplikace pro telefon: vlastní stránka a manifest (instaluje se zvlášť, otevírá se rovnou v terénu)
+  await fs.writeFile(`${OUT}/teren/index.html`, (await fs.readFile("src/teren.html", "utf8")).replaceAll("__VERSION__", version));
+  await fs.writeFile(`${OUT}/teren/manifest.webmanifest`, JSON.stringify({
+    id: "./", name: "Oskeruše – terén", short_name: "Oskeruše terén", lang: "cs", start_url: "./", scope: "./", display: "standalone",
+    background_color: "#f6f3ec", theme_color: "#8a3b1f", description: "Záznamy o oskeruších v terénu – fotky, plody, zrání, obvod, nové stromy",
+    icons: [{ src: "../icons/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "../icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { src: "../icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }],
+  }, null, 1));
   await fs.mkdir(`${OUT}/icons`, { recursive: true });
   for (const f of await fs.readdir("src/icons")) await fs.copyFile(`src/icons/${f}`, `${OUT}/icons/${f}`);
   await fs.writeFile(`${OUT}/manifest.webmanifest`, JSON.stringify({
@@ -19,7 +27,7 @@ async function finish(version) {
     icons: [{ src: "icons/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "icons/icon-512.png", sizes: "512x512", type: "image/png" },
       { src: "icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }],
   }, null, 1));
-  const files = ["./", "index.html", "manifest.webmanifest", ...(await list(OUT)).filter(f => !/^(index\.html|sw\.js|manifest\.webmanifest)$|\.map$/.test(f))];
+  const files = ["./", "index.html", "manifest.webmanifest", "teren/", ...(await list(OUT)).filter(f => !/^(index\.html|sw\.js|manifest\.webmanifest)$|\.map$/.test(f))];
   const sw = (await fs.readFile("src/sw.js", "utf8")).replace("__VERSION__", version).replace("__FILES__", JSON.stringify(files));
   await fs.writeFile(`${OUT}/sw.js`, sw);
 }
@@ -31,17 +39,18 @@ async function list(dir, pre = "") {
   return out;
 }
 const opts = {
-  entryPoints: { app: "src/main.js" }, bundle: true, format: "iife", target: ["chrome110", "safari16", "firefox115"],
+  entryPoints: { app: "src/main.js", "teren/app": "src/teren.js" }, bundle: true, format: "iife", target: ["chrome110", "safari16", "firefox115"],
   outdir: OUT, minify: !watch && process.env.MINIFY !== "0", sourcemap: true, loader: { ".png": "file", ".svg": "file" }, assetNames: "assets/[name]-[hash]",
   metafile: true, logLevel: "info",
 };
 await fs.rm(OUT, { recursive: true, force: true }); await fs.mkdir(OUT, { recursive: true });
 const plugin = { name: "finish", setup(b) { b.onEnd(async r => {
   if (r.errors.length) return;
-  const js = await fs.readFile(`${OUT}/app.js`); const css = await fs.readFile(`${OUT}/app.css`);
-  const version = `${pkg.version}-${crypto.createHash("sha1").update(js).update(css).digest("hex").slice(0, 8)}`;
+  const h = crypto.createHash("sha1");
+  for (const f of ["app.js", "app.css", "teren/app.js", "teren/app.css", "../src/index.html", "../src/teren.html"]) h.update(await fs.readFile(`${OUT}/${f}`));
+  const version = `${pkg.version}-${h.digest("hex").slice(0, 8)}`;
   // verze do app.js (zobrazuje se v aplikaci)
-  await fs.writeFile(`${OUT}/app.js`, `var __VERSION__=${JSON.stringify(version)};\n` + js);
+  for (const f of ["app.js", "teren/app.js"]) await fs.writeFile(`${OUT}/${f}`, `var __VERSION__=${JSON.stringify(version)};\n` + await fs.readFile(`${OUT}/${f}`));
   await finish(version);
   console.log(`dist/ verze ${version}`);
 }); } };

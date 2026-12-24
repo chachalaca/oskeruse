@@ -1,22 +1,25 @@
 // Terénní režim: výměna dat mezi katalogem (počítač, složka se Syncthingem) a telefonem.
 //
-// Balíček pro telefon (teren-balicek.json ve složce katalogu, posílá se i e-mailem / WhatsAppem):
-//   { app: "oskeruse-balicek", version: 1, created, catalog, trees: [{ id, inv, short, area, lat, lon, alt, obv, zr, ripe, typ, poly, ph }] }
-// Záznamy z terénu (ZIP „teren-<jméno>-<datum>.zip“: zaznamy.json + fotky v foto/…):
+// Balíček pro telefon (posílá se šifrovaně do skupiny v Telegramu, viz tg.js):
+//   { app: "oskeruse-balicek", version: 1, created, catalog, trees: [{ id, inv, short, lat, lon, alt, obv, zr, ripe, typ, poly, ph }] }
+// Záznamy z terénu (ZIP „teren-<jméno>-<datum>.zip“ přes Telegram do prichozi/: zaznamy.json + fotky v foto/…):
 //   { app: "oskeruse-teren", version: 1, author, created, records: [rec] }
 //   rec = { id, at, author, gps, tree: { id } | { new: { name, area, lat, lon, acc } },
 //           fruit: { weightTotal, weightN, width, length, sizeN, sugar } | null, ripe: { from, to } | null,
 //           circ: "105+97" | null, note, photos: [{ file, kind, w, h }] }
 // Každý záznam má jedinečné id; z něj se odvozují id pozorování, měření a fotek, takže zpracování je
 // opakovatelné – když stejný soubor zpracují dva lidé, nic se nezdvojí (kolekce se slučují po položkách).
-export const PACK_FILE = "teren-balicek.json", INBOX_DIR = "prichozi", DONE_DIR = "zpracovano";
+export const INBOX_DIR = "prichozi", DONE_DIR = "zpracovano";
 
 export function buildPack(trees, catalogName) {
   return {
     app: "oskeruse-balicek", version: 1, catalog: catalogName || null,
-    trees: trees.filter(t => !t.archived && t.has).map(t => ({
-      id: t.id, inv: t.inv ?? null, short: t.short, area: t.area, lat: t.lat, lon: t.lon, alt: t.alt ?? null,
-      obv: t.obvTxt ? `${t.obvTxt} (${t.obvYear ?? "?"})` : null, zr: t.zr || null, ripe: t.ripe || null, typ: t.typ || null, poly: t.poly ?? null,
+    // i vyřazené a zaniklé stromy (v telefonu se zobrazí šedě se štítkem); obv = text posledního měření, oc = obvod v cm
+    trees: trees.filter(t => t.has).map(t => ({
+      id: t.id, inv: t.inv ?? null, short: t.short, lat: t.lat, lon: t.lon, alt: t.alt ?? null,
+      obv: t.obvTxt || null, obvY: t.obvYear ?? null, oc: t.obv ?? null,
+      st: t.archived ? "vyřazený" : t.st.includes("zaniklá") ? "zaniklý" : t.st.includes("nenalezena") ? "nenalezený" : null,
+      zr: t.zr || null, ripe: t.ripe || null, typ: t.typ || null, poly: t.poly ?? null,
       ph: t.photos.filter(p => p.kind === "fruit").length,
     })).sort((a, b) => String(a.inv ?? "").localeCompare(String(b.inv ?? ""), "cs", { numeric: true })),
   };
@@ -35,4 +38,57 @@ export function recordSummary(r) {
   if (r.circ) parts.push(`obvod ${r.circ}`);
   if (r.photos?.length) parts.push(`${r.photos.length} foto`);
   return parts.join(" · ");
+}
+
+// Pozorování z telefonu: každý záznam nese jeden druh (kind) – stejný tvar záznamu jako dřív, vyplněná je jen
+// jeho část (fruit / circ / note / photos). Staré záznamy bez kind (vše v jednom) se zobrazují jako „záznam“.
+export const OBS = {
+  newtree: { label: "Nový strom", icon: "🌱" },
+  photo_tree: { label: "Fotka stromu", icon: "🌳", photo: "tree", needPhoto: true },
+  photo_fruit: { label: "Fotka plodů", icon: "🍎", photo: "fruit", needPhoto: true },
+  photo_seed: { label: "Fotka semen", icon: "🌰", photo: "seed", needPhoto: true },
+  circ: { label: "Obvod kmene", icon: "📏", photo: "tree" },
+  weight: { label: "Hmotnost plodů", icon: "⚖️", photo: "fruit" },
+  size: { label: "Rozměry plodů", icon: "📐", photo: "fruit" },
+  sugar: { label: "Cukernatost", icon: "🍯", photo: "fruit" },
+  note: { label: "Poznámka", icon: "📝" },
+  gone: { label: "Zaniklý strom", icon: "🪦", photo: "tree" },
+  mixed: { label: "Záznam", icon: "📋" },
+};
+export const OBS_ACTIONS = ["photo_tree", "photo_fruit", "photo_seed", "circ", "weight", "size", "sugar", "note", "gone"];
+// rozměry jednotlivých plodů [[šířka, délka], …] → průměry pro pozorování plodů (+ seznam pro kontrolu)
+export function sizesFrom(pairs) {
+  const ok = pairs.map(([w, l]) => [w > 0 ? +w : null, l > 0 ? +l : null]).filter(([w, l]) => w != null || l != null);
+  if (!ok.length) return null;
+  const avg = i => { const v = ok.map(p => p[i]).filter(x => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) / 100 : null; };
+  return { width: avg(0), length: avg(1), sizeN: ok.length, sizes: ok };
+}
+export const sizesText = sizes => sizes.map(([w, l]) => `${w != null ? n1(w) : "?"}×${l != null ? n1(l) : "?"}`).join("; ");
+export function parseSizes(txt) {
+  return String(txt || "").split(/[;\n]+/).map(s => s.trim()).filter(Boolean).map(s => { const m = s.replace(/,/g, ".").match(/(\d+(?:\.\d+)?|\?)\s*[x×*]\s*(\d+(?:\.\d+)?|\?)/i) || [null, s.replace(",", "."), "?"];
+    return [m[1] === "?" ? null : +m[1], m[2] === "?" ? null : +m[2]]; });
+}
+export function obsKind(r) {
+  if (r.kind && OBS[r.kind]) return r.kind;
+  const f = r.fruit || {}, has = [f.weightTotal != null, f.width != null || f.length != null, f.sugar != null, !!r.circ, !!r.note, !!r.ripe].filter(Boolean).length;
+  if (!has && r.tree?.new) return "newtree";
+  if (!has && r.photos?.length) return "photo_" + (r.photos[0].kind || "fruit");
+  if (has > 1) return "mixed";
+  return f.weightTotal != null ? "weight" : f.width != null || f.length != null ? "size" : f.sugar != null ? "sugar" : r.circ ? "circ" : r.note ? "note" : "mixed";
+}
+function n1(v) { return String(Math.round(v * 100) / 100).replace(".", ","); }
+export function obsValue(r) {
+  const k = obsKind(r), f = r.fruit || {}, ph = r.photos?.length ? ` · ${r.photos.length} foto` : "";
+  switch (k) {
+    case "newtree": { const n = r.tree.new; return `${n.name}${n.area ? ", " + n.area : ""}${n.lat != null ? ` (±${n.acc ?? "?"} m)` : " – bez polohy"}`; }
+    case "photo_tree": case "photo_fruit": case "photo_seed": return `${r.photos.length} foto`;
+    case "circ": return `${r.circ} cm${ph}`;
+    case "weight": return `${n1(f.weightTotal)} g / ${f.weightN || 1} pl. = ${n1(f.weightTotal / (f.weightN || 1))} g/plod${ph}`;
+    case "size": return f.sizes?.length > 1 ? `ø ${f.width != null ? n1(f.width) : "?"} × ${f.length != null ? n1(f.length) : "?"} cm z ${f.sizes.length} plodů (${sizesText(f.sizes)})${ph}`
+      : `${f.width != null ? n1(f.width) : "?"} × ${f.length != null ? n1(f.length) : "?"} cm${f.sizeN > 1 ? ` (${f.sizeN} pl.)` : ""}${ph}`;
+    case "gone": return `${r.note ? `„${r.note}“` : "bez komentáře"}${ph}`;
+    case "sugar": return `${n1(f.sugar)} °Bx${ph}`;
+    case "note": return `„${r.note}“`;
+    default: return recordSummary(r) + (r.note ? ` · „${r.note}“` : "");
+  }
 }

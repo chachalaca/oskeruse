@@ -132,6 +132,16 @@ export class Repo {
       return out;
     });
   }
+  // smazat záznam úplně (u stromu i jeho fotky) – Syncthing smazání rozešle ostatním
+  remove(type, id) {
+    return this._serial(async () => {
+      this._assertWritable();
+      const dirName = DIRS[type], path = `${dirName}/${id}.json`;
+      await (await this.root.getDirectoryHandle(dirName)).removeEntry(id + ".json");
+      this.files.delete(path); this.cache.del(path); this.records[type].delete(id);
+      if (type === "tree") { try { await (await this.root.getDirectoryHandle(DIRS.photo)).removeEntry(id, { recursive: true }); } catch (e) {} }
+    });
+  }
   async _saveRec(dir, path, rec) {
     const name = path.split("/").pop();
     await this._write(dir, name, serialize(rec));

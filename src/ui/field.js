@@ -1,80 +1,246 @@
-// Terénní režim pro telefon (Android i iPhone). Telefonní prohlížeč neumí pracovat se složkou katalogu, proto:
-// 1) načte se balíček stromů (teren-balicek.json – ze Syncthingu nebo poslaný e-mailem / WhatsAppem),
-// 2) v terénu se zapisují záznamy (fotky, váha, rozměry, cukernatost, zrání, obvod, poznámka, nový strom) –
-//    vše jen v telefonu, funguje bez signálu,
-// 3) „Odeslat“ vytvoří jeden soubor ZIP a nabídne sdílení (e-mail, WhatsApp, Disk, složka Syncthingu);
-//    na počítači ho kdokoli zpracuje v Kontrole dat → Z terénu.
-import { app, $, esc, toast, confirmBox } from "./util.js";
+// Terénní aplikace pro telefon (Android i iPhone).
+// Přihlášení (jméno + QR kód z počítače) → stránky Stromy / Mapa / Synchronizace → detail stromu s jednotlivými
+// akcemi (fotka stromu, plodů, semen, obvod kmene, hmotnost, rozměry, cukernatost, poznámka) a nový strom.
+// Každé pozorování je samostatný záznam; odesílá se hned po uložení (šifrovaně do skupiny týmu, viz core/tg.js),
+// bez signálu čeká v telefonu a odešle se samo, jakmile to půjde. Na počítači ho kdokoli zkontroluje v záložce Z terénu.
+import { app, $, esc, toast, confirmBox, plural, ramp, R_OBV, OBV_MAX, NODATA, txtOn } from "./util.js";
 import { kv } from "../core/idb.js";
-import { hav, newId } from "../core/model.js";
-import { ripeOptions, ripeLabel } from "../core/fruit.js";
+import { hav, newId, parseCirc } from "../core/model.js";
 import { zipFiles } from "../core/zip.js";
+import { OBS, OBS_ACTIONS, obsKind, obsValue, derivedId, sizesFrom } from "../core/field.js";
 import { processImage } from "./photos.js";
 import L from "leaflet";
+import jsQR from "jsqr";
+import { Tg, parseInvite, chunkBySize } from "../core/tg.js";
 
-const K = { pack: "field.pack", recs: "field.records", photo: id => "field.photo." + id };
-let PACK = null, RECS = [], GPS = null, watch = null, view = { s: "home", q: "", mode: "list" };
+const K = { pack: "field.pack", recs: "field.records", tg: "field.tg", user: "user", page: "field.page", photo: id => "field.photo." + id };
+let PACK = null, RECS = [], TG = null, GPS = null, watch = null, LOGIN_CFG = null;
+let view = { page: "list", s: "page", tree: null, add: null, q: "" };
 let fmap = null, fmapLayers = null, fmapMe = null, fmapFollow = true;
 const root = () => $("field");
 const fmtDist = d => d < 1 ? Math.round(d * 1000) + " m" : d.toFixed(1).replace(".", ",") + " km";
-const treeLbl = t => `${t.inv ?? "–"} · ${t.short}`;
+const fmtDT = s => s ? new Date(s).toLocaleString("cs-CZ", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+const treeLbl = t => t.inv != null ? `${t.inv} · ${t.short}` : t.short;
 const saveRecs = () => kv.set(K.recs, RECS);
+const loggedIn = () => !!(TG && app.user);
+const pending = () => RECS.filter(r => !r.sent);
+const go = (v) => { view = { ...view, ...v }; render(); window.scrollTo(0, 0); };
 
 export async function startField() {
   document.body.classList.add("field-mode"); document.documentElement.classList.add("field-mode");
-  PACK = await kv.get(K.pack); RECS = (await kv.get(K.recs)) || [];
-  if (!app.user) app.user = (await kv.get("user")) || "";
-  view.mode = (await kv.get("field.mode")) || "list";
-  if (navigator.geolocation && !watch) watch = navigator.geolocation.watchPosition(p => { GPS = { lat: p.coords.latitude, lon: p.coords.longitude, acc: Math.round(p.coords.accuracy) }; if (view.s === "home") { if (view.mode === "map") updateMe(); else gpsTick(); } }, () => {}, { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 });
+  PACK = await kv.get(K.pack); RECS = (await kv.get(K.recs)) || []; TG = (await kv.get(K.tg)) || null;
+  app.user = (await kv.get(K.user)) || "";
+  if (TG && !app.user && TG.user) { app.user = TG.user; await kv.set(K.user, app.user); } // jméno přišlo s kódem z počítače
+  view.page = (await kv.get(K.page)) || "list";
+  const inv = /pripojit=([^&]+)/.exec(location.hash); // odkaz z QR kódu (Android: fotoaparát otevře odkaz)
+  if (inv) { history.replaceState(null, "", location.pathname + location.search); try { useCfg(parseInvite(decodeURIComponent(inv[1]))); } catch (e) { toast(esc(e.message), "err"); } }
+  if (!startField.bound) {
+    startField.bound = true;
+    const kick = () => { syncPack(); syncNow(); };
+    addEventListener("online", kick);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") kick(); });
+    setInterval(() => syncNow(), 60000);
+  }
+  if (navigator.geolocation && !watch) watch = navigator.geolocation.watchPosition(p => {
+    GPS = { lat: p.coords.latitude, lon: p.coords.longitude, acc: Math.round(p.coords.accuracy) };
+    if (view.s === "page") { if (view.page === "map") updateMe(); else if (view.page === "list") gpsTick(); }
+    else if (view.s === "new") addFix();
+    else if (view.s === "tree") drawCompass();
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   render();
+  if (loggedIn()) { syncPack(); syncNow(); }
 }
-function render() { if (fmap && !(view.s === "home" && view.mode === "map")) { fmap.remove(); fmap = null; } view.s === "tree" ? renderTree() : view.s === "new" ? renderNew() : view.s === "out" ? renderOut() : renderHome(); }
+function render() {
+  if (fmap && !(view.s === "page" && view.page === "map")) { fmap.remove(); fmap = null; }
+  if (!loggedIn()) return renderLogin();
+  if (view.s === "tree") return renderTree();
+  if (view.s === "add") return renderAdd();
+  if (view.s === "new") return renderNew();
+  renderPage();
+}
 
-/* ---------- úvod: balíček, nejbližší stromy, hledání ---------- */
-function renderHome(gpsOnly) {
-  const el = root();
-  const trees = PACK ? PACK.trees : [];
+/* ---------- přihlášení / odhlášení ---------- */
+// kód týmu načtený z QR kódu nebo odkazu: u přihlášeného rovnou platí (nový klíč), jinak čeká na jméno
+function useCfg(cfg) {
+  if (cfg.user || app.user) { if (cfg.user) { app.user = cfg.user; kv.set(K.user, app.user); } TG = cfg; TG_BAD = null; kv.set(K.tg, cfg); packChecked = 0; }
+  else LOGIN_CFG = cfg;
+}
+// přihlásit kódem z počítače (jméno je v kódu; u starších kódů ho uživatel doplní)
+async function doLogin(cfg, name) {
+  app.user = name; await kv.set(K.user, name);
+  TG = cfg; TG_BAD = null; LOGIN_CFG = null; await kv.set(K.tg, cfg); packChecked = 0;
+  toast(`Přihlášeno: ${esc(name)}`); view = { ...view, s: "page" }; render(); syncPack(true); syncNow();
+}
+function renderLogin() {
+  const cfg = LOGIN_CFG; // kód bez jména (starší) – zbývá doplnit jméno
+  root().innerHTML = `<div class="fd-top"><b>Oskeruše · terén</b></div>
+    <div class="fd-card fd-login"><h3>Přihlášení</h3>
+      ${cfg ? `<p class="fd-ok">✓ Kód týmu načten</p><label>Vaše jméno<input id="fdName" placeholder="zapisuje se ke každému záznamu" autocomplete="name"></label>
+          <button class="btn primary fd-btn" id="fdLogin">Přihlásit</button>`
+        : `<p class="muted" style="margin:4px 0 2px">Vyfoťte QR kód z počítače: katalog → záložka <b>Z terénu</b> → <b>Nastavit aplikaci v telefonu</b> → Připojit.</p>
+          <label class="btn primary fd-btn">📷 Vyfotit QR kód<input type="file" id="fdQR" accept="image/*" capture="environment" hidden></label>
+          <details><summary class="muted">Vložit kód ze zprávy</summary><textarea id="fdCode" rows="3" placeholder="OSK1.…"></textarea><button class="btn fd-btn" id="fdCodeOk">Přihlásit</button></details>`}
+      <p class="muted" style="font-size:12px;margin:4px 0 0">iPhone: přihlaste se v aplikaci přidané na plochu, ne v Safari – mají oddělená data.</p></div>
+    <p class="muted fd-ver">Verze ${esc(typeof __VERSION__ !== "undefined" ? __VERSION__ : "dev")}</p>`;
+  const got = c => c.user ? doLogin(c, c.user) : (LOGIN_CFG = c, renderLogin());
+  bindQR("fdQR", got);
+  $("fdCodeOk")?.addEventListener("click", () => { try { got(parseInvite($("fdCode").value)); } catch (e) { toast(esc(e.message), "err"); } });
+  $("fdLogin")?.addEventListener("click", () => {
+    const name = $("fdName").value.trim();
+    if (!name) { $("fdName").focus(); return toast("Vyplňte své jméno – zapisuje se ke každému záznamu.", "err"); }
+    doLogin(cfg, name);
+  });
+}
+async function logout() {
+  const n = pending().length;
+  if (!await confirmBox(n ? `<b>${plural(n, "záznam ještě nebyl odeslán", "záznamy ještě nebyly odeslány", "záznamů ještě nebylo odesláno")}</b> a odhlášením se smaže${n === 1 ? "" : "jí"}. Opravdu se odhlásit?`
+    : "Odhlásit? Z telefonu se smaže připojení k týmu i seznam stromů; po novém přihlášení se stáhne znovu.", "Odhlásit", true)) return;
+  for (const r of RECS) for (const p of r.photos || []) await kv.del(K.photo(p.file));
+  for (const k of [K.tg, K.user, K.pack, K.recs]) await kv.del(k);
+  TG = null; PACK = null; RECS = []; app.user = ""; TG_BAD = null; LOGIN_CFG = null; syncErr = null;
+  view = { page: "list", s: "page", tree: null, add: null, q: "" }; render();
+}
+function bindQR(id, onCfg) {
+  $(id)?.addEventListener("change", async e => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    const txt = await readQR(f).catch(() => null);
+    if (!txt) return toast("QR kód se na fotce nenašel. Vyfoťte ho zblízka a ostře, celý v záběru.", "err");
+    try { onCfg(parseInvite(txt)); } catch (err) { toast(esc(err.message), "err"); }
+  });
+}
+async function readQR(file) {
+  let img;
+  try { img = await createImageBitmap(file); }
+  catch (e) { img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); }); }
+  const W = img.width, H = img.height, c = document.createElement("canvas"), ctx = c.getContext("2d", { willReadFrequently: true });
+  for (const max of [1000, 1600, 700, 2400]) {
+    const s = Math.min(1, max / Math.max(W, H)), w = Math.round(W * s), h = Math.round(H * s);
+    c.width = w; c.height = h; ctx.drawImage(img, 0, 0, w, h);
+    const r = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "attemptBoth" });
+    if (r && r.data) return r.data;
+    if (s === 1) break;
+  }
+  return null;
+}
+
+/* ---------- stránky: Stromy / Mapa / Synchronizace ---------- */
+// stromy z balíčku + nové stromy založené v telefonu (dokud je počítač nepřevezme do katalogu)
+function allTrees() {
+  const trees = PACK ? [...PACK.trees] : [], ids = new Set(trees.map(t => t.id));
+  for (const r of RECS) if (obsKind(r) === "newtree") {
+    const id = derivedId(r.id, "tree", 10), n = r.tree.new;
+    if (!ids.has(id)) { ids.add(id); trees.push({ id, inv: null, short: n.name, lat: n.lat, lon: n.lon, local: true }); }
+  }
+  return trees;
+}
+const findTree = id => allTrees().find(t => t.id === id);
+// stav a poslední obvod: z balíčku, přebité pozorováním z tohoto telefonu (dokud ho počítač nepřevezme)
+function treeInfo(t) {
+  const mine = RECS.filter(r => (r.tree.id || derivedId(r.id, "tree", 10)) === t.id);
+  const gone = mine.some(r => obsKind(r) === "gone"), circ = mine.filter(r => obsKind(r) === "circ").sort((a, b) => b.at.localeCompare(a.at))[0];
+  const pc = circ ? parseCirc(circ.circ) : null;
+  const oc = pc?.eq ?? t.oc ?? null, otxt = circ ? circ.circ : t.obv, oy = circ ? +circ.at.slice(0, 4) : t.obvY;
+  return { st: gone ? "zaniklý" : t.st || null, oc, obv: otxt ? `obvod ${otxt} cm${oy ? ` (${oy})` : ""}` : null };
+}
+const obvColor = oc => oc ? ramp(R_OBV, oc / OBV_MAX) : NODATA;
+// kolečko s číslem jako v katalogu na počítači – barva podle obvodu, zaniklé a vyřazené šedě přerušovaně
+function dotHTML(t, big) {
+  const i = treeInfo(t), c = i.st ? "#d6d0c4" : obvColor(i.oc), lbl = t.inv != null ? String(t.inv) : "•";
+  return `<span class="dot fd-dot${big ? " big" : ""}${i.st ? " dead" : ""}" style="background:${c};color:${txtOn(c)}">${esc(lbl.length > 4 ? lbl.replace(/\s/g, "") : lbl)}</span>`;
+}
+const stTag = st => st ? ` <em class="fd-dead">${esc(st)}</em>` : "";
+function pageTop() {
+  const n = pending().length;
+  return `<div class="fd-top"><b>Oskeruše · terén</b><span class="fd-user">${esc(app.user)}<button class="btn sm" id="fdLogout">Odhlásit</button></span></div>
+    ${TG_BAD ? `<div class="fd-card fd-banner"><p class="fd-err">Spojení s týmem nefunguje: ${esc(TG_BAD)}.</p><label class="btn fd-btn">📷 Načíst nový QR kód<input type="file" id="fdQR2" accept="image/*" capture="environment" hidden></label></div>` : ""}
+    <nav class="fd-tabs">${[["list", "Stromy"], ["map", "Mapa"], ["sync", "Synchronizace"]].map(([p, l]) => `<button class="${view.page === p ? "on" : ""}" data-page="${p}">${l}${p === "sync" ? `<i id="fdPend"${n ? "" : " hidden"}>${n}</i>` : ""}</button>`).join("")}</nav>`;
+}
+function bindTop() {
+  $("fdLogout").addEventListener("click", logout);
+  bindQR("fdQR2", c => { useCfg(c); toast("Kód týmu načten."); render(); syncPack(true); syncNow(); });
+  root().querySelectorAll("[data-page]").forEach(b => b.addEventListener("click", () => { kv.set(K.page, b.dataset.page); go({ page: b.dataset.page, s: "page" }); }));
+}
+function treeItems() {
   const q = view.q.trim().toLowerCase();
-  let list = trees.map(t => ({ t, d: GPS ? hav(GPS, t) : null }));
-  if (q) list = list.filter(x => `${x.t.inv ?? ""} ${x.t.short} ${x.t.area}`.toLowerCase().includes(q));
-  list.sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9) || String(a.t.inv).localeCompare(String(b.t.inv), "cs", { numeric: true }));
-  const items = list.slice(0, q ? 40 : 8).map(x => `<li data-t="${x.t.id}"><b>${esc(treeLbl(x.t))}</b><span>${esc(x.t.area)}${x.d != null ? ` · <b>${fmtDist(x.d)}</b>` : ""}</span></li>`).join("");
-  if (gpsOnly && view.mode === "list" && $("fdList")) {
+  let list = allTrees().map(t => ({ t, d: GPS && t.lat != null ? hav(GPS, t) : null }));
+  if (q) list = list.filter(x => `${x.t.inv ?? ""} ${x.t.short}`.toLowerCase().includes(q));
+  list.sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9) || String(a.t.inv ?? "").localeCompare(String(b.t.inv ?? ""), "cs", { numeric: true }));
+  return list.slice(0, q ? 40 : 10).map(x => { const i = treeInfo(x.t);
+    return `<li data-t="${x.t.id}" class="fd-tr${i.st ? " dead" : ""}">${dotHTML(x.t)}<span class="fd-tt"><b>${esc(x.t.short)}${x.t.local ? ` <em class="fd-new">nový</em>` : ""}${stTag(i.st)}</b>
+      <span>${[x.d != null ? `<b>${fmtDist(x.d)}</b>` : "poloha neznámá", i.obv ? esc(i.obv) : ""].filter(Boolean).join(" · ")}</span></span></li>`; }).join("");
+}
+function renderPage(gpsOnly) {
+  if (gpsOnly) {
+    if (view.page !== "list" || !$("fdList")) return;
     $("fdGps").innerHTML = gpsTxt();
     // přepsat seznam jen při změně – na iPhonu přepsání prvku pod prstem zastaví posouvání
-    if ($("fdList").dataset.h !== items) { $("fdList").innerHTML = items; $("fdList").dataset.h = items; bindList(); }
+    const items = treeItems(); if ($("fdList").dataset.h !== items) { $("fdList").innerHTML = items; $("fdList").dataset.h = items; bindList(); }
     return;
   }
   if (fmap) { fmap.remove(); fmap = null; }
-  const pending = RECS.filter(r => !r.sent).length;
-  el.innerHTML = `<div class="fd-top"><b>Oskeruše · terén</b><span>${esc(app.user || "")}</span></div>
-    ${!PACK ? `<div class="fd-card"><p>Nejdřív načtěte <b>balíček stromů</b> – soubor <code>teren-balicek.json</code>. Najdete ho ve složce katalogu (Syncthing), nebo vám ho kdokoli pošle z počítače (Kontrola dat → Z terénu → Poslat balíček do telefonu).</p>` : `<div class="fd-card fd-pack">Balíček: <b>${PACK.trees.length}</b> stromů · ${esc(new Date(PACK.created).toLocaleDateString("cs-CZ"))}`}
-      <label class="btn fd-btn">${PACK ? "Načíst novější balíček" : "Načíst balíček"}<input type="file" id="fdPack" accept=".json,application/json,text/plain" hidden></label></div>
-    <div class="fd-card"><label>Vaše jméno<input id="fdName" value="${esc(app.user || "")}" placeholder="zapisuje se k záznamům"></label></div>
-    ${PACK ? `<div class="fd-seg"><button class="btn${view.mode === "list" ? " on" : ""}" data-mode="list">Seznam</button><button class="btn${view.mode === "map" ? " on" : ""}" data-mode="map">Mapa</button></div>
+  const noPack = !PACK ? `<div class="fd-card"><p>Stahuji seznam stromů… (potřebuje signál)</p><button class="btn fd-btn" id="fdPackSync">↻ Zkusit znovu</button></div>` : "";
+  let body = "";
+  if (view.page === "list") {
+    const items = treeItems();
+    body = `<button class="btn primary fd-btn" id="fdNew">+ Nový strom</button>${noPack}
       <div class="fd-gps" id="fdGps">${gpsTxt()}</div>
-      <input type="search" id="fdQ" placeholder="Hledat inv. č., název, lokalitu…" value="${esc(view.q)}">
-      ${view.mode === "map" ? `<div id="fdMap" class="fd-map"></div><div class="fd-row"><button class="btn fd-btn" id="fdMe">◎ Moje poloha</button><button class="btn fd-btn" id="fdAll">Všechny stromy</button></div><div class="muted" style="font-size:12px">Mapa se ukládá do telefonu, kde jste ji prohlíželi – projděte si oblast předem se signálem, v terénu se pak zobrazí i bez něj.</div>` : `<ul class="fd-list" id="fdList">${items}</ul>`}
-      <button class="btn fd-btn" id="fdNew">+ Strom, který v katalogu není</button>` : ""}
-    <div class="fd-card fd-out"><b>Záznamy v telefonu:</b> ${pending} k odeslání${RECS.length - pending ? `, ${RECS.length - pending} odeslaných` : ""}
-      <div class="fd-row"><button class="btn primary fd-btn" id="fdSend"${pending ? "" : " disabled"}>Odeslat (${pending})</button><button class="btn fd-btn" id="fdOut">Přehled</button></div></div>
-    <p class="muted fd-ver">Verze ${esc(typeof __VERSION__ !== "undefined" ? __VERSION__ : "dev")}</p>`;
-  if ($("fdList")) $("fdList").dataset.h = items;
-  $("fdPack")?.addEventListener("change", e => loadPack(e.target.files[0]));
-  $("fdName").addEventListener("change", e => { app.user = e.target.value.trim(); kv.set("user", app.user); });
-  $("fdQ")?.addEventListener("input", e => { view.q = e.target.value; if (view.mode === "map") drawTrees(true); else renderHome(true); });
-  root().querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => { view.mode = b.dataset.mode; kv.set("field.mode", view.mode); renderHome(); }));
-  if (view.mode === "map" && PACK) initMap();
-  $("fdNew")?.addEventListener("click", () => { view = { ...view, s: "new" }; render(); });
-  $("fdOut").addEventListener("click", () => { view = { ...view, s: "out" }; render(); });
-  $("fdSend").addEventListener("click", send);
+      <input type="search" id="fdQ" placeholder="Hledat inv. č. nebo název…" value="${esc(view.q)}">
+      <ul class="fd-list" id="fdList" data-h="${esc(items)}">${items}</ul>`;
+  } else if (view.page === "map") {
+    body = `${noPack}<div class="fd-gps" id="fdGps">${gpsTxt()}</div>
+      <input type="search" id="fdQ" placeholder="Hledat inv. č. nebo název…" value="${esc(view.q)}">
+      <div id="fdMap" class="fd-map"></div><div class="fd-row"><button class="btn fd-btn" id="fdMe">◎ Moje poloha</button><button class="btn fd-btn" id="fdAll">Všechny stromy</button></div>
+      <div class="muted" style="font-size:12px">Mapa se ukládá do telefonu, kde jste ji prohlíželi – projděte si oblast předem se signálem, v terénu se pak zobrazí i bez něj.</div>`;
+  } else body = syncHTML();
+  root().innerHTML = pageTop() + body;
+  bindTop();
+  $("fdPackSync")?.addEventListener("click", () => syncPack(true));
+  $("fdNew")?.addEventListener("click", () => go({ s: "new" }));
+  $("fdQ")?.addEventListener("input", e => { view.q = e.target.value; if (view.page === "map") drawTrees(true); else renderPage(true); });
+  if (view.page === "map" && (PACK || allTrees().length)) initMap();
+  if (view.page === "sync") bindSync();
   bindList();
 }
+function bindList() { root().querySelectorAll("[data-t]").forEach(li => li.addEventListener("click", () => go({ s: "tree", tree: li.dataset.t }))); }
+
+/* ---------- synchronizace ---------- */
+const stateHTML = r => r.sent ? `<span class="fd-st ok">✓ odesláno ${fmtDT(r.sent)}</span>` : syncing ? `<span class="fd-st">odesílá se…</span>` : syncErr ? `<span class="fd-st err">čeká – ${esc(syncErr)}</span>` : `<span class="fd-st">čeká na odeslání</span>`;
+const stwHTML = r => stateHTML(r) + (r.sent ? "" : ` <button class="btn sm" data-del="${r.id}">Smazat</button>`);
+function obsItem(r, withTree) {
+  const k = obsKind(r), t = r.tree.id ? findTree(r.tree.id) : null;
+  return `<li class="fd-ob"><b>${OBS[k].icon} ${esc(OBS[k].label)}${withTree && k !== "newtree" ? ` · ${esc(t ? treeLbl(t) : r.tree.id)}` : ""}</b>
+    <span>${esc(obsValue(r))}</span><span>${fmtDT(r.at)} · <span class="fd-stw" data-sw="${r.id}">${stwHTML(r)}</span></span></li>`;
+}
+const syncStHTML = () => { const n = pending().length;
+  return `${syncing ? "Odesílám…" : n ? `${plural(n, "záznam čeká", "záznamy čekají", "záznamů čeká")} na odeslání${syncErr ? ` – ${esc(syncErr)}. Odešle se samo, jakmile to půjde.` : "."}` : "✓ Vše je odesláno."}
+    ${n && !syncing ? `<button class="btn fd-btn" id="fdSyncNow">Odeslat teď</button>` : ""}`; };
+function syncHTML() {
+  return `<div class="fd-pack">Seznam stromů aktualizován ${PACK ? fmtDT(PACK.fetched || PACK.created) : "—"} <button class="btn sm" id="fdPackSync">↻ Aktualizovat</button></div>
+    <div class="fd-card fd-syncst" id="fdSyncSt">${syncStHTML()}</div>
+    <ul class="fd-list fd-obs">${RECS.slice().reverse().map(r => obsItem(r, true)).join("") || `<li class="muted">Zatím žádné záznamy.</li>`}</ul>
+    <p class="muted fd-ver">Verze ${esc(typeof __VERSION__ !== "undefined" ? __VERSION__ : "dev")}</p>`;
+}
+function bindDel(scope = root()) {
+  scope.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", async e => {
+    e.stopPropagation(); if (!await confirmBox("Smazat tento záznam z telefonu? Ještě nebyl odeslán.", "Smazat", true)) return;
+    const r = RECS.find(x => x.id === b.dataset.del); if (!r || r.sent) return render();
+    for (const p of r.photos || []) await kv.del(K.photo(p.file));
+    RECS = RECS.filter(x => x !== r); await saveRecs(); render();
+  }));
+}
+function bindSync() { $("fdSyncNow")?.addEventListener("click", () => syncNow(true)); bindDel(); }
+// po změně stavu odesílání jen přepsat stavy na místě – překreslení stránky by spolklo klepnutí a posunulo seznam
+function refreshSync() {
+  const n = pending().length, b = $("fdPend"); if (b) { b.textContent = n; b.hidden = !n; }
+  const st = $("fdSyncSt"); if (st) { st.innerHTML = syncStHTML(); $("fdSyncNow")?.addEventListener("click", () => syncNow(true)); }
+  root().querySelectorAll("[data-sw]").forEach(el => { const r = RECS.find(x => x.id === el.dataset.sw); if (r) { el.innerHTML = stwHTML(r); bindDel(el); } });
+}
+
 /* ---------- mapa ---------- */
-const pendingIds = () => new Set(RECS.filter(r => !r.sent && r.tree.id).map(r => r.tree.id));
+const pendingIds = () => new Set(pending().map(r => r.tree.id || derivedId(r.id, "tree", 10)));
 function initMap() {
   const el = $("fdMap"); if (!el) return;
-  const esri = (s, label) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${s}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, crossOrigin: true, attribution: "Tiles &copy; Esri" });
+  const esri = s => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${s}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, crossOrigin: true, attribution: "Tiles &copy; Esri" });
   const topo = esri("World_Topo_Map"), aerial = esri("World_Imagery");
   fmap = L.map(el, { zoomControl: true, attributionControl: true, tap: true }).setView(GPS ? [GPS.lat, GPS.lon] : [50.53, 14.1], GPS ? 15 : 11);
   topo.addTo(fmap); L.control.layers({ "Topografická": topo, "Letecká": aerial }, null, { position: "topright" }).addTo(fmap);
@@ -82,18 +248,18 @@ function initMap() {
   fmap.on("dragstart", () => { fmapFollow = false; });
   drawTrees(); updateMe(true);
   $("fdMe").addEventListener("click", () => { fmapFollow = true; if (GPS) fmap.setView([GPS.lat, GPS.lon], Math.max(fmap.getZoom(), 15)); else toast("Poloha zatím není zjištěná."); });
-  $("fdAll").addEventListener("click", () => { fmapFollow = false; const b = L.latLngBounds(PACK.trees.map(t => [t.lat, t.lon])); if (b.isValid()) fmap.fitBounds(b, { padding: [20, 20] }); });
+  $("fdAll").addEventListener("click", () => { fmapFollow = false; const b = L.latLngBounds(allTrees().filter(t => t.lat != null).map(t => [t.lat, t.lon])); if (b.isValid()) fmap.fitBounds(b, { padding: [20, 20] }); });
   setTimeout(() => fmap && fmap.invalidateSize(), 50);
 }
 function drawTrees(fit) {
   if (!fmap) return; fmapLayers.clearLayers();
   const q = view.q.trim().toLowerCase(), pend = pendingIds();
-  const list = PACK.trees.filter(t => !q || `${t.inv ?? ""} ${t.short} ${t.area}`.toLowerCase().includes(q));
+  const list = allTrees().filter(t => t.lat != null && (!q || `${t.inv ?? ""} ${t.short}`.toLowerCase().includes(q)));
   for (const t of list) {
-    const has = pend.has(t.id);
-    L.circleMarker([t.lat, t.lon], { radius: has ? 8 : 6, weight: 1.5, color: "#3b2a1e", fillColor: has ? "#2e8b57" : t.ph ? "#c0502a" : "#e8b26a", fillOpacity: .9 })
-      .bindPopup(() => `<b>${esc(treeLbl(t))}</b><br>${esc(t.area)}${GPS ? `<br>${fmtDist(hav(GPS, t))} od vás` : ""}${t.zr ? `<br>zrání ${esc(t.zr)}` : ""}${has ? "<br><i>záznam v telefonu</i>" : ""}<br><button class="btn primary" data-open="${t.id}" style="margin-top:6px">Zapsat</button>`)
-      .on("popupopen", e => { e.popup.getElement().querySelector("[data-open]")?.addEventListener("click", () => { view = { ...view, s: "tree", tree: t.id }; render(); window.scrollTo(0, 0); }); })
+    const has = pend.has(t.id), i = treeInfo(t);
+    L.circleMarker([t.lat, t.lon], { radius: has ? 8 : 7, weight: has ? 3 : i.st ? 1.2 : 1.2, color: has ? "#2e8b57" : i.st ? "#666" : "#2b2a25", dashArray: i.st ? "2 2" : null, fillColor: i.st ? "#d6d0c4" : obvColor(i.oc), fillOpacity: i.st ? .5 : .9 })
+      .bindPopup(() => `<b>${esc(treeLbl(t))}</b>${stTag(i.st)}${i.obv ? `<br>${esc(i.obv)}` : ""}${GPS ? `<br>${fmtDist(hav(GPS, t))} od vás` : ""}${has ? "<br><i>neodeslaný záznam</i>" : ""}<br><button class="btn primary" data-open="${t.id}" style="margin-top:6px">Otevřít</button>`)
+      .on("popupopen", e => { e.popup.getElement().querySelector("[data-open]")?.addEventListener("click", () => go({ s: "tree", tree: t.id })); })
       .addTo(fmapLayers);
   }
   if (fit && q && list.length) { const b = L.latLngBounds(list.map(t => [t.lat, t.lon])); fmapFollow = false; list.length === 1 ? fmap.setView(b.getCenter(), 16) : fmap.fitBounds(b, { padding: [24, 24], maxZoom: 16 }); }
@@ -114,37 +280,104 @@ addEventListener("scroll", () => { lastScroll = Date.now(); }, { passive: true }
 function gpsTick() {
   clearTimeout(tickTimer);
   if (touching || Date.now() - lastScroll < 1500) { tickTimer = setTimeout(gpsTick, 1000); return; }
-  if (view.s === "home" && view.mode === "list") renderHome(true);
-}
-function bindList() { root().querySelectorAll("[data-t]").forEach(li => li.addEventListener("click", () => { view = { ...view, s: "tree", tree: li.dataset.t }; render(); window.scrollTo(0, 0); })); }
-async function loadPack(f) {
-  if (!f) return;
-  try {
-    const j = JSON.parse(await f.text());
-    if (j.app !== "oskeruse-balicek" || !Array.isArray(j.trees)) throw new Error("to není balíček stromů z aplikace Oskeruše");
-    PACK = j; await kv.set(K.pack, j); toast(`Balíček načten: ${j.trees.length} stromů.`); render();
-  } catch (e) { toast("Balíček nejde načíst: " + esc(e.message), "err"); }
+  if (view.s === "page" && view.page === "list") renderPage(true);
 }
 
-/* ---------- záznam ke stromu ---------- */
+/* ---------- kompas: směr a vzdálenost ke stromu ---------- */
+// Směr ke stromu z GPS (azimut), natočení telefonu z čidla orientace: iPhone webkitCompassHeading (po povolení),
+// Android deviceorientationabsolute (alpha vůči severu). Bez čidla šipka ukazuje azimut vůči severu.
+let cmp = { on: false, tree: null }, HEAD = null, headAt = 0, headAcc = null, oriBound = false, cmpRaf = 0;
+const bearing = (a, b) => { const r = Math.PI / 180, f1 = a.lat * r, f2 = b.lat * r, dl = (b.lon - a.lon) * r;
+  return (Math.atan2(Math.sin(dl) * Math.cos(f2), Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl)) / r + 360) % 360; };
+const DIRS8 = ["S", "SV", "V", "JV", "J", "JZ", "Z", "SZ"];
+async function startCompass() {
+  const D = window.DeviceOrientationEvent;
+  if (D && typeof D.requestPermission === "function") {
+    try { if (await D.requestPermission() !== "granted") return toast("Bez povolení přístupu k pohybu a orientaci kompas nefunguje.", "err"); }
+    catch (e) { return toast("Kompas: " + esc(e.message), "err"); }
+  }
+  if (!oriBound) { oriBound = true; addEventListener("deviceorientationabsolute", onOri, true); addEventListener("deviceorientation", onOri, true); }
+  cmp.on = true; cmp.since = Date.now(); drawCompass(); setTimeout(drawCompass, 3200);
+}
+function onOri(e) {
+  let h = null;
+  if (typeof e.webkitCompassHeading === "number" && !isNaN(e.webkitCompassHeading)) { h = e.webkitCompassHeading; headAcc = e.webkitCompassAccuracy; }
+  else if ((e.absolute || e.type === "deviceorientationabsolute") && e.alpha != null) h = 360 - e.alpha;
+  if (h == null) return;
+  h = (h + (screen.orientation?.angle ?? window.orientation ?? 0) + 360) % 360;
+  // vyhlazení (kruhově), ať šipka necuká
+  HEAD = HEAD == null || Date.now() - headAt > 2000 ? h : (HEAD + (((h - HEAD + 540) % 360) - 180) * 0.35 + 360) % 360; headAt = Date.now();
+  if (cmp.on && !cmpRaf) cmpRaf = requestAnimationFrame(() => { cmpRaf = 0; drawCompass(); });
+}
+function drawCompass() {
+  const t = view.s === "tree" ? findTree(view.tree) : null; if (!t) return;
+  const dEl = $("fdDist"); if (dEl && GPS && t.lat != null) dEl.textContent = `${fmtDist(hav(GPS, t))} od vás`;
+  const box = $("fdCmp"), btn = $("fdCmpBtn"); if (!box) return;
+  if (btn) btn.textContent = cmp.on ? "Skrýt kompas" : "🧭 Kompas";
+  if (!cmp.on) { box.innerHTML = ""; return; }
+  if (!GPS) { box.innerHTML = `<p class="muted">Čekám na polohu z GPS…</p>`; return; }
+  const d = hav(GPS, t) * 1000, b = bearing(GPS, t), near = d <= Math.max(5, GPS.acc), fresh = HEAD != null && Date.now() - headAt < 3000;
+  if (!box.querySelector(".fd-cmp")) box.innerHTML = `<div class="fd-cmp"><svg viewBox="-50 -50 100 100" class="fd-rose"><circle r="46" class="ring"/>
+      <g id="fdNorth"><text y="-34" text-anchor="middle" dominant-baseline="middle">S</text></g><g id="fdArrow"><path d="M0,-38 L12,10 L0,3 L-12,10 Z"/></g></svg>
+    <div><div class="fd-cmp-d" id="fdCmpD"></div><div class="muted" id="fdCmpI"></div></div></div>`;
+  $("fdArrow").setAttribute("transform", `rotate(${(fresh ? b - HEAD : b).toFixed(1)})`);
+  $("fdArrow").classList.toggle("off", !fresh);
+  $("fdNorth").setAttribute("transform", `rotate(${fresh ? (-HEAD).toFixed(1) : 0})`);
+  $("fdNorth").firstElementChild.setAttribute("transform", `rotate(${fresh ? HEAD.toFixed(1) : 0} 0 -34)`); // písmeno S zůstane svisle
+  $("fdCmpD").textContent = near ? "Jste u stromu" : d < 1000 ? Math.round(d) + " m" : (d / 1000).toFixed(2).replace(".", ",") + " km";
+  $("fdCmpI").textContent = [`směr ${DIRS8[Math.round(b / 45) % 8]} (${Math.round(b)}°)`, `GPS ±${GPS.acc} m`,
+    fresh ? (headAcc > 25 ? "kompas je nepřesný – opište telefonem ve vzduchu osmičku" : "") : Date.now() - (cmp.since || 0) > 3000 ? "kompas telefonu není k dispozici – šipka ukazuje směr od severu" : "zapínám kompas…"].filter(Boolean).join(" · ");
+}
+
+/* ---------- detail stromu a jednotlivé akce ---------- */
+function renderTree() {
+  const t = findTree(view.tree); if (!t) return go({ s: "page" });
+  const mine = RECS.filter(r => (r.tree.id || derivedId(r.id, "tree", 10)) === t.id), info = treeInfo(t);
+  if (cmp.tree !== t.id) cmp = { on: false, tree: t.id };
+  root().innerHTML = `<div class="fd-top"><button class="btn" id="fdBack">‹ Zpět</button><b>${esc(treeLbl(t))}</b></div>
+    <div class="fd-card"><div class="fd-dh">${dotHTML(t, true)}<div><b>${esc(t.short)}</b>${t.local ? ` <em class="fd-new">nový strom</em>` : ""}${stTag(info.st)}
+        ${info.obv ? `<div class="muted">${esc(info.obv)}</div>` : ""}<div class="muted" id="fdDist">${GPS && t.lat != null ? `${fmtDist(hav(GPS, t))} od vás` : ""}</div></div></div>
+      ${t.lat != null ? `<div class="fd-row"><a class="btn fd-btn" href="https://mapy.com/fnc/v1/showmap?mapset=outdoor&center=${t.lon},${t.lat}&zoom=17&marker=true" target="_blank" rel="noopener">🗺 Mapy.com</a>
+        <button class="btn fd-btn" id="fdCmpBtn">🧭 Kompas</button></div><div id="fdCmp"></div>` : ""}</div>
+    <div class="fd-acts">${OBS_ACTIONS.map(k => `<button class="fd-act" data-add="${k}"><span>${OBS[k].icon}</span>${esc(OBS[k].label)}</button>`).join("")}</div>
+    ${mine.length ? `<h4 class="fd-h">Zapsáno z tohoto telefonu</h4><ul class="fd-list fd-obs">${mine.slice().reverse().map(r => obsItem(r, false)).join("")}</ul>` : ""}`;
+  $("fdBack").addEventListener("click", () => { cmp.on = false; go({ s: "page" }); });
+  root().querySelectorAll("[data-add]").forEach(b => b.addEventListener("click", () => go({ s: "add", add: b.dataset.add })));
+  $("fdCmpBtn")?.addEventListener("click", () => cmp.on ? (cmp.on = false, drawCompass()) : startCompass());
+  drawCompass();
+  bindDel();
+}
 const num = v => v === "" || v == null ? null : +String(v).replace(",", ".");
-const ripeSel = (name) => `<select name="${name}"><option value="">—</option>${ripeOptions().map(([i, l]) => `<option value="${i}">${l}</option>`).join("")}</select>`;
-function formHTML() {
-  return `<div class="fd-photos" id="fdPh"></div>
-    <div class="fd-row"><label class="btn fd-btn">📷 Vyfotit<input type="file" id="fdCam" accept="image/*" capture="environment" hidden></label>
-      <label class="btn fd-btn">🖼 Z galerie<input type="file" id="fdGal" accept="image/*" multiple hidden></label></div>
-    <label class="fd-inline"><input type="radio" name="kind" value="fruit" checked> fotky plodů</label> <label class="fd-inline"><input type="radio" name="kind" value="tree"> fotky stromu</label>
-    <fieldset><legend>Plody</legend>
-      <div class="fd-grid"><label>Hmotnost (g)<input name="weightTotal" inputmode="decimal"></label><label>Počet plodů<input name="weightN" inputmode="numeric" value="10"></label>
-      <label>Šířka (cm)<input name="width" inputmode="decimal"></label><label>Délka (cm)<input name="length" inputmode="decimal"></label>
-      <label>Měřeno plodů<input name="sizeN" inputmode="numeric"></label><label>Cukernatost (°Bx)<input name="sugar" inputmode="decimal"></label>
-      <label>Zrání od${ripeSel("ripeFrom")}</label><label>Zrání do${ripeSel("ripeTo")}</label></div></fieldset>
-    <fieldset><legend>Strom</legend><label>Obvod kmene (cm)<input name="circ" placeholder="170 · 105+97 · do 20"></label></fieldset>
-    <label>Poznámka<textarea name="note" rows="3"></textarea></label>`;
+const sizeRow = n => `<div class="fd-grid fd-size"><label>${n}. plod – šířka (cm)<input name="w" inputmode="decimal"></label><label>délka (cm)<input name="l" inputmode="decimal"></label></div>`;
+function fieldsHTML(k) {
+  switch (k) {
+    case "circ": return `<label>Obvod kmene (cm)<input name="circ" required placeholder="170 · 105+97 · do 20" autocomplete="off"></label><p class="muted fd-hint">Ve výšce 1,3 m; u vícekmene obvody jednotlivých kmenů oddělte +.</p>`;
+    case "weight": return `<div class="fd-grid"><label>Hmotnost plodů (g)<input name="weightTotal" inputmode="decimal" required></label><label>Počet vážených plodů<input name="weightN" inputmode="numeric" value="10"></label></div>`;
+    case "size": return `<div id="fdSizes">${sizeRow(1)}</div><button type="button" class="btn fd-btn" id="fdSizeAdd">+ Další plod</button>
+      <p class="muted fd-hint">Každý plod zvlášť: šířka = menší rozměr, délka = od stopky ke kalichu (stačí jeden z nich). Uloží se průměr i jednotlivé rozměry.</p>`;
+    case "gone": return `<p class="muted fd-hint">Strom se na počítači označí jako <b>zaniklý</b> (zůstane v katalogu).</p><label>Komentář (nepovinný)<textarea name="note" rows="3" placeholder="např. pokácen, vyvrácen, na místě jen pařez"></textarea></label>`;
+    case "sugar": return `<label>Cukernatost (°Bx)<input name="sugar" inputmode="decimal" required></label>`;
+    case "note": return `<label>Poznámka<textarea name="note" rows="5" required></textarea></label>`;
+    default: return "";
+  }
 }
 let draftPhotos = [];
-function bindForm(el) {
+function renderAdd() {
+  const t = findTree(view.tree), k = view.add, o = OBS[k]; if (!t || !o) return go({ s: "tree" });
+  root().innerHTML = `<div class="fd-top"><button class="btn" id="fdBack">‹ Zpět</button><b>${o.icon} ${esc(o.label)}</b></div>
+    <div class="muted fd-sub">${esc(treeLbl(t))}</div>
+    <form id="fdForm" class="fd-form">${fieldsHTML(k)}
+      ${o.photo ? `<div class="fd-phbox">${o.needPhoto ? "" : `<div class="muted">Fotka (nepovinná)</div>`}<div class="fd-photos" id="fdPh"></div>
+        <div class="fd-row"><label class="btn fd-btn">📷 Vyfotit<input type="file" id="fdCam" accept="image/*" capture="environment" hidden></label>
+        <label class="btn fd-btn">🖼 Z galerie<input type="file" id="fdGal" accept="image/*" multiple hidden></label></div></div>` : ""}
+      <button class="btn primary fd-btn" id="fdSave">Uložit</button></form>`;
+  $("fdBack").addEventListener("click", () => go({ s: "tree" }));
   draftPhotos = [];
+  if (o.photo) bindPhotos();
+  $("fdSizeAdd")?.addEventListener("click", () => { const box = $("fdSizes"); box.insertAdjacentHTML("beforeend", sizeRow(box.children.length + 1)); box.lastElementChild.querySelector("input").focus(); });
+  $("fdForm").addEventListener("submit", async e => { e.preventDefault(); if (await saveObs(k, e.target, { id: t.id })) go({ s: "tree" }); });
+}
+function bindPhotos() {
   const add = async files => {
     for (const f of files) {
       try { const pr = await processImage(f, { jpegFallback: true }); draftPhotos.push({ blob: pr.display.blob, w: pr.display.w, h: pr.display.h, date: pr.exif.date || null, gps: pr.exif.gps || null, url: URL.createObjectURL(pr.thumb.blob) }); }
@@ -153,87 +386,118 @@ function bindForm(el) {
     $("fdPh").innerHTML = draftPhotos.map((p, i) => `<span><img src="${p.url}"><button type="button" data-rm="${i}">✕</button></span>`).join("");
     $("fdPh").querySelectorAll("[data-rm]").forEach(b => b.addEventListener("click", () => { draftPhotos.splice(+b.dataset.rm, 1); add([]); }));
   };
-  el.querySelector("#fdCam").addEventListener("change", e => { add([...e.target.files]); e.target.value = ""; });
-  el.querySelector("#fdGal").addEventListener("change", e => { add([...e.target.files]); e.target.value = ""; });
+  $("fdCam").addEventListener("change", e => { add([...e.target.files]); e.target.value = ""; });
+  $("fdGal").addEventListener("change", e => { add([...e.target.files]); e.target.value = ""; });
 }
-async function saveRecord(form, tree) {
-  const fd = new FormData(form);
-  const fruit = { weightTotal: num(fd.get("weightTotal")), weightN: num(fd.get("weightN")), width: num(fd.get("width")), length: num(fd.get("length")), sizeN: num(fd.get("sizeN")), sugar: num(fd.get("sugar")) };
-  if (fruit.weightTotal == null) fruit.weightN = null;
-  const hasFruit = [fruit.weightTotal, fruit.width, fruit.length, fruit.sugar].some(v => v != null);
-  const a = fd.get("ripeFrom"), b = fd.get("ripeTo"), ripe = a || b ? { from: Math.min(+(a || b), +(b || a)), to: Math.max(+(a || b), +(b || a)) } : null;
-  const circ = String(fd.get("circ") || "").trim() || null, note = String(fd.get("note") || "").trim() || null, kind = fd.get("kind") || "fruit";
-  if (!hasFruit && !ripe && !circ && !note && !draftPhotos.length && !tree.new) { toast("Záznam je prázdný.", "err"); return false; }
+// jedno pozorování = jeden záznam; uloží se do telefonu a hned se zkusí odeslat
+async function saveObs(k, form, tree, extra = {}) {
+  const fd = new FormData(form), o = OBS[k];
+  let fruit = null, circ = null, note = null;
+  if (k === "weight") { const wt = num(fd.get("weightTotal")); if (!(wt > 0)) return bad("Vyplňte hmotnost."); fruit = { weightTotal: wt, weightN: num(fd.get("weightN")) || 1 }; }
+  if (k === "size") { const ws = fd.getAll("w").map(num), ls = fd.getAll("l").map(num); fruit = sizesFrom(ws.map((w, i) => [w, ls[i]])); if (!fruit) return bad("Vyplňte šířku nebo délku aspoň jednoho plodu."); }
+  if (k === "sugar") { const s = num(fd.get("sugar")); if (!(s > 0 && s < 50)) return bad("Cukernatost je v °Bx (obvykle 10–30)."); fruit = { sugar: s }; }
+  if (k === "circ") { circ = String(fd.get("circ") || "").trim(); if (!circ) return bad("Vyplňte obvod."); }
+  if (k === "note") { note = String(fd.get("note") || "").trim(); if (!note) return bad("Poznámka je prázdná."); }
+  if (k === "gone") note = String(fd.get("note") || "").trim() || null;
+  if (o.needPhoto && !draftPhotos.length) return bad("Přidejte fotku.");
   const id = newId(12), photos = [];
   for (const [i, p] of draftPhotos.entries()) {
     const file = `foto/${id}-${i + 1}.${p.blob.type === "image/webp" ? "webp" : "jpg"}`;
-    await kv.set(K.photo(file), p.blob); photos.push({ file, kind, w: p.w, h: p.h, date: p.date, gps: p.gps });
+    await kv.set(K.photo(file), p.blob); photos.push({ file, kind: o.photo, w: p.w, h: p.h, date: p.date, gps: p.gps });
   }
-  RECS.push({ id, at: new Date().toISOString(), author: app.user || null, gps: GPS, tree, fruit: hasFruit ? fruit : null, ripe, circ, note, photos, sent: null });
+  RECS.push({ id, kind: k, at: new Date().toISOString(), author: app.user || null, gps: GPS, tree, fruit, ripe: null, circ, note, photos, sent: null, ...extra });
   await saveRecs(); draftPhotos = [];
-  toast("Uloženo v telefonu."); return true;
+  toast("Uloženo – odesílá se."); syncNow();
+  return id;
 }
-function renderTree() {
-  const t = PACK.trees.find(x => x.id === view.tree); if (!t) { view.s = "home"; return render(); }
-  const mine = RECS.filter(r => r.tree.id === t.id);
-  root().innerHTML = `<div class="fd-top"><button class="btn" id="fdBack">‹ Zpět</button><b>${esc(treeLbl(t))}</b></div>
-    <div class="fd-card"><div><b>${esc(t.short)}</b> · ${esc(t.area)}</div>
-      <div class="muted">${[t.alt != null ? t.alt + " m n. m." : "", t.obv ? "obvod " + t.obv : "", t.zr ? "zrání " + t.zr : "", t.ph ? t.ph + " fotek plodů" : "bez fotky plodů"].filter(Boolean).map(esc).join(" · ")}</div>
-      ${GPS ? `<div class="muted">od vás ${fmtDist(hav(GPS, t))}</div>` : ""}${mine.length ? `<div class="muted">v telefonu ${mine.length} záznam(ů) k tomuto stromu</div>` : ""}</div>
-    <form id="fdForm" class="fd-form">${formHTML()}<button class="btn primary fd-btn">Uložit záznam</button></form>`;
-  $("fdBack").addEventListener("click", () => { view.s = "home"; render(); });
-  bindForm(root());
-  $("fdForm").addEventListener("submit", async e => { e.preventDefault(); if (await saveRecord(e.target, { id: t.id })) { view.s = "home"; render(); } });
+const bad = msg => { toast(msg, "err"); return false; };
+// nový strom: poloha se během vyplňování průběžně zpřesňuje – vážený průměr měření z GPS (váha 1/přesnost²),
+// započítají se jen měření nejvýš dvakrát horší než to nejlepší
+let FIXES = [];
+function refinedFix() {
+  if (!FIXES.length) return null;
+  const best = Math.min(...FIXES.map(f => f.acc)), use = FIXES.filter(f => f.acc <= Math.max(5, best * 2));
+  let sw = 0, la = 0, lo = 0; for (const f of use) { const w = 1 / Math.max(1, f.acc) ** 2; sw += w; la += f.lat * w; lo += f.lon * w; }
+  return { lat: la / sw, lon: lo / sw, acc: Math.max(1, Math.round(best / Math.sqrt(use.length))), n: use.length };
+}
+const posTxt = () => { const f = refinedFix(); return f ? `${f.lat.toFixed(6)}, ${f.lon.toFixed(6)} <span class="muted">(±${f.acc} m${f.n > 1 ? `, z ${f.n} měření` : ""})</span>` : "čekám na GPS…"; };
+function addFix() {
+  if (!GPS || view.s !== "new") return;
+  FIXES.push({ ...GPS, t: Date.now() }); FIXES = FIXES.filter(f => Date.now() - f.t < 3 * 60000).slice(-60);
+  const el = $("fdPos"); if (el) el.innerHTML = posTxt();
 }
 function renderNew() {
-  const areas = [...new Set((PACK?.trees || []).map(t => t.area))].sort((a, b) => a.localeCompare(b, "cs"));
-  root().innerHTML = `<div class="fd-top"><button class="btn" id="fdBack">‹ Zpět</button><b>Nový strom</b></div>
-    <form id="fdForm" class="fd-form"><div class="fd-card">Poloha: <b id="fdPos">${GPS ? `${GPS.lat.toFixed(6)}, ${GPS.lon.toFixed(6)} (±${GPS.acc} m)` : "čekám na GPS…"}</b><div class="muted">Stůjte u kmene; poloha se vezme při uložení.</div></div>
+  FIXES = []; addFix();
+  root().innerHTML = `<div class="fd-top"><button class="btn" id="fdBack">‹ Zpět</button><b>🌱 Nový strom</b></div>
+    <form id="fdForm" class="fd-form"><div class="fd-card">Poloha: <b id="fdPos">${posTxt()}</b><div class="muted">Stůjte u kmene – poloha se během vyplňování sama zpřesňuje.</div></div>
       <label>Název<input name="name" required placeholder="např. u cesty nad Radosticemi III"></label>
-      <label>Lokalita<input name="area" list="fdAreas"><datalist id="fdAreas">${areas.map(a => `<option value="${esc(a)}">`).join("")}</datalist></label>
-      ${formHTML()}<button class="btn primary fd-btn">Uložit nový strom</button></form>`;
-  $("fdBack").addEventListener("click", () => { view.s = "home"; render(); });
-  bindForm(root());
+      <p class="muted fd-hint">Po založení můžete ke stromu hned přidat fotky, obvod a další údaje.</p>
+      <button class="btn primary fd-btn">Založit strom</button></form>`;
+  $("fdBack").addEventListener("click", () => go({ s: "page" }));
   $("fdForm").addEventListener("submit", async e => {
-    e.preventDefault(); const fd = new FormData(e.target);
-    if (!GPS && !await confirmBox("Poloha zatím není zjištěná. Uložit strom bez polohy?", "Uložit")) return;
-    const tree = { new: { name: String(fd.get("name")).trim(), area: String(fd.get("area") || "").trim() || null, lat: GPS?.lat ?? null, lon: GPS?.lon ?? null, acc: GPS?.acc ?? null } };
-    if (await saveRecord(e.target, tree)) { view.s = "home"; render(); }
+    e.preventDefault(); const fd = new FormData(e.target), f = refinedFix();
+    if (!f && !await confirmBox("Poloha zatím není zjištěná. Založit strom bez polohy?", "Založit")) return;
+    draftPhotos = [];
+    const tree = { new: { name: String(fd.get("name")).trim(), lat: f?.lat ?? null, lon: f?.lon ?? null, acc: f?.acc ?? null } };
+    const id = await saveObs("newtree", e.target, tree);
+    if (id) go({ s: "tree", tree: derivedId(id, "tree", 10) });
   });
 }
 
-/* ---------- přehled a odeslání ---------- */
-function renderOut() {
-  const name = r => r.tree.new ? `nový: ${r.tree.new.name}` : (PACK?.trees.find(t => t.id === r.tree.id) ? treeLbl(PACK.trees.find(t => t.id === r.tree.id)) : r.tree.id);
-  const sum = r => [r.fruit?.weightTotal != null ? `${r.fruit.weightTotal} g / ${r.fruit.weightN || 1}` : "", r.fruit?.width != null ? `${r.fruit.width} × ${r.fruit.length ?? "?"} cm` : "", r.fruit?.sugar != null ? `${r.fruit.sugar} °Bx` : "", r.ripe ? ripeLabel(r.ripe) : "", r.circ ? "obvod " + r.circ : "", r.photos.length ? r.photos.length + " foto" : ""].filter(Boolean).join(" · ");
-  root().innerHTML = `<div class="fd-top"><button class="btn" id="fdBack">‹ Zpět</button><b>Záznamy v telefonu</b></div>
-    <ul class="fd-list">${RECS.slice().reverse().map(r => `<li><b>${esc(name(r))}</b><span>${esc(new Date(r.at).toLocaleString("cs-CZ"))} · ${esc(sum(r) || r.note || "")}${r.sent ? " · <i>odesláno</i>" : ""}</span>${r.sent ? "" : `<button class="btn sm" data-del="${r.id}">Smazat</button>`}</li>`).join("") || "<li>Žádné záznamy.</li>"}</ul>
-    ${RECS.some(r => r.sent) ? `<button class="btn fd-btn" id="fdClear">Smazat odeslané z telefonu</button>` : ""}
-    ${RECS.some(r => r.sent) ? `<button class="btn fd-btn" id="fdResend">Odeslat znovu i odeslané</button>` : ""}`;
-  $("fdBack").addEventListener("click", () => { view.s = "home"; render(); });
-  root().querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", async () => { if (!await confirmBox("Smazat tento záznam z telefonu?", "Smazat", true)) return; const r = RECS.find(x => x.id === b.dataset.del); for (const p of r.photos) await kv.del(K.photo(p.file)); RECS = RECS.filter(x => x !== r); await saveRecs(); render(); }));
-  $("fdClear")?.addEventListener("click", async () => { if (!await confirmBox("Smazat odeslané záznamy z telefonu? Ujistěte se, že soubor opravdu dorazil.", "Smazat", true)) return; for (const r of RECS.filter(x => x.sent)) for (const p of r.photos) await kv.del(K.photo(p.file)); RECS = RECS.filter(x => !x.sent); await saveRecs(); render(); });
-  $("fdResend")?.addEventListener("click", () => send(true));
-}
-async function send(all = false) {
-  const recs = RECS.filter(r => all || !r.sent); if (!recs.length) return;
+/* ---------- tým: seznam stromů a odesílání ---------- */
+const tgClient = () => new Tg(TG, { onMigrate: c => kv.set(K.tg, c), onProxy: c => kv.set(K.tg, c) });
+let packBusy = false, packChecked = 0, TG_BAD = null, syncing = false, syncErr = null;
+// chyba, kterou neopraví čekání na signál (neplatný token, bot odebrán, jiný klíč) → nabídnout nový QR kód
+const fatal = e => !e.offline && (e.code === 401 || e.code === 403 || /skupina nenalezena|rozšifrovat|neplatný|chybí adresa/.test(e.message));
+// seznam stromů z týmu: stáhne se jen, když se na počítači změnil (otisk v popisu skupiny); samo nejvýš jednou
+// za 15 minut, tlačítkem Aktualizovat hned
+async function syncPack(manual = false) {
+  if (!loggedIn() || packBusy || (!manual && Date.now() - packChecked < 15 * 60000)) return;
+  packBusy = true;
   try {
-    const files = [];
-    for (const r of recs) for (const p of r.photos) { const b = await kv.get(K.photo(p.file)); if (b) files.push({ name: p.file, data: new Uint8Array(await b.arrayBuffer()) }); }
-    const doc = { app: "oskeruse-teren", version: 1, author: app.user || null, created: new Date().toISOString(), records: recs.map(({ sent, ...r }) => r) };
-    const zip = zipFiles([{ name: "zaznamy.json", data: JSON.stringify(doc, null, 1) }, ...files]);
-    const fname = `teren-${(app.user || "neznamy").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").toLowerCase()}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.zip`;
-    const file = new File([zip], fname, { type: "application/zip" });
-    let shared = false;
-    if (window.__fieldSend) { await window.__fieldSend(file); shared = true; } // end-to-end test
-    else if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: "Oskeruše – záznamy z terénu", text: `${recs.length} záznamů z terénu. Na počítači: Kontrola dat → Z terénu.` }); shared = true; }
-      catch (e) { if (e.name === "AbortError") return; }
+    const r = await tgClient().fetchPack(PACK?.tgHash || null); packChecked = Date.now();
+    if (TG_BAD) { TG_BAD = null; render(); }
+    if (!r) { if (manual || !PACK) toast("Tým zatím nemá seznam stromů – stačí na počítači otevřít katalog (pošle se do minuty).", "err"); }
+    else if (r.pack) {
+      if (r.pack.app !== "oskeruse-balicek" || !Array.isArray(r.pack.trees)) throw new Error("neplatný balíček");
+      PACK = { ...r.pack, tgHash: r.hash, fetched: new Date().toISOString() }; await kv.set(K.pack, PACK);
+      if (manual) toast(`Seznam stromů aktualizován: ${PACK.trees.length} stromů.`);
+      if (!(view.s === "page" && view.page === "map")) render();
+    } else {
+      PACK = { ...PACK, fetched: new Date().toISOString() }; await kv.set(K.pack, PACK);
+      if (manual) { toast("Seznam stromů je aktuální."); render(); }
     }
-    if (!shared) { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = fname; document.body.appendChild(a); a.click(); a.remove(); shared = true;
-      toast("Soubor se stáhl – pošlete ho e-mailem nebo uložte do složky Syncthingu <b>prichozi</b>."); }
-    const now = new Date().toISOString(); recs.forEach(r => { r.sent = now; }); await saveRecs();
-    if (!window.__fieldSend) toast(`Odesláno ${recs.length} záznamů. V přehledu je můžete z telefonu smazat, až soubor dorazí.`);
-    render();
-  } catch (e) { console.error(e); toast("Odeslání se nepodařilo: " + esc(e.message || e), "err"); }
+  } catch (e) { if (fatal(e)) { TG_BAD = e.message; render(); } if (manual || !PACK) toast("Seznam stromů: " + esc(e.message), "err"); }
+  finally { packBusy = false; }
+}
+async function buildZip(recs, part = null) {
+  const files = [];
+  for (const r of recs) for (const p of r.photos || []) { const b = await kv.get(K.photo(p.file)); if (b) files.push({ name: p.file, data: new Uint8Array(await b.arrayBuffer()) }); }
+  const doc = { app: "oskeruse-teren", version: 2, author: app.user || null, created: new Date().toISOString(), records: recs.map(({ sent, ...r }) => r) };
+  const zip = zipFiles([{ name: "zaznamy.json", data: JSON.stringify(doc, null, 1) }, ...files]);
+  const fname = `teren-${(app.user || "neznamy").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").toLowerCase()}-${new Date().toISOString().slice(0, 23).replace(/[:T.]/g, "-")}${part ? "-" + part : ""}.zip`;
+  return { zip, fname };
+}
+// odeslat všechny neodeslané (po dávkách pod 15 MB); po doručení se fotky z telefonu smažou – jsou u týmu
+async function syncNow(manual = false) {
+  if (!loggedIn() || syncing || TG_BAD) return;
+  const recs = pending(); if (!recs.length) return;
+  syncing = true; refreshSync();
+  try {
+    const size = new Map();
+    for (const r of recs) { let s = 4000; for (const p of r.photos || []) s += (await kv.get(K.photo(p.file)))?.size || 0; size.set(r.id, s); }
+    const parts = chunkBySize(recs, r => size.get(r.id)), tg = tgClient();
+    for (const [i, part] of parts.entries()) {
+      const { zip, fname } = await buildZip(part, parts.length > 1 ? i + 1 : null), ph = part.reduce((a, r) => a + (r.photos?.length || 0), 0);
+      await tg.sendRecords(zip, fname, `📥 ${app.user || "?"} · ${plural(part.length, "záznam", "záznamy", "záznamů")}${ph ? ` · ${ph} foto` : ""}`);
+      const now = new Date().toISOString();
+      for (const r of part) { r.sent = now; for (const p of r.photos || []) await kv.del(K.photo(p.file)); }
+      await saveRecs();
+    }
+    syncErr = null;
+  } catch (e) {
+    syncErr = e.offline ? "bez signálu" : e.message;
+    if (fatal(e)) TG_BAD = e.message;
+    if (manual) toast("Odeslání se nepodařilo: " + esc(syncErr), "err");
+  } finally { syncing = false; refreshSync(); if (TG_BAD && view.s === "page" && view.page !== "map") render(); }
 }

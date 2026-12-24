@@ -1,7 +1,7 @@
 import { app, $, esc, modal, toast, confirmBox, fmt1 } from "./util.js";
-import { emptyTree, parseCoords, validateTree, hav, STATUS, newId, parseHabitat, HABITAT_ABOUT } from "../core/model.js";
+import { emptyTree, parseCoords, validateTree, hav, STATUS, newId, parseHabitat, HABITAT_ABOUT, live } from "../core/model.js";
 import { ripeOptions, parseRipe } from "../core/fruit.js";
-import { readExif } from "./photos.js";
+import { readExif, processImage } from "./photos.js";
 
 const HABITATS = ["L", "S", "E", "V", "LV", "SE", "EL"];
 const num = v => { if (v == null || String(v).trim() === "") return null; const n = +String(v).replace(",", "."); return isNaN(n) ? null : n; };
@@ -45,7 +45,7 @@ export function openTreeForm(t, preset = {}) {
         <label class="full">Poznámka<textarea name="note">${esc(r.note ?? "")}</textarea></label>
       </form>
     </div>
-    <div class="mfoot">${isNew ? "" : `<button class="btn danger left" id="tfArch">${r.archived ? "Vrátit do evidence" : "Vyřadit z evidence"}</button>`}
+    <div class="mfoot">${isNew ? "" : `<button class="btn danger left" id="tfArch">${r.archived ? "Vrátit do evidence" : "Vyřadit z evidence"}</button><button class="btn danger" id="tfDel" title="Smazat strom natrvalo i s fotkami">Smazat strom…</button>`}
       <button class="btn" data-close>Zrušit</button><button class="btn primary" id="tfSave">${isNew ? "Založit strom" : "Uložit"}</button></div>`, { wide: true });
   const f = m.el.querySelector("#tf");
   const read = () => {
@@ -95,6 +95,12 @@ export function openTreeForm(t, preset = {}) {
     if (arch && !await confirmBox(`Vyřadit strom „${esc(t.short)}“ z evidence? Zůstane uložený a dá se vrátit (filtr „vyřazené“).`, "Vyřadit", true)) return;
     if (await app.hooks.saveTree(t.id, () => ({ archived: arch }), arch ? "Strom vyřazen z evidence." : "Strom vrácen do evidence.")) m.close();
   });
+  m.el.querySelector("#tfDel")?.addEventListener("click", async () => {
+    const nPh = live(r.photos).length, inOrch = app.orchards.filter(o => o.rows.some(row => row.positions.some(p => p.tree === t.id))).map(o => o.name);
+    if (!await confirmBox(`Smazat strom „${esc(t.short)}“ <b>natrvalo</b>? Smaže se jeho záznam${nPh ? ` i ${nPh} fotek` : ""} – na všech počítačích (Syncthing) a nejde to vrátit.${inOrch.length ? `<br><br>Strom je v plánu sadu: ${esc(inOrch.join(", "))} – pozice zůstanou bez stromu.` : ""}<br><br>Pokud strom jen zanikl nebo nebyl nalezen, použijte raději <b>Vyřadit z evidence</b>.`, "Smazat natrvalo", true)) return;
+    try { await app.repo.remove("tree", t.id); m.close(); app.hooks.dataChanged(new Set([t.id])); toast("Strom smazán."); }
+    catch (e) { toast("Smazání se nepodařilo: " + esc(e.message), "err"); }
+  });
   m.el.querySelector("#tfSave").addEventListener("click", async () => {
     const { v, msgs } = check();
     if (msgs.some(x => x.lvl === "err")) { toast("Opravte prosím chyby ve formuláři.", "err"); return; }
@@ -110,5 +116,32 @@ export function openTreeForm(t, preset = {}) {
       }
     } catch (e) { toast("Uložení se nepodařilo: " + esc(e.message), "err"); }
     btn.disabled = false;
+  });
+}
+
+// strom zanikl: stav „zaniklá“ + nepovinný komentář (do poznámky s datem a autorem) a fotka
+export function markGone(t) {
+  const m = modal(`<div class="mhead"><h3>Strom zanikl – ${esc(t.short)}</h3><button class="btn icon" data-close title="Zavřít">✕</button></div>
+    <div class="mbody"><p class="muted" style="margin-top:0">Strom zůstane v katalogu se stavem <b>zaniklá</b> (na mapě šedě, přerušovaně).</p>
+      <form class="form"><label class="full">Komentář (nepovinný)<textarea id="goneNote" rows="3" placeholder="např. pokácen při stavbě silnice, vyvrácen bouří…"></textarea></label>
+      <label class="full">Fotka (nepovinná)<input type="file" id="gonePh" accept="image/*"></label></form></div>
+    <div class="mfoot"><button class="btn" data-close>Zrušit</button><button class="btn danger" id="goneOk">Označit jako zaniklý</button></div>`);
+  m.el.querySelector("#goneOk").addEventListener("click", async e => {
+    e.target.disabled = true;
+    try {
+      const note = m.el.querySelector("#goneNote").value.trim(), f = m.el.querySelector("#gonePh").files[0], date = new Date().toISOString().slice(0, 10);
+      let ph = null;
+      if (f) {
+        const pr = await processImage(f), id = newId(8);
+        await app.repo.writePhoto(t.id, `${id}.webp`, pr.display.blob); await app.repo.writePhoto(t.id, `${id}.t.webp`, pr.thumb.blob);
+        ph = { id, kind: "tree", file: `foto/${t.id}/${id}.webp`, thumb: `foto/${t.id}/${id}.t.webp`, caption: note ? "zaniklý – " + note : "zaniklý", date: pr.exif.date || date, w: pr.display.w, h: pr.display.h, author: app.user || null, gps: pr.exif.gps || null, original: f.name };
+      }
+      const ok = await app.hooks.saveTree(t.id, r => {
+        const p = { status: [...new Set([...(r.status || []), "zaniklá"])], note: [r.note, `${date}${app.user ? " " + app.user : ""}: zaniklý${note ? " – " + note : ""}`].filter(Boolean).join(" | ") };
+        if (ph) p.photos = [...live(r.photos), ph];
+        return p;
+      }, "Strom označen jako zaniklý.");
+      if (ok) m.close(); else e.target.disabled = false;
+    } catch (err) { toast("Nepodařilo se: " + esc(err.message), "err"); e.target.disabled = false; }
   });
 }

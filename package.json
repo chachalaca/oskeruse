@@ -16,6 +16,8 @@
     "puppeteer-core": "^23.11.1"
   },
   "dependencies": {
-    "leaflet": "^1.9.4"
+    "jsqr": "1.4.0",
+    "leaflet": "^1.9.4",
+    "qrcode-generator": "2.0.4"
   }
 }

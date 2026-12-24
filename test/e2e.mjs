@@ -4,7 +4,8 @@
 import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
-import puppeteer from "puppeteer-core";
+import puppeteer, { KnownDevices } from "puppeteer-core";
+import { fakeTelegram } from "./fake-telegram.mjs";
 
 const DATA = path.resolve(process.argv[2] || "data"), SHOTS = path.resolve(process.argv[3] || "test/shots"), DIST = path.resolve("dist");
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -23,12 +24,33 @@ const srv = http.createServer(async (req, res) => {
   if (p === "/__seed") { res.writeHead(200, { "content-type": "text/html" }); res.end("<!doctype html><title>seed</title>"); return; }
   if (p === "/__list") { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify((await walk(DATA)).filter(f => /^(oskeruse\.json$|analyza-okoli\.json$|ke-kontrole\.json$|stromy\/|sady\/|foto\/)/.test(f)))); return; }
   if (p.startsWith("/__data/") && NOCLIM.has(p.slice(8))) { res.writeHead(200, { "content-type": "application/json" }); res.end(NOCLIM.get(p.slice(8))); return; }
-  const f = p.startsWith("/__data/") ? path.join(DATA, p.slice(8)) : path.join(DIST, p === "/" ? "index.html" : p);
+  if (p === "/teren") { res.writeHead(301, { location: "/teren/" }).end(); return; }
+  const f = p.startsWith("/__data/") ? path.join(DATA, p.slice(8)) : path.join(DIST, p.endsWith("/") ? p + "index.html" : p);
   try { const b = await fs.readFile(f); res.writeHead(200, { "content-type": types[path.extname(f)] || "application/octet-stream" }); res.end(b); } catch { res.writeHead(404).end(); }
 }).listen(+(process.env.PORT || 0));
 const BASE = `http://localhost:${srv.address().port}`;
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, userDataDir: process.env.CHROME_PROFILE || undefined, args: ["--window-size=1440,960", "--no-first-run", "--no-default-browser-check"], defaultViewport: { width: 1440, height: 960 } });
+// falešný Telegram: stránky ho volají přes window.__tgFetch → Node
+const TGF = fakeTelegram();
+async function tgBridge(pg) {
+  await pg.exposeFunction("__tgNode", async (url, fields) => {
+    let body; if (fields) { body = new FormData(); for (const [k, v] of fields) typeof v === "string" ? body.append(k, v) : body.append(k, new File([Buffer.from(v.b64, "base64")], v.name)); }
+    const r = await TGF.fetch(url, { method: body ? "POST" : "GET", body });
+    return { status: r.status, ct: r.headers.get("content-type") || "", b64: Buffer.from(await r.arrayBuffer()).toString("base64") };
+  });
+  await pg.evaluateOnNewDocument(() => {
+    const b64 = u8 => { let s = ""; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); return btoa(s); };
+    window.__tgFetch = async (url, init = {}) => {
+      let fields = null;
+      if (init.body instanceof FormData) { fields = []; for (const [k, v] of init.body) fields.push([k, v instanceof Blob ? { name: v.name, b64: b64(new Uint8Array(await v.arrayBuffer())) } : v]); }
+      const r = await window.__tgNode(String(url), fields), bin = atob(r.b64), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return new Response(u8, { status: r.status, headers: { "content-type": r.ct } });
+    };
+  });
+}
 const page = await browser.newPage();
+await tgBridge(page);
 const errors = [];
 page.on("pageerror", e => errors.push("pageerror: " + e.message));
 page.on("console", m => { if (m.text().startsWith("[sw]")) console.log("    " + m.text()); if (m.text().startsWith("[čas]")) console.log("    " + m.text()); if (m.type() === "error" && !/Failed to load resource|ERR_|net::|CORS|status of 4|status of 5/.test(m.text())) errors.push("console: " + m.text()); });
@@ -69,8 +91,9 @@ await page.goto(BASE + "/index.html");
 await page.waitForFunction(() => document.querySelectorAll("#list li[data-id]").length > 100 && document.getElementById("welcome").hidden, { timeout: 60000 });
 const cold = Date.now() - t0;
 const nTrees = await page.$eval("#sAll", e => +e.textContent);
-const nFiles = (await fs.readdir(path.join(DATA, "stromy"))).filter(f => f.endsWith(".json")).length;
-check("první načtení katalogu", nTrees === nFiles, `${nTrees} stromů za ${cold} ms`);
+// počítadlo nahoře ukazuje stromy v evidenci (bez vyřazených)
+let nFiles = 0; for (const f of (await fs.readdir(path.join(DATA, "stromy"))).filter(f => f.endsWith(".json"))) if (!JSON.parse(await fs.readFile(path.join(DATA, "stromy", f), "utf8")).archived) nFiles++;
+check("první načtení katalogu", nTrees === nFiles, `${nTrees} stromů (souborů ${nFiles}) za ${cold} ms`);
 await new Promise(r => setTimeout(r, 1500)); await shot("01-mapa");
 
 // 3) opětovné načtení z mezipaměti
@@ -237,88 +260,238 @@ if (rv0) {
   check("ke kontrole: přiřazení fotky ke stromu", rv1 === rv0 - 1 && ph1 === ph0 + 1, `${rv0} → ${rv1}, fotek ${ph0} → ${ph1}`);
 }
 
-// 12) terénní režim: balíček → telefon (záznam s fotkou, nový strom) → soubor → zpracování na počítači
+// 12) záložka Terén + Telegram: nastavení → QR kód → telefon (čistý prohlížeč) stáhne balíček, zapíše záznamy
+//     a odešle je do skupiny → počítač je vybere a uloží ke stromům
 {
-  await new Promise(r => setTimeout(r, 3500)); // balíček se zapisuje se zpožděním
-  const packTxt = await page.evaluate(async () => { try { return await (await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getFileHandle("teren-balicek.json")).getFile()).text(); } catch (e) { return null; } });
-  const pack = packTxt && JSON.parse(packTxt);
-  check("terén: balíček stromů ve složce", !!pack && pack.trees.length > 500, pack ? pack.trees.length + " stromů" : "chybí");
-  if (pack) {
-    const tmp = await fs.mkdtemp(path.join((await import("node:os")).tmpdir(), "osk-field-"));
-    await fs.writeFile(path.join(tmp, "teren-balicek.json"), packTxt);
-    const { execFileSync } = await import("node:child_process");
-    execFileSync("magick", ["-size", "640x480", "gradient:orange-red", path.join(tmp, "plody.jpg")]);
-    const tgt = pack.trees.find(t => t.inv === "320") || pack.trees[0];
-    const ctx = browser.defaultBrowserContext(); await ctx.overridePermissions(BASE, ["geolocation"]);
-    const ph = await browser.newPage(); ph.on("pageerror", e => errors.push("pageerror (telefon): " + e.message));
-    await ph.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
-    await ph.setGeolocation({ latitude: tgt.lat + 0.0001, longitude: tgt.lon, accuracy: 8 });
-    await ph.goto(BASE + "/?teren", { waitUntil: "networkidle0" });
-    await ph.waitForSelector("#fdPack", { timeout: 10000 });
-    await (await ph.$("#fdPack")).uploadFile(path.join(tmp, "teren-balicek.json"));
-    await ph.waitForSelector("#fdList li", { timeout: 10000 });
-    await ph.$eval("#fdName", e => { e.value = "Terénní tester"; e.dispatchEvent(new Event("change")); });
+  const OPFS = async (pg, ...names) => pg.evaluate(async ns => { let d = await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog"); for (const n of ns.slice(0, -1)) d = await d.getDirectoryHandle(n); return JSON.parse(await (await (await d.getFileHandle(ns[ns.length - 1])).getFile()).text()); }, names);
+  // na počítači: strom 321 zanikl (komentář) – v telefonu se pak ukáže šedě se štítkem
+  const T321 = await page.evaluate(() => window.oskeruse.trees.find(t => String(t.inv) === "321")?.id), T322 = await page.evaluate(() => window.oskeruse.trees.find(t => String(t.inv) === "322")?.id);
+  await page.evaluate(id => window.oskeruse.hooks.select(id), T321); await page.waitForSelector("#dGone", { timeout: 5000 });
+  await page.click("#dGone"); await page.waitForSelector("#goneNote"); await page.type("#goneNote", "pokácen při stavbě");
+  await page.screenshot({ path: path.join(SHOTS, "12-0-zanikly.png") });
+  await page.click("#goneOk"); await new Promise(r => setTimeout(r, 1200));
+  { const r = await OPFS(page, "stromy", T321 + ".json"); check("katalog: označit strom jako zaniklý (s komentářem)", (r.status || []).includes("zaniklá") && /zaniklý – pokácen při stavbě/.test(r.note || "") && !(await page.$("#dGone")), r.note); }
+  await page.bringToFront(); await page.click('.tab[data-v="vField"]'); await page.waitForSelector("#tgSetup", { timeout: 10000 });
+  check("terén: vlastní záložka, Kontrola dat bez terénu", !(await page.$("#checkWrap #inboxWrap")) && !!(await page.$("#vField.on #inboxWrap")));
+  await page.click("#tgSetup"); await page.waitForSelector("#tgTok");
+  await page.type("#tgTok", TGF.token); await page.type("#tgProxy", "https://osk-proxy.example.workers.dev"); await page.click("#tgFind");
+  await page.waitForSelector("[name=tgChat]", { timeout: 5000 }); await page.click("#tgSave");
+  await page.waitForSelector(".tg-qr svg", { timeout: 10000 });
+  const step1 = await page.$eval("#tgStep", e => e.innerText);
+  check("terén: průvodce – QR kód a odkaz na aplikaci", /\/teren\/$/.test(await page.$eval(".tg-url", e => e.getAttribute("href"))) && /Android/.test(step1) && /iPhone/.test(step1), await page.$eval(".tg-url", e => e.href));
+  await page.screenshot({ path: path.join(SHOTS, "12a-pruvodce-1.png") });
+  const qrAppPng = path.join(SHOTS, "12-qr-aplikace.png"); await (await page.$(".tg-qr")).screenshot({ path: qrAppPng });
+  await page.click("#tgNext"); const step2 = await page.$eval("#tgStep", e => e.innerText);
+  check("terén: průvodce – instalace pro Android i iPhone", /Nainstalovat aplikaci/.test(step2) && /Přidat na plochu/.test(step2));
+  await page.screenshot({ path: path.join(SHOTS, "12a-pruvodce-2.png") });
+  await page.click("#tgNext"); await page.waitForSelector(".tg-code");
+  check("terén: průvodce – jméno předvyplněné z katalogu", await page.$eval("#tgWho", e => e.value) === "Testér");
+  await page.$eval("#tgWho", e => { e.value = "Terénní tester"; e.dispatchEvent(new Event("input")); });
+  const qrPng = path.join(SHOTS, "12-qr.png"); await (await page.$(".tg-qr-key")).screenshot({ path: qrPng });
+  { const jsQR = (await import("jsqr")).default, { execFileSync } = await import("node:child_process");
+    const read = f => { const raw = execFileSync("magick", [f, "-depth", "8", "rgba:-"], { maxBuffer: 1 << 26 }), [w, h] = execFileSync("magick", ["identify", "-format", "%w %h", f]).toString().split(" ").map(Number); return jsQR(new Uint8ClampedArray(raw), w, h)?.data || ""; };
+    const a = read(qrAppPng), b = read(qrPng);
+    check("terén: QR kód aplikace bez klíče, QR kód připojení s klíčem", /\/teren\/$/.test(a) && !a.includes("OSK1.") && b.includes("#pripojit=OSK1."), `${a} | ${b.slice(0, 40)}…`); }
+  await page.screenshot({ path: path.join(SHOTS, "12a-pruvodce-3.png") });
+  const code = await page.$eval(".tg-code", e => e.value), cfgDisk = await OPFS(page, "telegram.json");
+  check("telegram: nastavení uloženo v katalogu", cfgDisk.proxy === "https://osk-proxy.example.workers.dev" && cfgDisk.chat === TGF.chatId && cfgDisk.key && cfgDisk.token === TGF.token && code.startsWith("OSK1."));
+  await page.click("#tgNext"); await page.waitForSelector("#tgDone:not([hidden])"); await page.click("#tgDone");
+  check("terén: průvodce se zavře a zůstane tlačítko", !(await page.$(".modal")) && /Nastavit aplikaci v telefonu/.test(await page.$eval("#tgInvite", e => e.textContent)));
+  await page.waitForSelector("#tgPull", { timeout: 5000 }).catch(() => {});
+  check("terén: bez odpojení a bez posílání souborů", !(await page.$("#tgOff")) && !(await page.$("#inPick")) && !(await page.$("#inPack")));
+  { const txt = await page.$eval("#vField", e => e.innerText); const tab = await page.$eval('.tab[data-v="vField"]', e => e.textContent);
+    check("terén: záložka „Z terénu“ bez technických podrobností", tab.startsWith("Z terénu") && !/Telegram|Oskeruše terén/.test(txt) && /Aktualizovat/.test(await page.$eval("#tgPullRow", e => e.textContent)), (txt.match(/.{0,40}(Telegram|Oskeruše terén).{0,40}/) || [tab])[0] + " | řádek: " + await page.$eval("#tgPullRow", e => e.textContent)); }
+  for (let i = 0; i < 50 && !TGF.S.desc.includes("[osk1:"); i++) await new Promise(r => setTimeout(r, 200));
+  check("telegram: balíček zveřejněn ve skupině", TGF.S.desc.includes("[osk1:") && TGF.S.msgs.size === 1, TGF.S.desc);
+  const noPackFile = await OPFS(page, "teren-balicek.json").then(() => false, () => true);
+  check("terén: balíček se do složky už nezapisuje", noPackFile);
+  // cílový strom z dat katalogu
+  const tgt = await (async () => { for (const f of await fs.readdir(path.join(DATA, "stromy"))) { if (!f.endsWith(".json")) continue; const r = JSON.parse(await fs.readFile(path.join(DATA, "stromy", f), "utf8")); if (r.inv === "320" && !r.archived) return r; } })();
+  const tmp = await fs.mkdtemp(path.join((await import("node:os")).tmpdir(), "osk-field-"));
+  const { execFileSync } = await import("node:child_process");
+  execFileSync("magick", ["-size", "640x480", "gradient:orange-red", path.join(tmp, "plody.jpg")]);
+  // telefon
+  { // na počítači upozornění místo terénní aplikace
+    const dp = await browser.newPage(); await dp.goto(BASE + "/teren", { waitUntil: "networkidle0" });
+    const t = await dp.$eval("#field", e => e.innerText).catch(() => "");
+    check("terén: na počítači upozornění, že aplikace je pro telefon", /určená pro telefon/.test(t) && !!(await dp.$('a[href="../"]')) && !(await dp.$("#fdQR")), t.slice(0, 50).replace(/\s+/g, " "));
+    await dp.screenshot({ path: path.join(SHOTS, "12a1-teren-na-pocitaci.png") }); await dp.close();
+  }
+  const ctx2 = await browser.createBrowserContext(); await ctx2.overridePermissions(BASE, ["geolocation", "accelerometer", "gyroscope", "magnetometer"]);
+  const ph = await ctx2.newPage(); ph.on("pageerror", e => errors.push("pageerror (telefon): " + e.message));
+  ph.on("console", m => { if (m.type() === "error" && !/Failed to load resource|ERR_|net::/.test(m.text())) errors.push("console (telefon): " + m.text()); });
+  ph.on("dialog", d => d.accept());
+  await tgBridge(ph);
+  await ph.emulate(KnownDevices["iPhone 13"]);
+  await ph.setGeolocation({ latitude: tgt.lat + 0.0001, longitude: tgt.lon, accuracy: 8 });
+  await ph.goto(BASE + "/?teren", { waitUntil: "networkidle0" });
+  await ph.waitForSelector("#gSkip", { timeout: 10000 });
+  const gate = await ph.$eval("#field", e => e.innerText);
+  check("terén: stará adresa ?teren vede na teren/", new URL(ph.url()).pathname === "/teren/", ph.url());
+  check("terén: v telefonu nejdřív výzva k instalaci", /nainstalujte/i.test(gate) && /Přidat na plochu/.test(gate), gate.slice(0, 60).replace(/\s+/g, " "));
+  await ph.screenshot({ path: path.join(SHOTS, "12b0-telefon-instalace.png") });
+  await ph.click("#gSkip");
+  // přihlášení: jméno + QR kód
+  await ph.waitForSelector("#fdQR", { timeout: 10000 });
+  check("terén: přihlášení jen QR kódem (jméno je v kódu)", !!(await ph.$("#fdQR")) && !(await ph.$("#fdName")) && !(await ph.$("#fdPack")));
+  await ph.screenshot({ path: path.join(SHOTS, "12b-telefon-prihlaseni.png"), fullPage: true });
+  await (await ph.$("#fdQR")).uploadFile(qrPng);
+  await ph.waitForSelector("#fdList li", { timeout: 15000 }).catch(() => {});
+  const nPack = await page.evaluate(() => window.oskeruse.trees.filter(t => t.has).length); // v balíčku i vyřazené (šedě)
+  const topTxt = await ph.$eval(".fd-top", e => e.innerText).catch(() => "");
+  check("terén: přihlášeno – jméno a Odhlásit vpravo nahoře, bez pole jména na stránkách", /Terénní tester/.test(topTxt) && !!(await ph.$("#fdLogout")) && !(await ph.$("#fdName")), topTxt.replace(/\s+/g, " "));
+  check("terén: tři stránky a Nový strom nad seznamem", (await ph.$$eval(".fd-tabs [data-page]", a => a.map(b => b.textContent.trim()).join(","))).startsWith("Stromy,Mapa,Synchronizace")
+    && await ph.evaluate(() => { const n = document.getElementById("fdNew"), l = document.getElementById("fdList"); return !!n && !!l && (n.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING) > 0; }));
+  await new Promise(r => setTimeout(r, 1500));
+  await ph.screenshot({ path: path.join(SHOTS, "12c-teren-stromy.png") });
+  await ph.type("#fdQ", "Bílinka"); await new Promise(r => setTimeout(r, 300));
+  const sc = await ph.evaluate(() => { const before = window.scrollY; window.scrollTo(0, 99999); return { can: document.documentElement.scrollHeight > innerHeight, moved: window.scrollY > before }; });
+  check("terén: seznam stromů jde posouvat", sc.can && sc.moved, JSON.stringify(sc));
+  { // posouvání prstem (dotyková obrazovka) při současně se měnící poloze z GPS
+    await ph.evaluate(() => window.scrollTo(0, 0));
+    const cdp = await ph.target().createCDPSession();
+    const geo = setInterval(() => ph.setGeolocation({ latitude: tgt.lat + Math.random() * 0.001, longitude: tgt.lon, accuracy: 8 }).catch(() => {}), 150);
+    await cdp.send("Input.synthesizeScrollGesture", { x: 180, y: 500, yDistance: -400, gestureSourceType: "touch", speed: 600 });
+    clearInterval(geo); const y = await ph.evaluate(() => window.scrollY);
+    check("terén: posouvání prstem", y > 100, `scrollY=${y}`);
+  }
+  await ph.setGeolocation({ latitude: tgt.lat + 0.0001, longitude: tgt.lon, accuracy: 8 });
+  await ph.evaluate(() => { const q = document.getElementById("fdQ"); q.value = ""; q.dispatchEvent(new Event("input")); window.scrollTo(0, 0); }); await new Promise(r => setTimeout(r, 1800));
+  const near = await ph.$eval("#fdList li", li => li.dataset.t);
+  { const li = await ph.$eval(`#fdList li[data-t="${tgt.id}"]`, e => ({ n: e.querySelector(".dot")?.textContent, bg: e.querySelector(".dot")?.style.background, t: e.innerText })).catch(() => ({}));
+    check("terén: seznam – číslo v kolečku barvy podle obvodu, poslední obvod", li.n === String(tgt.inv) && li.bg && !/214, 208, 196/.test(li.bg) && /obvod \d+ cm \(\d{4}\)/.test(li.t), JSON.stringify(li)); }
+  await ph.type("#fdQ", "321"); await new Promise(r => setTimeout(r, 400));
+  check("terén: zaniklý strom v telefonu označený", /zaniklý/.test(await ph.$eval(`#fdList li[data-t="${T321}"]`, e => e.innerText).catch(() => "")) && !!(await ph.$(`#fdList li[data-t="${T321}"] .dot.dead`)));
+  await ph.evaluate(() => { const q = document.getElementById("fdQ"); q.value = ""; q.dispatchEvent(new Event("input")); }); await new Promise(r => setTimeout(r, 300));
+  check("terén: nejbližší strom podle GPS", near === tgt.id, near);
+  await ph.click('[data-page="map"]'); await ph.waitForSelector("#fdMap .leaflet-interactive", { timeout: 10000 });
+  const nMark = await ph.$$eval("#fdMap path.leaflet-interactive", e => e.length);
+  check("terén: mapa ukazuje stromy z balíčku", nMark === nPack, `${nMark}/${nPack}`);
+  await ph.type("#fdQ", String(tgt.inv)); await new Promise(r => setTimeout(r, 600));
+  await ph.screenshot({ path: path.join(SHOTS, "12d-teren-mapa.png") });
+  const one = await ph.$$("#fdMap path.leaflet-interactive"); await one[0].click();
+  await ph.waitForSelector(".leaflet-popup [data-open]", { timeout: 5000 }); await ph.click(".leaflet-popup [data-open]");
+  await ph.waitForSelector(".fd-acts"); const ttl = await ph.$eval(".fd-top b", e => e.textContent);
+  check("terén: z mapy se otevře detail stromu", ttl.startsWith(String(tgt.inv)), ttl);
+  const acts = await ph.$$eval("[data-add]", a => a.map(b => b.dataset.add).join(","));
+  check("terén: detail stromu – samostatné akce", acts === "photo_tree,photo_fruit,photo_seed,circ,weight,size,sugar,note,gone", acts);
+  { const card = await ph.$eval(".fd-card", e => e.innerText), href = await ph.$eval('a[href*="mapy.com/fnc/v1/showmap"]', a => a.href).catch(() => "");
+    check("terén: detail – odkaz na Mapy.com, bez nadm. výšky a obvodu", href.includes(`center=${tgt.lon},${tgt.lat}`) && !(await ph.$('a[href*="mapy.com/fnc/v1/route"]')) && !/m n\. m\.|fotek plodů|Navigovat/.test(card) && /obvod \d+ cm/.test(card) && !!(await ph.$(".fd-card .dot.big")), card.replace(/\s+/g, " ")); }
+  { // kompas: šipka = azimut ke stromu − natočení telefonu
+    await ph.click("#fdCmpBtn"); await ph.waitForSelector(".fd-cmp", { timeout: 5000 }).catch(async () => console.log("    kompas:", await ph.$eval("#fdCmp", e => e.outerHTML).catch(e => "chybí #fdCmp"), errors.slice(-3)));
+    await ph.evaluate(() => window.dispatchEvent(new DeviceOrientationEvent("deviceorientationabsolute", { alpha: 90, absolute: true })));
+    await new Promise(r => setTimeout(r, 300));
+    const c = await ph.evaluate(() => ({ rot: document.getElementById("fdArrow").getAttribute("transform"), off: document.getElementById("fdArrow").classList.contains("off"), txt: document.querySelector(".fd-cmp").innerText }));
+    const br = (() => { const r = Math.PI / 180, a = { lat: tgt.lat + 0.0001, lon: tgt.lon }, f1 = a.lat * r, f2 = tgt.lat * r, dl = (tgt.lon - a.lon) * r; return (Math.atan2(Math.sin(dl) * Math.cos(f2), Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl)) / r + 360) % 360; })();
+    const rot = +(/rotate\((-?[\d.]+)\)/.exec(c.rot || "") || [])[1];
+    check("terén: kompas ukazuje směr a vzdálenost ke stromu", !c.off && Math.abs(((rot - (br - 270)) % 360 + 540) % 360 - 180) < 1 && /směr J/.test(c.txt) && /(\d+ m|Jste u stromu)/.test(c.txt), `${c.rot} (azimut ${br.toFixed(0)}°, telefon 270°) · ${c.txt.replace(/\s+/g, " ")}`);
+    await ph.screenshot({ path: path.join(SHOTS, "12e2-teren-kompas.png") });
+    await ph.click("#fdCmpBtn"); }
+  check("terén: v aplikaci nejsou lokality", !/nad Oparnem ·/.test(await ph.$eval("#field", e => e.innerText)));
+  await ph.screenshot({ path: path.join(SHOTS, "12e-teren-detail.png"), fullPage: true });
+  // jednotlivá pozorování: každé se uloží a hned odešle
+  const add = async (kind, fields = {}, photo = false) => {
+    await ph.click(`[data-add="${kind}"]`); await ph.waitForSelector("#fdForm");
+    for (const [n, v] of Object.entries(fields)) await ph.$eval(`#fdForm [name=${n}]`, (e, v) => { e.value = v; }, v);
+    if (photo) { await (await ph.$("#fdGal")).uploadFile(path.join(tmp, "plody.jpg")); await ph.waitForSelector("#fdPh img", { timeout: 10000 }); }
+    if (kind === "weight") await ph.screenshot({ path: path.join(SHOTS, "12f-teren-hmotnost.png"), fullPage: true });
+    await ph.click("#fdSave"); await ph.waitForSelector(".fd-acts", { timeout: 10000 });
+  };
+  await add("weight", { weightTotal: "123", weightN: "10" }, true);
+  { // rozměry: víc plodů, každý zvlášť
+    await ph.click('[data-add="size"]'); await ph.waitForSelector("#fdSizes");
+    check("terén: rozměry bez počtu plodů, víc dvojic", !(await ph.$("#fdForm [name=sizeN]")));
+    await ph.click("#fdSizeAdd");
+    const ins = await ph.$$("#fdSizes input"); for (const [i, v] of ["2.8", "3.1", "3.0", "3.3"].entries()) await ins[i].evaluate((e, v) => { e.value = v; }, v);
+    await ph.screenshot({ path: path.join(SHOTS, "12f2-teren-rozmery.png"), fullPage: true });
+    await ph.click("#fdSave"); await ph.waitForSelector(".fd-acts", { timeout: 10000 });
+  }
+  await add("sugar", { sugar: "18.5" });
+  await add("circ", { circ: "155" });
+  await add("note", { note: "terénní test" });
+  // strom 322 zanikl – hlášení z telefonu (s komentářem)
+  await ph.click("#fdBack"); await ph.waitForSelector('[data-page="list"]'); await ph.click('[data-page="list"]');
+  await ph.waitForSelector("#fdQ"); await ph.evaluate(() => { const q = document.getElementById("fdQ"); q.value = "322"; q.dispatchEvent(new Event("input")); });
+  await ph.waitForSelector(`#fdList li[data-t="${T322}"]`); await ph.click(`#fdList li[data-t="${T322}"]`); await ph.waitForSelector(".fd-acts");
+  await add("gone", { note: "zbyl jen pařez" });
+  check("terén: zaniklý strom z telefonu se hned označí", /zaniklý/.test(await ph.$eval(".fd-card", e => e.innerText)));
+  await ph.click("#fdBack"); await ph.waitForSelector('[data-page="list"]'); await ph.click('[data-page="list"]');
+  await ph.waitForSelector("#fdNew"); await ph.click("#fdNew"); await ph.waitForSelector("#fdForm [name=name]");
+  check("terén: nový strom bez lokality", !(await ph.$("#fdForm [name=area]")));
+  for (const [d, acc] of [[0.00002, 9], [0.00004, 6], [0, 30]]) { await ph.setGeolocation({ latitude: tgt.lat + 0.0003 + d, longitude: tgt.lon, accuracy: acc }); await new Promise(r => setTimeout(r, 400)); }
+  const pos = await ph.$eval("#fdPos", e => e.textContent);
+  check("terén: poloha nového stromu se průběžně zpřesňuje", /z [23] měření/.test(pos) && /±\d+ m/.test(pos), pos);
+  await ph.type("#fdForm [name=name]", "Testovací strom z terénu");
+  await ph.click("#fdForm button.primary"); await ph.waitForSelector(".fd-acts", { timeout: 10000 });
+  check("terén: nový strom – rovnou detail s akcemi", /Testovací strom z terénu/.test(await ph.$eval(".fd-top b", e => e.textContent)));
+  await add("photo_tree", {}, true);
+  await ph.click("#fdBack"); await ph.waitForSelector('[data-page="sync"]'); await ph.click('[data-page="sync"]');
+  await ph.waitForFunction(() => /Vše je odesláno/.test(document.querySelector(".fd-syncst")?.textContent || ""), { timeout: 20000 }).catch(() => {});
+  const syncTxt = await ph.$eval("#field", e => e.innerText);
+  const nOk = await ph.$$eval(".fd-st.ok", a => a.length);
+  check("telegram: pozorování se odeslala sama, stránka Synchronizace ukazuje stav", /Vše je odesláno/.test(syncTxt) && nOk === 8 && /Seznam stromů aktualizován/.test(syncTxt) && !(await ph.$("#fdSend")), `${nOk} odesláno, připnutých ${TGF.S.pins.length}`);
+  await ph.screenshot({ path: path.join(SHOTS, "12g-telefon-synchronizace.png"), fullPage: true });
+  const plain = [...TGF.S.files.values()].some(b => { const t = Buffer.from(b).toString("latin1"); return t.includes("terénní test") || t.includes("oskeruse-balicek") || t.includes("zaznamy.json") || t.includes(String(tgt.lat).slice(0, 7)); });
+  check("telegram: ve skupině jsou jen šifrovaná data", !plain);
+  // odhlášení smaže připojení, jméno i seznam stromů
+  await ph.click("#fdLogout"); await ph.waitForSelector("#cfOk"); await ph.click("#cfOk");
+  await ph.waitForSelector("#fdQR", { timeout: 5000 }).catch(() => {});
+  const wiped = await ph.evaluate(() => new Promise(res => { const r = indexedDB.open("oskeruse"); r.onsuccess = () => { const tx = r.result.transaction("kv"); const st = tx.objectStore("kv"); const out = {}; let n = 0; for (const k of ["field.tg", "user", "field.pack", "field.records"]) st.get(k).onsuccess = e => { out[k] = e.target.result; if (++n === 4) res(Object.values(out).every(v => v == null)); }; }; r.onerror = () => res(null); }));
+  check("terén: odhlášení vše smaže a vrátí na přihlášení", !!(await ph.$("#fdQR")) && wiped === true, String(wiped));
+  await ctx2.close();
+  // počítač: pozorování podle stromu a autora, uložit / upravit / zahodit
+  await page.bringToFront(); await page.waitForSelector("#tgPull", { timeout: 10000 }); await page.click("#tgPull");
+  await page.waitForSelector(`#inboxWrap .in-tree[data-tid="${tgt.id}"]`, { timeout: 15000 }).catch(() => {});
+  const grp = await page.$eval(`#inboxWrap .in-tree[data-tid="${tgt.id}"]`, e => ({ n: e.querySelectorAll("[data-rid]").length, a: e.querySelector(".in-ah")?.textContent })).catch(() => ({}));
+  check("telegram: počítač vybral pozorování, seskupená podle stromu a autora", TGF.S.pins.length === 0 && grp.n === 5 && /Terénní tester/.test(grp.a || "") && (await page.$$("#inboxWrap .in-tree")).length === 3, JSON.stringify(grp));
+  await page.waitForFunction(() => document.getElementById("fieldBadge").textContent === "8", { timeout: 5000 }).catch(() => {});
+  check("terén: počet pozorování na záložce", await page.$eval("#fieldBadge", e => e.textContent) === "8", await page.$eval("#fieldBadge", e => e.textContent));
+  await new Promise(r => setTimeout(r, 1500)); // po vybrání fronty se seznam ještě jednou obnoví
+  await page.$eval("#inboxWrap", e => e.scrollIntoView()); await page.screenshot({ path: path.join(SHOTS, "12h-teren-pocitac.png") });
+  const liOf = txt => page.evaluateHandle((tid, txt) => [...document.querySelectorAll(`#inboxWrap .in-tree[data-tid="${tid}"] [data-rid]`)].find(li => li.querySelector(".in-body b").textContent.includes(txt)), tgt.id, txt);
+  const invNext = await page.evaluate(() => String(Math.max(...window.oskeruse.trees.map(t => t.invNum || 0)) + 1));
+  { const nt = await page.$eval("#inboxWrap .in-inv", e => e.textContent).catch(() => "");
+    check("terén: nový strom – navržené inv. č.", nt === "inv. č. " + invNext, nt);
+    check("terén: tlačítka Přidat do katalogu", (await page.$$eval("#inboxWrap [data-save]", a => a.every(b => b.textContent === "Přidat do katalogu"))) && /Přidat vše do katalogu/.test(await page.$eval("#inboxWrap [data-savegroup]", e => e.textContent))); }
+  // upravit cukernatost 18,5 → 19,5 a uložit úpravu (do katalogu ještě ne)
+  await (await (await liOf("Cukernatost")).asElement().$("[data-edit]")).click();
+  await page.waitForSelector(".in-edit [name=sugar]"); await page.$eval(".in-edit [name=sugar]", e => { e.value = "19.5"; });
+  await page.screenshot({ path: path.join(SHOTS, "12i-teren-uprava.png") });
+  await page.click(".in-edit button.primary"); await page.waitForFunction(() => !document.querySelector(".in-edit"), { timeout: 10000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 500));
+  { const li = await (await liOf("Cukernatost")).asElement(), t = li ? await li.evaluate(e => e.textContent) : "";
+    const cat = await OPFS(page, "stromy", tgt.id + ".json");
+    check("terén: Uložit úpravu jen uloží, do katalogu nepřidá", /19,5 °Bx/.test(t) && /upraveno/.test(t) && !(cat.fruitObs || []).some(o => o.sugar === 19.5), t.replace(/\s+/g, " ").slice(0, 80)); }
+  // zahodit poznámku
+  await (await (await liOf("Poznámka")).asElement().$("[data-discard]")).click(); await new Promise(r => setTimeout(r, 1200));
+  // zbytek u stromu a nový strom: Uložit vše
+  for (let i = 0; i < 5; i++) { // po každém uložení se seznam překreslí – počkat, až skupina zmizí
+    const cnt = (await page.$$("#inboxWrap [data-savegroup]")).length; if (!cnt) break;
+    await page.click("#inboxWrap [data-savegroup]").catch(() => {});
+    await page.waitForFunction(c => document.querySelectorAll("#inboxWrap [data-savegroup]").length < c, { timeout: 30000 }, cnt).catch(() => {});
+    await new Promise(r => setTimeout(r, 500));
+  }
+  await page.waitForFunction(() => !document.querySelector("#inboxWrap .in-tree"), { timeout: 30000 }).catch(() => {});
+  const r = await OPFS(page, "stromy", tgt.id + ".json");
+  const fo = r.fruitObs || [], w = fo.find(x => x.weightTotal === 123), sz = fo.find(x => x.width === 2.9 && x.length === 3.2 && x.sizeN === 2), su = fo.find(x => x.sugar != null && x.author === "Terénní tester"), m = (r.measurements || []).find(x => x.source === "terén");
+  check("terén: pozorování uložena ke stromu (hmotnost s fotkou, rozměry, upravená cukernatost, obvod)", !!w && w.weightN === 10 && !!w.photo && !!sz && su?.sugar === 19.5 && m?.eq === 155 && (r.photos || []).some(p => p.original), JSON.stringify({ w: !!w, ph: w?.photo, sz: !!sz, sugar: su?.sugar, m: m?.eq }));
+  check("terén: zahozená poznámka do katalogu nepřišla", !(r.note || "").includes("terénní test") && (await OPFS(page, "prichozi", "zpracovani.json").then(s => Object.values(s).some(x => x.st === "zahozeno"), () => false)));
+  const newT = await page.evaluate(async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getDirectoryHandle("stromy"); for await (const e of d.values()) { const r = JSON.parse(await (await e.getFile()).text()); if (r.short === "Testovací strom z terénu") return r; } return null; });
+  check("terén: nový strom založen s polohou, fotkou, navrženým inv. č. a lokalitou", !!newT && newT.lat != null && newT.inv === invNext && newT.area === tgt.area && (newT.photos || []).some(p => p.kind === "tree"), newT ? `${newT.lat}, ${newT.lon}, inv. ${newT.inv}, ${newT.area}, fotek ${(newT.photos || []).length}` : "chybí");
+  check("terén: po zpracování odznak zmizí", await page.waitForFunction(() => document.getElementById("fieldBadge").textContent === "", { timeout: 5000 }).then(() => true, () => false));
+  const moved = await page.evaluate(async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getDirectoryHandle("prichozi"); const top = []; for await (const e of d.values()) if (e.kind === "file" && e.name.endsWith(".zip")) top.push(e.name); const z = await d.getDirectoryHandle("zpracovano"); const dn = []; for await (const e of z.values()) dn.push(e.name); return { top, dn: dn.length }; });
+  check("terén: zpracované soubory se samy přesunou", moved.top.length === 0 && moved.dn > 0, JSON.stringify(moved));
+  { const r = await OPFS(page, "stromy", T322 + ".json"); check("terén: zaniklý strom z telefonu po přidání do katalogu", (r.status || []).includes("zaniklá") && /zaniklý – zbyl jen pařez/.test(r.note || ""), r.note); }
+  // smazat strom úplně (i s fotkami)
+  if (newT) {
+    await page.evaluate(id => window.oskeruse.hooks.editTree(window.oskeruse.byId[id]), newT.id);
+    await page.waitForSelector("#tfDel", { timeout: 5000 }); await page.click("#tfDel"); await page.waitForSelector("#cfOk"); await page.click("#cfOk");
     await new Promise(r => setTimeout(r, 1500));
-    await ph.screenshot({ path: path.join(SHOTS, "12a-teren-uvod.png") });
-    await ph.type("#fdQ", "Bílinka"); await new Promise(r => setTimeout(r, 300));
-    const sc = await ph.evaluate(() => { const before = window.scrollY; window.scrollTo(0, 99999); return { can: document.documentElement.scrollHeight > innerHeight, moved: window.scrollY > before }; });
-    check("terén: seznam stromů jde posouvat", sc.can && sc.moved, JSON.stringify(sc));
-    { // posouvání prstem (dotyková obrazovka) při současně se měnící poloze z GPS
-      await ph.evaluate(() => window.scrollTo(0, 0));
-      const cdp = await ph.target().createCDPSession();
-      const geo = setInterval(() => ph.setGeolocation({ latitude: tgt.lat + Math.random() * 0.001, longitude: tgt.lon, accuracy: 8 }).catch(() => {}), 150);
-      await cdp.send("Input.synthesizeScrollGesture", { x: 180, y: 500, yDistance: -400, gestureSourceType: "touch", speed: 600 });
-      clearInterval(geo); const y = await ph.evaluate(() => window.scrollY);
-      check("terén: posouvání prstem", y > 100, `scrollY=${y}`);
-    }
-    await ph.evaluate(() => { const q = document.getElementById("fdQ"); q.value = ""; q.dispatchEvent(new Event("input")); window.scrollTo(0, 0); }); await new Promise(r => setTimeout(r, 300));
-    const near = await ph.$eval("#fdList li", li => li.dataset.t);
-    check("terén: nejbližší strom podle GPS", near === tgt.id, near);
-    await ph.click('[data-mode="map"]'); await ph.waitForSelector("#fdMap .leaflet-interactive", { timeout: 10000 });
-    const nMark = await ph.$$eval("#fdMap path.leaflet-interactive", e => e.length);
-    check("terén: mapa ukazuje stromy z balíčku", nMark === pack.trees.length, `${nMark}/${pack.trees.length}`);
-    await ph.type("#fdQ", String(tgt.inv)); await new Promise(r => setTimeout(r, 600));
-    await ph.screenshot({ path: path.join(SHOTS, "12a2-teren-mapa.png") });
-    const one = await ph.$$("#fdMap path.leaflet-interactive"); await one[0].click();
-    await ph.waitForSelector(".leaflet-popup [data-open]", { timeout: 5000 }); await ph.click(".leaflet-popup [data-open]");
-    await ph.waitForSelector("#fdForm"); const ttl = await ph.$eval(".fd-top b", e => e.textContent);
-    check("terén: z mapy se otevře záznam stromu", ttl.startsWith(String(tgt.inv)), ttl);
-    await ph.click("#fdBack"); await ph.waitForSelector('[data-mode="list"]'); await ph.click('[data-mode="list"]'); await ph.waitForSelector("#fdList li");
-    await ph.evaluate(() => { const q = document.getElementById("fdQ"); q.value = ""; q.dispatchEvent(new Event("input")); }); await new Promise(r => setTimeout(r, 300));
-    await ph.click(`#fdList li[data-t="${tgt.id}"]`); await ph.waitForSelector("#fdForm");
-    await (await ph.$("#fdGal")).uploadFile(path.join(tmp, "plody.jpg"));
-    await ph.waitForSelector("#fdPh img", { timeout: 10000 });
-    for (const [n, v] of [["weightTotal", "123"], ["width", "2.8"], ["length", "3.1"], ["sugar", "18.5"], ["circ", "155"], ["note", "terénní test"]]) await ph.$eval(`#fdForm [name=${n}]`, (e, v) => { e.value = v; }, v);
-    await ph.select("#fdForm [name=ripeFrom]", "28"); await ph.select("#fdForm [name=ripeTo]", "29");
-    await ph.screenshot({ path: path.join(SHOTS, "12b-teren-zaznam.png"), fullPage: true });
-    await ph.click("#fdForm button.primary"); await ph.waitForSelector("#fdSend", { timeout: 10000 });
-    await ph.click("#fdNew"); await ph.waitForSelector("#fdForm [name=name]");
-    await ph.type("#fdForm [name=name]", "Testovací strom z terénu"); await ph.type("#fdForm [name=area]", "Testov");
-    await ph.click("#fdForm button.primary"); await ph.waitForSelector("#fdSend:not([disabled])", { timeout: 10000 });
-    await ph.evaluate(() => { window.__fieldOut = null; window.__fieldSend = async f => { const b = new Uint8Array(await f.arrayBuffer()); let s = ""; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); window.__fieldOut = { name: f.name, b64: btoa(s) }; }; });
-    await ph.click("#fdSend"); await ph.waitForFunction(() => window.__fieldOut, { timeout: 15000 });
-    const out = await ph.evaluate(() => window.__fieldOut); await ph.close();
-    const zipPath = path.join(tmp, out.name); await fs.writeFile(zipPath, Buffer.from(out.b64, "base64"));
-    check("terén: soubor záznamů vytvořen", /^teren-terenni-tester-.*\.zip$/.test(out.name), out.name);
-    // počítač: načíst soubor, uložit vše
-    await page.bringToFront(); await page.click('.tab[data-v="vCheck"]'); await page.waitForSelector("#inPick", { timeout: 10000 });
-    await (await page.$("#inPick")).uploadFile(zipPath);
-    await page.waitForSelector("#inboxWrap [data-all]", { timeout: 10000 });
-    await page.$eval("#inboxWrap", e => e.scrollIntoView()); await page.screenshot({ path: path.join(SHOTS, "12c-z-terenu.png") });
-    await page.click("#inboxWrap [data-all]");
-    await page.waitForFunction(() => !document.querySelector("#inboxWrap [data-all]") && document.querySelectorAll("#inboxWrap .in-tag").length >= 2, { timeout: 30000 }).catch(() => {});
-    const disk = await page.evaluate(async id => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getDirectoryHandle("stromy"); const r = JSON.parse(await (await (await d.getFileHandle(id + ".json")).getFile()).text());
-      const all = []; for await (const e of d.values()) all.push(e.name); return { r, n: all.length }; }, tgt.id);
-    const o = (disk.r.fruitObs || []).find(x => x.weightTotal === 123), m = (disk.r.measurements || []).find(x => x.source === "terén"), p = (disk.r.photos || []).find(x => x.original && /^foto\//.test(x.original));
-    check("terén: záznam uložen ke stromu", !!o && o.sugar === 18.5 && o.width === 2.8 && !!o.photo && !!m && m.eq === 155 && !!p && disk.r.ripe && disk.r.ripe.from === 28, JSON.stringify({ obs: !!o, m: m && m.eq, photo: !!p, ripe: disk.r.ripe }));
-    const newT = await page.evaluate(async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getDirectoryHandle("stromy"); for await (const e of d.values()) { const r = JSON.parse(await (await e.getFile()).text()); if (r.short === "Testovací strom z terénu") return r; } return null; });
-    check("terén: nový strom založen s polohou", !!newT && newT.lat != null && newT.area === "Testov", newT ? `${newT.lat}, ${newT.lon}` : "chybí");
-    // druhé zpracování téhož souboru nic nezdvojí
-    await (await page.$("#inPick")).uploadFile(zipPath); await new Promise(r => setTimeout(r, 1500));
-    check("terén: opakované zpracování nic nezdvojí", !(await page.$("#inboxWrap [data-all]")));
-    await page.click("#inboxWrap [data-done]"); await new Promise(r => setTimeout(r, 1500));
-    const moved = await page.evaluate(async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getDirectoryHandle("prichozi"); const top = [], done = []; for await (const e of d.values()) (e.kind === "file" ? top : done).push(e.name); const z = await d.getDirectoryHandle("zpracovano"); const dn = []; for await (const e of z.values()) dn.push(e.name); return { top, dn }; });
-    check("terén: zpracovaný soubor přesunut", moved.top.length === 0 && moved.dn.length === 1, JSON.stringify(moved));
+    const gone = await page.evaluate(async id => { const k = await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog");
+      const f = await (await k.getDirectoryHandle("stromy")).getFileHandle(id + ".json").then(() => true, () => false);
+      const ph = await (await k.getDirectoryHandle("foto")).getDirectoryHandle(id).then(() => true, () => false);
+      return { f, ph, inApp: !!window.oskeruse.byId[id] }; }, newT.id);
+    check("katalog: strom lze smazat úplně i s fotkami", !gone.f && !gone.ph && !gone.inApp, JSON.stringify(gone));
   }
 }
 

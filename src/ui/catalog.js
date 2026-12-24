@@ -116,7 +116,7 @@ export function showTab(id) {
 }
 export function renderCurrentTab() {
   if (app.tab === "vLoc") renderLoc(); if (app.tab === "vOver") renderOver(); if (app.tab === "vTbl") renderTable();
-  if (app.tab === "vOrch") app.hooks.renderOrchards?.(); if (app.tab === "vCheck") app.hooks.renderCheck?.();
+  if (app.tab === "vOrch") app.hooks.renderOrchards?.(); if (app.tab === "vCheck") app.hooks.renderCheck?.(); if (app.tab === "vField") app.hooks.renderField?.();
   if (app.tab === "vIns") app.hooks.renderInsights?.();
 }
 
@@ -433,7 +433,7 @@ export function renderDetail() {
    <div class="hd"><span class="dot" style="background:${c};color:${txtOn(c)}">${esc(t.invLbl)}</span>
      <div style="flex:1;min-width:0"><h2>${esc(t.short)}</h2><div class="full">${esc(t.name)}</div>
        <div class="chips" style="margin-top:7px">${t.archived ? `<span class="chip st-zaniklá">vyřazený z evidence</span>` : ""}${(t.cv || []).map(v => `<span class="chip cv">´${esc(v.trim())}´</span>`).join("")}${t.st.filter(s => s !== "pojmenovaná").map(s => `<span class="chip st-${s}">${ST_LBL[s] || esc(s)}</span>`).join("")}</div>
-       ${ro ? "" : `<div class="hd-actions"><button class="btn sm" id="dEdit">✎ Upravit</button></div>`}</div>
+       ${ro ? "" : `<div class="hd-actions"><button class="btn sm" id="dEdit">✎ Upravit</button>${t.st.includes("zaniklá") ? "" : `<button class="btn sm" id="dGone" title="Označit strom jako zaniklý (s komentářem a fotkou)">🪦 Zaniklý…</button>`}</div>`}</div>
      <button class="btn" id="dClose" title="Zavřít">✕</button></div>
    ${photoSection(t)}
    ${fruitCard(t)}
@@ -469,6 +469,7 @@ export function renderDetail() {
    <div class="edited">${t.rec.updated ? `Naposledy upraveno ${new Date(t.rec.updated).toLocaleString("cs-CZ")}${t.rec.updatedBy ? " · " + esc(t.rec.updatedBy) : ""}` : ""}${t.rec.history && t.rec.history.length > 1 ? ` · <a href="#" id="histBtn" style="color:var(--accent)">historie změn</a>` : ""}<div id="hist"></div></div>`;
   el.querySelector("#dClose").onclick = () => select(null);
   el.querySelector("#dEdit")?.addEventListener("click", () => app.hooks.editTree(t));
+  el.querySelector("#dGone")?.addEventListener("click", () => app.hooks.markGone(t));
   el.querySelectorAll(".near li").forEach(li => li.addEventListener("click", () => select(li.dataset.id, { fly: true })));
   el.querySelectorAll("[data-area]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); setArea(a.dataset.area); }));
   el.querySelectorAll("[data-orch]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); app.orch = a.dataset.orch; showTab("vOrch"); }));
