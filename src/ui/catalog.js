@@ -454,7 +454,7 @@ export function renderDetail() {
        <label>Obvod (cm)<input name="text" class="w" placeholder="170 · 105+97 · do 20 · 33; 66; 72+20 · 190, výmladky 29+37" title="+ kmeny jednoho stromu; středník odděluje stromy skupiny; „výmladky“ = kořenové výmladky; „do“ = horní mez; „cca“ = odhad" required></label><label>Měřil<input name="author" class="w" value="${esc(app.user)}"></label><button class="btn sm primary">Uložit měření</button></form></details>`}</section>
    ${fruitObsSection(t, ro)}
    ${t.note ? `<section><h4>Poznámka</h4><div class="note">${esc(t.note)}</div></section>` : ""}
-   ${inOrch.length ? `<section class="orch-detail-sec"><h4>Ve výsadbách</h4>${inOrch.map(x => `<div style="margin-bottom:6px"><a href="#" data-orch="${x.o.id}" style="color:var(--accent);font-weight:600">${esc(x.o.name)}</a>${x.g && x.g.label ? ` <span class="muted">jako „${esc(x.g.label)}“</span>` : ""}
+   ${inOrch.length ? `<section class="orch-detail-sec"><h4>Ve výsadbách</h4>${inOrch.map(x => `<div style="margin-bottom:6px"><a href="#" data-orch="${x.o.id}" style="color:var(--accent);font-weight:600">${esc(x.o.name)}</a>
       <div class="chips" style="margin-top:4px">${x.pos.map(p => `<span class="chip">${p.code}</span>`).join("") || `<span class="muted">genotyp bez pozice v plánu</span>`}</div></div>`).join("")}</section>` : ""}
    ${t.has ? `<section><h4>Terén stanoviště (DMR 5G)</h4><div id="blkTerr"></div></section>
    <section><h4>Horizont a zastínění</h4><div id="blkHor"></div></section>

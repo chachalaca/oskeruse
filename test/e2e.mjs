@@ -181,6 +181,28 @@ const nPos = await page.$$eval("#plan .pos", a => a.length);
 check("plán sadu", nPos === 39, `${nPos} pozic`);
 await new Promise(r => setTimeout(r, 500)); await shot("04-sad");
 check("plán sadu jen k prohlížení", !(await page.$("#oEditPlan")) && !(await page.$("#plan .addpos")));
+{ // nepravidelný plán (pozice se souřadnicemi)
+  const irr = await page.$$eval("#orchList [data-o]", a => a.map(d => d.dataset.o)).then(ids => page.evaluate(ids => ids.find(id => window.oskeruse.byOrch?.[id]?.rows.some(r => r.positions.some(p => p.lat != null))), ids));
+  if (irr) {
+    await page.click(`#orchList [data-o="${irr}"]`); await page.waitForSelector("#plan .pos");
+    const r = await page.evaluate(id => ({ drawn: document.querySelectorAll("#plan .pos").length, empty: document.querySelectorAll("#plan .pos.empty").length, n: window.oskeruse.byOrch[id].rows.reduce((s, r) => s + r.positions.filter(p => p.tree).length, 0) }), irr);
+    await shot("04b-sad-nepravidelny");
+    const pl = await page.$eval("#plan", e => e.textContent);
+    check("plán sadu: nepravidelná výsadba podle souřadnic (sever, měřítko)", r.drawn === r.n && !r.empty && /sever nahoře/.test(pl) && / m$|\d m/.test(pl), JSON.stringify(r));
+    await page.click("#orchList [data-o]");
+  }
+}
+{ // genotypy: řazení, plody; srovnání stanoviště sadu s matečnými stromy
+  await page.waitForSelector("#oTbl tbody tr");
+  const nG = await page.$$eval("#oTbl tbody tr", a => a.length);
+  await page.click('#oTbl th[data-sort="w"]'); await new Promise(r => setTimeout(r, 200));
+  const ws = await page.$$eval("#oTbl tbody tr td:nth-child(5)", a => a.map(td => parseFloat(td.textContent.replace(",", "."))).filter(v => !isNaN(v)));
+  check("sad: genotypy řazené podle hmotnosti plodu", ws.length >= 2 && ws.every((v, i) => !i || ws[i - 1] >= v), ws.join(" "));
+  await page.waitForSelector("#oCmp tbody tr", { timeout: 60000 }).catch(() => {});
+  const cmp = await page.evaluate(() => ({ n: document.querySelectorAll("#oCmp tbody tr").length, site: document.querySelector("#oSite .o-site")?.textContent.replace(/\s+/g, " ").trim().slice(0, 90), star: !!document.querySelector("#oClim polygon") }));
+  check("sad: stanoviště sadu vs. matečné stromy (tabulka a graf)", cmp.n === nG && cmp.star && /mráz po 20\. 4\./.test(cmp.site || ""), JSON.stringify(cmp));
+  await page.setViewport({ width: 1440, height: 3200 }); await shot("04c-sad-genotypy"); await page.setViewport({ width: 1440, height: 960 });
+}
 
 // 9) mapa se sadem
 await page.click("#oMap"); await new Promise(r => setTimeout(r, 1500)); await shot("06-mapa-sad");

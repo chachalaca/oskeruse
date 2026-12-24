@@ -26,7 +26,7 @@ const ORDER = {
   tree: ["schema", "type", "id", "inv", "name", "short", "subname", "formerNames", "area", "place", "cultivars", "lat", "lon", "acc", "alt", "altText",
     "height", "crown", "habitat", "poly", "ripening", "ripe", "status", "archived", "note", "measurements", "fruitObs", "photos", "site", "legacy",
     "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
-  orchard: ["schema", "type", "id", "name", "place", "lat", "lon", "altRange", "note", "genotypes", "rows", "layout",
+  orchard: ["schema", "type", "id", "name", "place", "lat", "lon", "altRange", "note", "genotypes", "rows", "layout", "site",
     "archived", "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
 };
 

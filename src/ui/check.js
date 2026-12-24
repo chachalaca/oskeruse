@@ -11,7 +11,7 @@ export function checkSummary() {
   app.trees.filter(t => !t.archived && t.inv).forEach(t => { const k = String(t.inv).trim(); (inv.get(k) || inv.set(k, []).get(k)).push(t); });
   const dups = [...inv.entries()].filter(([, a]) => a.length > 1);
   const brokenRefs = [];
-  app.orchards.forEach(o => o.rows.forEach(r => r.positions.forEach((p, i) => { if (p.tree && !app.byId[p.tree]) brokenRefs.push({ o, code: r.id + i }); })));
+  app.orchards.forEach(o => o.rows.forEach(r => r.positions.forEach((p, i) => { if (p.tree && !app.byId[p.tree]) brokenRefs.push({ o, code: p.code || r.id + i }); })));
   const n = R.errors.length + R.conflicts.length + dups.length + brokenRefs.length + reviewOpen();
   return { n, dups, brokenRefs };
 }
