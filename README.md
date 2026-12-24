@@ -72,11 +72,15 @@ Na počítači k tomu slouží záložka **Z terénu**.
    Počítač s otevřeným katalogem je každé 2 minuty vybere do `prichozi/` (nebo hned tlačítkem Aktualizovat). Seznam
    stromů se do skupiny pošle po 10 minutách bez úprav katalogu, telefony ho samy kontrolují jednou za 15 minut
    (tlačítka Aktualizovat vždy hned) – přes proxy se stahuje jen nová verze, takže limit Cloudflare je daleko.
-6. Na počítači: záložka **Z terénu** – pozorování podle stromu a autora; každé lze **Upravit** (Uložit úpravu – čeká dál),
-   **Přidat do katalogu** nebo **Zahodit** (u stromu i **Přidat vše do katalogu**). Novému stromu se navrhne další volné
-   inv. č. a lokalita podle nejbližšího stromu (obojí lze změnit v Upravit). Stav zpracování je v `prichozi/zpracovani.json` (sdílí všechny počítače),
-   soubory, ve kterých už nic nečeká, se samy přesunou do `prichozi/zpracovano/`. Zpracovat může kdokoli – stejné
-   pozorování se nikdy neuloží dvakrát. Fotky se převedou na WebP.
+6. Na počítači: záložka **Z terénu** – karta pro každý strom (číslo v kolečku, autor, čas, souhrn „Přidá 3 pozorování“).
+   Hodnotu pozorování upravíte kliknutím (Enter / kliknutí jinam uloží, Esc zruší; původní hodnota zůstane přeškrtnutá
+   s možností **↺ vrátit**), u fotek změníte druh nebo fotku smažete, pozorování zahodíte ✕ (s **Zpět**). U hodnot je
+   srovnání s katalogem (poslední obvod, průměry stromu) a upozornění na nepravděpodobné hodnoty. Do katalogu se přidává
+   po stromech (**Přidat do katalogu**, **Zahodit**) nebo **Přidat vše do katalogu**; řadit lze podle času, stromu
+   a autora, filtr „jen nové stromy“. **Nový strom** z terénu má mapku s okolními stromy, název a navržené inv. č. se
+   mění kliknutím; leží-li do 30 m od evidovaného stromu, upozorní a nabídne **Přiřadit ke stromu …** (pozorování
+   přejdou k němu, nový strom se nezaloží). Stav zpracování je v `prichozi/zpracovani.json` (sdílí všechny počítače),
+   soubory, ve kterých už nic nečeká, se samy přesunou do `prichozi/zpracovano/`.
 
 Vše ve skupině je zašifrované klíčem z QR kódu (AES-GCM) – Telegram ani členové skupiny polohy stromů nevidí;
 QR kód proto dávejte jen lidem z týmu. Při úniku: v @BotFather `/revoke` (nový token) a

@@ -64,7 +64,10 @@ export function openTreeForm(t, preset = {}) {
     };
   };
   const check = () => {
-    const v = read(); const msgs = validateTree({ ...r, ...v }, app.trees.map(x => x.rec));
+    const v = read(); let msgs = validateTree({ ...r, ...v }, app.trees.map(x => x.rec));
+    // duplicitní inv. č. nejde uložit – jen když se číslo zadává nebo mění (stávající duplicity zůstávají upozorněním)
+    const invChanged = isNew || String(v.inv ?? "") !== String(r.inv ?? "");
+    msgs = msgs.map(m => m.f === "inv" && invChanged ? { ...m, lvl: "err" } : m);
     if (v._gpsBad) msgs.unshift({ lvl: "err", msg: "Souřadnice se nepodařilo přečíst." });
     if (v.lat != null) {
       const near = app.trees.filter(o => o.id !== r.id && o.has && !o.archived).map(o => ({ o, d: hav(v, o) })).filter(x => x.d < 0.03).sort((a, b) => a.d - b.d);

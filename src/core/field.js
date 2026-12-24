@@ -25,6 +25,12 @@ export function buildPack(trees, catalogName) {
   };
 }
 // stabilní id odvozené z id záznamu (pozorování, měření, fotky, nového stromu)
+// strom založený v telefonu: ukazovat, dokud čeká na kontrolu (balíček ho uvádí v pending), nebo dokud balíček
+// není novější než jeho odeslání. Když ho počítač zahodí nebo smaže, z telefonu zmizí s dalším balíčkem.
+export function localTreeVisible(r, pack, id) {
+  if (!pack || !r.sent || !Array.isArray(pack.pending)) return true;
+  return pack.pending.includes(id) || Date.parse(pack.created || 0) < Date.parse(r.sent);
+}
 export const derivedId = (recId, what, n = 8) => {
   let h = 2166136261; const s = recId + "|" + what; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   const B32 = "abcdefghijkmnpqrstuvwxyz23456789"; let o = ""; for (let i = 0; i < n; i++) { o += B32[(h >>> 0) % 32]; h = Math.imul(h ^ (h >>> 13), 2654435761); }

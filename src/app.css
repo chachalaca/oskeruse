@@ -134,7 +134,8 @@ dl.kv dd{margin:0;font-weight:500}
 /* ===================== doplňky aplikace ===================== */
 header .brand{min-width:0}
 header .hdr-actions{display:flex;align-items:center;gap:8px;margin-left:18px}
-.syncst{font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.syncst{font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;width:190px;flex:0 0 190px;white-space:nowrap;overflow:hidden;cursor:pointer}
+.syncst span{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .syncst i{width:8px;height:8px;border-radius:50%;background:#7fb069;flex:0 0 auto}
 .syncst.busy i{background:#f2b134}.syncst.ro i{background:#9a937f}.syncst.err i{background:#d1495b}
 button.btn.primary,label.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
@@ -464,3 +465,45 @@ a.btn{text-decoration:none;color:inherit;display:inline-block}.fd-card a.btn.fd-
 .fd-rose #fdArrow path{fill:var(--accent);stroke:#fff;stroke-width:1.5;transition:transform .15s}
 .fd-rose #fdArrow.off path{fill:#b9b2a3}
 .fd-cmp-d{font:600 26px var(--serif)}
+.in-phi{display:inline-flex;flex-direction:column;gap:2px;margin-right:4px}
+.in-phc{display:flex;gap:2px}.in-phc select{font:inherit;font-size:11px;padding:1px 2px;border:1px solid var(--line);border-radius:4px;max-width:64px}
+.in-phc .btn.sm{padding:0 5px}
+.in-th .in-btns{margin-left:auto}
+.in-ntinfo{font-size:12.5px;margin:2px 0 0}
+.in-th .in-edit{flex-basis:100%}
+/* Z terénu: karta stromu */
+.toast.undo{pointer-events:auto}.toast .btn{margin-left:10px;padding:1px 10px;font-size:12.5px}
+.in-tools{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:6px 0 4px;font-size:13px}
+.in-tools select{font:inherit;font-size:13px;padding:2px 4px;border:1px solid var(--line);border-radius:5px}
+.in-tools #inAddAll{margin-left:auto}
+.in-tree{padding:10px 12px}
+.in-tree.in-new{border-color:#9cc8a8}
+.in-th{display:flex;align-items:flex-start;gap:10px;flex-wrap:nowrap}
+.in-th>.dot{width:38px;height:38px}
+.in-tt{flex:1;min-width:0}
+.in-name{font-weight:600;font-size:14.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}.in-name a{color:var(--accent);cursor:pointer}
+.in-meta{font-size:12.5px;margin-top:2px}
+.in-gacts{display:flex;align-items:center;gap:6px;flex-shrink:0}.in-sum{font-size:12px;margin-right:4px}
+.in-discard{color:#8f2d12}
+.in-click{cursor:pointer;border-bottom:1px dashed #b9b2a3}.in-click:hover{background:#f6f0e2}
+.in-inv{font-size:12px;background:#f3ede1;border-radius:4px;padding:0 6px;font-weight:600}.in-inv.bad{background:#f7d4c9;color:#8f2d12}
+.in-link{background:none;border:0;padding:0;font:inherit;font-size:12px;color:var(--accent);cursor:pointer;text-decoration:underline}
+.in-ntbox{display:flex;gap:12px;margin:8px 0 2px;flex-wrap:wrap}
+.in-map{width:260px;height:150px;border-radius:6px;border:1px solid var(--line);flex-shrink:0}
+.in-ntside{flex:1;min-width:240px;font-size:13px;display:flex;flex-direction:column;gap:6px}
+.in-ntside a[data-id]{color:var(--accent);cursor:pointer}
+.in-dup{background:#fbecc9;border:1px solid #e9cf8f;border-radius:6px;padding:6px 8px;color:#5c3e05}.in-dup .btn{margin-left:6px}
+.in-obs{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}
+.in-obs td{border-top:1px dashed var(--line);padding:5px 6px;vertical-align:top}
+.in-obs .in-k{white-space:nowrap;font-weight:600;width:1%}
+.in-obs .in-v{width:60%}
+.in-obs .in-t{white-space:nowrap;color:var(--muted);width:1%}
+.in-obs .in-a{white-space:nowrap;width:1%;text-align:right}
+.in-obs td.in-ph{max-width:none;width:1%;white-space:nowrap}
+.in-arow td{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:8px}
+.in-ib{background:none;border:1px solid transparent;border-radius:5px;padding:0 6px;font-size:14px;cursor:pointer;color:var(--muted)}.in-ib:hover{border-color:var(--line);color:var(--ink);background:#fff}
+.in-cmp{font-size:12px;color:var(--muted)}
+.in-warn{font-size:12px;color:#8f2d12;font-weight:600}
+.in-phi img{cursor:zoom-in}
+.in-name .in-edit{display:inline-flex}
+.in-newb{font-size:11px;font-weight:600;background:#2e8b57;color:#fff;border-radius:4px;padding:0 6px}

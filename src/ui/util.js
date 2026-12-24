@@ -60,7 +60,7 @@ export function obvStr(t) { return t.obv ? (t.stemsN > 1 || t.obvGroup ? `${t.ob
 let toastT = null;
 export function toast(msg, kind = "") {
   const el = $("toast"); el.innerHTML = msg; el.className = "toast on " + kind;
-  clearTimeout(toastT); toastT = setTimeout(() => el.className = "toast", kind === "err" ? 7000 : 3500);
+  clearTimeout(toastT); toastT = setTimeout(() => el.className = "toast", kind === "err" || kind === "undo" ? 7000 : 3500);
 }
 // modální dialog: vrací element obsahu; close() zavře
 export function modal(html, { wide = false, onClose } = {}) {

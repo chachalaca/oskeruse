@@ -2,7 +2,8 @@
 // Balíček stromů se po změně katalogu pošle do skupiny; záznamy z telefonů (teren-*.zip) se z fronty ve skupině
 // uloží do prichozi/ v katalogu. Zpracovat může kdokoli – id všech vzniklých položek jsou odvozená z id záznamu,
 // takže opakované nebo souběžné zpracování nic nezdvojí. Zpracovaný soubor se přesune do prichozi/zpracovano/.
-import { app, $, esc, toast, confirmBox, plural, modal } from "./util.js";
+import { app, $, esc, toast, confirmBox, plural, modal, ramp, R_OBV, OBV_MAX, NODATA, txtOn, obvStr } from "./util.js";
+import L from "leaflet";
 import { emptyTree, live, parseCirc, fruitObsFrom, PHOTO_KINDS, hav } from "../core/model.js";
 import { ripeLabel } from "../core/fruit.js";
 import { unzip } from "../core/zip.js";
@@ -30,10 +31,17 @@ function scheduleTgPack() { clearTimeout(tgPackTimer); tgPackTimer = setTimeout(
 async function publishTgPack() {
   try {
     const cfg = await tgConf(); if (!cfg || app.readOnly) return;
-    const p = JSON.parse(packJSON()), hash = await digest(packCmp(p));
+    // nejdřív vybrat frontu, ať balíček zná i právě odeslané nové stromy (telefony je pak neschovají)
+    await pullTelegram(true);
+    const p = { ...JSON.parse(packJSON()), pending: await pendingNewTrees() }, hash = await digest(packCmp(p));
     await tgClient(cfg).publishPack(JSON.stringify({ ...p, created: new Date().toISOString() }), hash, `🌳 Balíček stromů pro terén · ${p.trees.length} stromů`);
     if (tgState.err?.startsWith("balíček")) tgState.err = null;
   } catch (e) { console.warn("Telegram – balíček", e); if (!e.offline) tgState.err = "balíček: " + e.message; }
+}
+// nové stromy z terénu, které čekají na kontrolu (v balíčku pro telefony – ať je tam pořád vidí)
+async function pendingNewTrees() {
+  const { items, state } = await loadAll();
+  return [...new Set([...items.values()].filter(it => it.r.tree.new && isOpen(it, state) && !app.byId[treeIdOf(it.r)]).map(it => treeIdOf(it.r)))].sort();
 }
 // vybere frontu záznamů z Telegramu do prichozi/ (samo nejvýš jednou za 2 minuty, tlačítkem hned)
 export async function pullTelegram(force = false) {
@@ -223,6 +231,12 @@ async function applyRecord(r, files) {
 // Uložené se poznají i podle katalogu (isApplied), ale upravený nebo zahozený záznam jen odsud.
 const STATE_FILE = "zpracovani.json";
 async function readState() { try { return JSON.parse(await (await app.repo.readFile(INBOX_DIR, STATE_FILE)).text()) || {}; } catch (e) { return {}; } }
+// entries: id → stav, nebo null = vrátit (záznam zase čeká v původní podobě)
+async function setStates(entries) {
+  const cur = await readState();
+  for (const [id, v] of Object.entries(entries)) if (v) cur[id] = v; else delete cur[id];
+  await app.repo.writeFile(INBOX_DIR, STATE_FILE, new Blob([JSON.stringify(cur, null, 1)]));
+}
 async function markState(ids, st, rec) {
   const cur = await readState(), at = new Date().toISOString();
   for (const id of ids) cur[id] = { st, by: app.user || null, at, ...(rec ? { rec } : {}) };
@@ -250,13 +264,20 @@ function nearestArea(n) {
   return best ? best.a : "";
 }
 // soubory, ve kterých už nic nečeká, se přesunou do prichozi/zpracovano/
+const recentlyMoved = new Map(); // název → { buf, ids } – pro „Zpět“ (vrátí soubor zpět do prichozi/)
 async function tidyFiles(items, state) {
   if (app.readOnly) return;
   for (const [file, x] of loaded) {
     if (!x.P) continue;
     if (x.P.doc.records.every(r => { const it = items.get(r.id); return !it || !isOpen(it, state); })) {
       await app.repo.writeFile(`${INBOX_DIR}/${DONE_DIR}`, file, new Blob([x.buf])); await app.repo.removeFile(INBOX_DIR, file); loaded.delete(file);
+      recentlyMoved.set(file, { buf: x.buf, ids: x.P.doc.records.map(r => r.id) });
     }
+  }
+}
+async function unmoveFiles(ids) {
+  for (const [file, x] of recentlyMoved) if (x.ids.some(id => ids.includes(id))) {
+    await app.repo.writeFile(INBOX_DIR, file, new Blob([x.buf])); await app.repo.removeFile(`${INBOX_DIR}/${DONE_DIR}`, file); recentlyMoved.delete(file);
   }
 }
 const timeCs = s => new Date(s).toLocaleString("cs-CZ", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -264,39 +285,82 @@ const timeCs = s => new Date(s).toLocaleString("cs-CZ", { day: "numeric", month:
 function editFields(r) {
   const k = obsKind(r), f = r.fruit || {}, inp = (n, l, v, w = 90) => `<label>${l}<input name="${n}" value="${esc(v ?? "")}" style="width:${w}px"></label>`;
   const out = [];
-  if (k === "newtree") out.push(inp("inv", "Inv. č.", r.tree.new.inv, 70), inp("name", "Název", r.tree.new.name, 240), inp("area", "Lokalita", r.tree.new.area, 180));
+  if (k === "newtree") out.push(inp("inv", "Inv. č.", r.tree.new.inv, 70), inp("name", "Název", r.tree.new.name, 260));
   if (k === "weight" || k === "mixed") out.push(inp("weightTotal", "Hmotnost (g)", f.weightTotal), inp("weightN", "Počet plodů", f.weightN, 70));
   if (k === "size" && f.sizes) out.push(inp("sizes", "Rozměry plodů – šířka×délka (cm), oddělte ;", sizesText(f.sizes), 320));
   else if (k === "size" || k === "mixed") out.push(inp("width", "Šířka (cm)", f.width, 70), inp("length", "Délka (cm)", f.length, 70), inp("sizeN", "Měřeno plodů", f.sizeN, 70));
   if (k === "sugar" || k === "mixed") out.push(inp("sugar", "Cukernatost (°Bx)", f.sugar, 70));
   if (k === "circ" || k === "mixed") out.push(inp("circ", "Obvod (cm)", r.circ, 140));
   if (k === "note" || k === "mixed" || k === "gone") out.push(`<label class="in-wide">Poznámka<textarea name="note" rows="2">${esc(r.note || "")}</textarea></label>`);
-  if (r.photos?.length) out.push(`<label>Fotky jako<select name="phkind">${Object.entries(PHOTO_KINDS).map(([v, l]) => `<option value="${v}"${(r.photos[0].kind || "fruit") === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`);
   return out.join("");
 }
 function editedRecord(r, form) {
   const fd = new FormData(form), g = n => fd.has(n) ? String(fd.get(n)).trim() : undefined, nm = n => { const v = g(n); return v === undefined ? undefined : v === "" ? null : +v.replace(",", "."); };
   const e = structuredClone(r);
-  if (e.tree.new && g("name") !== undefined) e.tree.new = { ...e.tree.new, inv: g("inv") || null, name: g("name") || e.tree.new.name, area: g("area") || null };
+  if (e.tree.new && g("name") !== undefined) e.tree.new = { ...e.tree.new, inv: g("inv") || null, name: g("name") || e.tree.new.name };
   const fr = { weightTotal: nm("weightTotal"), weightN: nm("weightN"), width: nm("width"), length: nm("length"), sizeN: nm("sizeN"), sugar: nm("sugar") };
   if (Object.values(fr).some(v => v !== undefined)) { e.fruit = { ...(e.fruit || {}) }; for (const [k, v] of Object.entries(fr)) if (v !== undefined) e.fruit[k] = v; if (Object.values(e.fruit).every(v => v == null)) e.fruit = null; }
   if (g("sizes") !== undefined) { const sz = sizesFrom(parseSizes(g("sizes"))); e.fruit = sz ? { ...(e.fruit || {}), ...sz } : null; }
   if (g("circ") !== undefined) e.circ = g("circ") || null;
   if (g("note") !== undefined) e.note = g("note") || null;
-  if (g("phkind")) e.photos = e.photos.map(p => ({ ...p, kind: g("phkind") }));
   return e;
+}
+
+// force = po akci uživatele; samočinné obnovení (nové záznamy, odznak) rozepsanou úpravu nepřepíše
+let renderSeq = 0, inMaps = [];
+const VIEW_KEY = "osk.zterenu";
+const viewPref = () => { try { return { sort: "new", onlyNew: false, ...JSON.parse(localStorage.getItem(VIEW_KEY) || "{}") }; } catch (e) { return { sort: "new", onlyNew: false }; } };
+const setViewPref = v => { try { localStorage.setItem(VIEW_KEY, JSON.stringify({ ...viewPref(), ...v })); } catch (e) {} };
+// čas pozorování: dnes jen hodiny, jinak den a hodiny
+const shortTime = s => { const d = new Date(s), today = new Date().toDateString() === d.toDateString();
+  return today ? d.toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleString("cs-CZ", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }); };
+const n1 = v => String(Math.round(v * 10) / 10).replace(".", ",");
+// srovnání s tím, co už katalog o stromu ví, a upozornění na nepravděpodobné hodnoty (překlep)
+function compare(r, t) {
+  const k = obsKind(r), f = r.fruit || {}, out = { txt: "", warn: "" };
+  if (k === "circ") {
+    const pc = parseCirc(r.circ), eq = pc?.eq;
+    if (t?.obv) { out.txt = `naposledy ${obvStr(t)}${t.obvYear ? ` (${t.obvYear})` : ""}`; if (eq && (eq < t.obv * 0.85 || eq > t.obv * 1.6)) out.warn = "velký rozdíl proti minulému měření"; }
+    if (!eq) out.warn = "obvod nejde přečíst"; else if (eq > 800) out.warn = "neobvykle velký obvod";
+  }
+  if (k === "weight" && f.weightTotal) {
+    const per = f.weightTotal / (f.weightN || 1);
+    if (t?.fruitW) { out.txt = `průměr stromu ${n1(t.fruitW)} g/plod`; if (per > t.fruitW * 2 || per < t.fruitW / 2) out.warn = "velký rozdíl proti průměru"; }
+    if (per > 60 || per < 1) out.warn = "neobvyklá hmotnost plodu";
+  }
+  if (k === "size") {
+    if (t?.fruitWidth || t?.fruitLen) out.txt = `průměr stromu ${t.fruitWidth ? n1(t.fruitWidth) : "?"} × ${t.fruitLen ? n1(t.fruitLen) : "?"} cm`;
+    if ((f.width || 0) > 6 || (f.length || 0) > 7 || (f.width != null && f.width < 0.5)) out.warn = "neobvyklý rozměr";
+  }
+  if (k === "sugar" && f.sugar != null) {
+    if (t?.fruitSugar) { out.txt = `průměr stromu ${n1(t.fruitSugar)} °Bx`; if (Math.abs(f.sugar - t.fruitSugar) > 8) out.warn = "velký rozdíl proti průměru"; }
+    if (f.sugar < 5 || f.sugar > 35) out.warn = "neobvyklá cukernatost";
+  }
+  return out;
+}
+function nearestTrees(n, max = 5) {
+  if (n.lat == null) return [];
+  return app.trees.filter(t => t.has).map(t => ({ t, d: hav(n, t) * 1000 })).sort((a, b) => a.d - b.d).slice(0, max);
+}
+const distTxt = d => d < 1000 ? Math.round(d) + " m" : n1(d / 1000) + " km";
+function showPhoto(it, p) {
+  const f = it.P.files.get(p.file); if (!f) return;
+  const url = URL.createObjectURL(new Blob([f]));
+  const m = modal(`<div class="mhead"><h3>${esc(PHOTO_KINDS[p.kind || "fruit"] || "Fotka")}</h3><button class="btn icon" data-close title="Zavřít">✕</button></div>
+    <div class="mbody" style="text-align:center"><img src="${url}" style="max-width:100%;max-height:75vh;border-radius:6px"></div>`, { wide: true, onClose: () => URL.revokeObjectURL(url) });
 }
 
 // force = po akci uživatele; samočinné obnovení (nové záznamy, odznak) rozepsanou úpravu nepřepíše
 export async function renderInbox(el, force = false) {
   if (!el) return;
-  if (!force && el.querySelector(".in-edit")) { el.dataset.stale = "1"; return; }
+  if (!force && el.querySelector(".in-edit, .in-edin")) { el.dataset.stale = "1"; return; }
   delete el.dataset.stale;
   if (!el.innerHTML) el.innerHTML = `<p class="muted">Načítám…</p>`;
+  const seq = ++renderSeq; // souběžná překreslení: starší (třeba z doby, kdy fronta byla vybraná jen napůl) se zahodí
   const { items, bad, state } = await loadAll();
-  if (!el.isConnected) return; // mezitím se záložka překreslila
-  const ro = app.readOnly, open = [...items.values()].filter(it => isOpen(it, state));
-  // nové stromy: navrhnout další volné inv. č. a lokalitu podle nejbližšího stromu (lze změnit v Upravit)
+  if (seq !== renderSeq || !el.isConnected) return;
+  const ro = app.readOnly, open = [...items.values()].filter(it => isOpen(it, state)), pref = viewPref();
+  // aktuální podoba záznamů: úpravy + u nových stromů navržené další volné inv. č. (a lokalita podle nejbližšího stromu)
   const rec = new Map(), taken = new Set(app.trees.map(t => String(t.inv ?? "")));
   for (const it of open.slice().sort((a, b) => a.r.at.localeCompare(b.r.at))) {
     let r = curRec(it, state);
@@ -306,60 +370,168 @@ export async function renderInbox(el, force = false) {
     }
     rec.set(it.r.id, r);
   }
-  // seskupit podle stromu a v něm podle autora
+  // skupiny po stromech (podle aktuálního stromu – pozorování přiřazená k jinému stromu jsou u něj)
   const groups = new Map();
-  for (const it of open) { const tid = treeIdOf(it.r); (groups.get(tid) || groups.set(tid, []).get(tid)).push(it); }
-  const gl = [...groups.entries()].map(([tid, its]) => {
-    const t = app.byId[tid], nt = its.find(it => it.r.tree.new) || [...items.values()].find(it => it.r.tree.new && treeIdOf(it.r) === tid);
-    return { tid, its, t, label: t ? `${t.invLbl} · ${t.short}` : nt ? `nový strom: ${nt.r.tree.new.name}` : `neznámý strom ${tid}`, sort: t ? (t.invNum ?? 1e9) : -1 };
-  }).sort((a, b) => a.sort - b.sort || a.label.localeCompare(b.label, "cs"));
-  const row = it => { const r = rec.get(it.r.id), k = obsKind(r), edited = state[it.r.id]?.st === "upraveno";
-    return `<li data-rid="${esc(r.id)}"><span class="in-ph">${(r.photos || []).map(p => `<img data-zip="${esc(it.file)}" data-f="${esc(p.file)}" alt="">`).join("")}</span>
-      <span class="in-body"><b>${OBS[k].icon} ${esc(OBS[k].label)}</b>${k === "newtree" ? ` <span class="in-inv">inv. č. ${esc(r.tree.new.inv)}</span>` : ""} ${esc(obsValue(r))}${r.note && k !== "note" ? ` <span class="muted">„${esc(r.note)}“</span>` : ""}${edited ? ` <span class="in-tag">upraveno</span>` : ""}
-        <span class="muted">· ${esc(timeCs(r.at))}</span>${k === "newtree" && r.tree.new.lat != null ? `<span class="muted"> · ${r.tree.new.lat.toFixed(5)}, ${r.tree.new.lon.toFixed(5)}</span>` : ""}</span>
-      ${ro ? "" : `<span class="in-btns"><button class="btn sm primary" data-save>Přidat do katalogu</button><button class="btn sm" data-edit>Upravit</button><button class="btn sm" data-discard>Zahodit</button></span>`}</li>`; };
-  const blocks = gl.map(g => {
-    const byAuthor = new Map(); for (const it of g.its.sort((a, b) => a.r.at.localeCompare(b.r.at))) { const a = it.r.author || "neznámý autor"; (byAuthor.get(a) || byAuthor.set(a, []).get(a)).push(it); }
-    return `<div class="in-tree" data-tid="${esc(g.tid)}"><div class="in-th">${g.t ? `<a data-id="${g.t.id}"><b>${esc(g.label)}</b></a>` : `<b>${esc(g.label)}</b>`}
-        <span class="muted">${plural(g.its.length, "pozorování", "pozorování", "pozorování")}</span>${ro ? "" : `<button class="btn sm primary" data-savegroup>Přidat vše do katalogu (${g.its.length})</button>`}</div>
-      ${[...byAuthor.entries()].map(([a, its]) => `<div class="in-auth"><div class="in-ah">👤 ${esc(a)}</div><ul>${its.map(row).join("")}</ul></div>`).join("")}</div>`;
+  for (const it of open) { const tid = treeIdOf(rec.get(it.r.id)); (groups.get(tid) || groups.set(tid, []).get(tid)).push(it); }
+  let gl = [...groups.entries()].map(([tid, its]) => {
+    const t = app.byId[tid], nt = its.find(it => it.r.tree.new && !app.byId[treeIdOf(it.r)]), rows = its.filter(it => it !== nt).sort((a, b) => a.r.at.localeCompare(b.r.at));
+    const n = nt && rec.get(nt.r.id).tree.new, authors = [...new Set(its.map(it => it.r.author || "neznámý autor"))];
+    const last = its.reduce((m, it) => it.r.at > m ? it.r.at : m, "");
+    return { tid, its, rows, nt, n, t, authors, last, label: t ? t.short : n ? n.name : `Neznámý strom ${tid}` };
   });
+  if (pref.onlyNew) gl = gl.filter(g => g.nt);
+  gl.sort(pref.sort === "tree" ? (a, b) => (a.t?.invNum ?? -1) - (b.t?.invNum ?? -1) || a.label.localeCompare(b.label, "cs")
+    : pref.sort === "author" ? (a, b) => a.authors[0].localeCompare(b.authors[0], "cs") || b.last.localeCompare(a.last)
+    : (a, b) => b.last.localeCompare(a.last));
+  const photoHTML = (it, r) => (r.photos || []).map((p, i) => `<span class="in-phi" data-pi="${i}"><img data-zip="${esc(it.file)}" data-f="${esc(p.file)}" alt="" title="Zvětšit">
+      ${ro ? "" : `<span class="in-phc"><select data-phk title="Druh fotky">${Object.entries(PHOTO_KINDS).map(([v, l]) => `<option value="${v}"${(p.kind || "fruit") === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select><button class="in-ib" data-phdel title="Smazat fotku">✕</button></span>`}</span>`).join("");
+  const row = (it, g) => {
+    const r = rec.get(it.r.id), k = obsKind(r), edited = state[it.r.id]?.st === "upraveno", was = edited ? obsValue(it.r) : null, now = obsValue(r), c = compare(r, g.t);
+    return `<tr data-rid="${esc(r.id)}"><td class="in-k">${OBS[k].icon} ${esc(OBS[k].label)}</td>
+      <td class="in-v"><span class="in-val${ro ? "" : " in-click"}" title="${ro ? "" : "Klikněte pro úpravu"}">${esc(now)}</span>${r.note && k !== "note" && k !== "gone" ? ` <span class="muted">„${esc(r.note)}“</span>` : ""}
+        ${edited && was !== now ? ` <s class="muted">${esc(was)}</s>` : ""}${edited && !ro ? ` <button class="in-link" data-revert title="Vrátit původní hodnotu z telefonu">↺ vrátit</button>` : ""}
+        ${c.txt ? `<div class="in-cmp">${esc(c.txt)}</div>` : ""}${c.warn ? `<div class="in-warn">⚠ ${esc(c.warn)} – zkontrolujte</div>` : ""}</td>
+      <td class="in-ph">${photoHTML(it, r)}</td><td class="in-t">${esc(shortTime(r.at))}</td>
+      <td class="in-a">${ro ? "" : `<button class="in-ib" data-edit title="Upravit">✎</button><button class="in-ib" data-discard title="Zahodit">✕</button>`}</td></tr>`;
+  };
+  const blocks = gl.map(g => {
+    const c = g.t?.obv ? ramp(R_OBV, g.t.obv / OBV_MAX) : NODATA, invLbl = g.t ? g.t.invLbl : g.n ? g.n.inv : "?";
+    const invTaken = g.n && app.trees.find(x => String(x.inv) === String(g.n.inv));
+    const near = g.n ? nearestTrees(g.n) : [], dup = near.find(x => x.d <= 30);
+    const multi = g.authors.length > 1;
+    const body = multi ? g.authors.map(a => { const its = g.rows.filter(it => (it.r.author || "neznámý autor") === a); return its.length ? `<tr class="in-arow"><td colspan="5">👤 ${esc(a)}</td></tr>${its.map(it => row(it, g)).join("")}` : ""; }).join("")
+      : g.rows.map(it => row(it, g)).join("");
+    const summary = g.nt ? `Založí strom č. ${g.n.inv}${g.rows.length ? ` a přidá ${plural(g.rows.length, "pozorování", "pozorování", "pozorování")}` : ""}` : `Přidá ${plural(g.rows.length, "pozorování", "pozorování", "pozorování")} ke stromu`;
+    const meta = [g.t ? esc(g.t.area) : !g.n ? "strom v katalogu není (byl smazán nebo zahozen?)" : g.n.lat != null ? `GPS ${g.n.lat.toFixed(5)}, ${g.n.lon.toFixed(5)} (±${g.n.acc ?? "?"} m)` : "bez polohy",
+      near[0] && !dup ? `${distTxt(near[0].d)} od ${esc(near[0].t.invLbl)} · ${esc(near[0].t.short)}` : "",
+      !multi ? `👤 ${esc(g.authors[0])}` : "", esc(shortTime(g.last))].filter(Boolean).join(" · ");
+    return `<div class="in-tree${g.nt ? " in-new" : ""}" data-tid="${esc(g.tid)}"${g.nt ? ` data-rid="${esc(g.nt.r.id)}"` : ""}>
+      <div class="in-th"><span class="dot" style="background:${c};color:${txtOn(c)}">${esc(String(invLbl).length > 4 ? String(invLbl).replace(/\s/g, "") : invLbl)}</span>
+        <div class="in-tt"><div class="in-name">${g.t ? `<a data-id="${g.t.id}">${esc(g.label)}</a>` : g.nt ? `🌱 <span class="in-ed${ro ? "" : " in-click"}" data-ed="name" title="Klikněte pro změnu názvu">${esc(g.label)}</span>
+            <span class="in-inv${invTaken ? " bad" : ""}${ro ? "" : " in-click"}" data-ed="inv" title="${invTaken ? `Inv. č. už má strom ${esc(invTaken.short)}` : "Navržené inv. č. – klikněte pro změnu"}">č. ${esc(g.n.inv)}</span>
+            <span class="in-newb">nový strom</span>
+            ${state[g.nt.r.id]?.st === "upraveno" && !ro ? `<button class="in-link" data-revert title="Vrátit název a číslo z telefonu">↺ vrátit</button>` : ""}` : esc(g.label)}
+          ${g.t && g.t.st.includes("zaniklá") ? ` <span class="chip st-zaniklá">zaniklá</span>` : ""}</div>
+          <div class="in-meta muted">${meta}</div></div>
+        ${ro ? "" : `<div class="in-gacts"><span class="muted in-sum">${summary}</span><button class="btn sm primary" data-savegroup>Přidat do katalogu</button><button class="btn sm in-discard" data-discardgroup>Zahodit</button></div>`}</div>
+      ${g.nt ? `<div class="in-ntbox"><div class="in-map" data-map="${esc(g.tid)}"></div><div class="in-ntside">
+          ${dup ? `<div class="in-dup">⚠ <b>${distTxt(dup.d)}</b> od stromu <a data-id="${dup.t.id}">${esc(dup.t.invLbl)} · ${esc(dup.t.short)}</a> – není to on?
+            ${ro ? "" : `<button class="btn sm" data-assign="${dup.t.id}">Přiřadit ke stromu ${esc(dup.t.invLbl)}</button>`}</div>` : ""}
+          <div class="muted in-near">Nejbližší stromy: ${near.slice(0, 3).map(x => `<a data-id="${x.t.id}">${esc(x.t.invLbl)} · ${esc(x.t.short)}</a> ${distTxt(x.d)}${!ro && x !== dup && x.d <= 200 ? ` <button class="in-link" data-assign="${x.t.id}">přiřadit</button>` : ""}`).join(" · ") || "–"}</div>
+          ${g.n.lat != null ? `<a class="in-link" href="https://mapy.com/fnc/v1/showmap?mapset=outdoor&center=${g.n.lon},${g.n.lat}&zoom=18&marker=true" target="_blank" rel="noopener">Mapy.com ↗</a>` : ""}</div></div>` : ""}
+      ${g.rows.length ? `<table class="in-obs">${body}</table>` : ""}</div>`;
+  });
+  const nNew = gl.filter(g => g.nt).length, nObs = gl.reduce((a, g) => a + g.rows.length, 0);
   el.innerHTML = `<div id="tgWrap"></div>
     <h3>Pozorování z telefonů${open.length ? ` (${open.length})` : ""}</h3><div id="tgPullRow"></div>
-    <p class="muted" style="font-size:12.5px;margin:0 0 6px">Pozorování odeslaná z terénní aplikace, podle stromu a autora. Každé lze upravit, přidat do katalogu, nebo zahodit. Zpracovat je může kdokoli – stejné pozorování se nikdy neuloží dvakrát.</p>
+    <p class="muted" style="font-size:12.5px;margin:0 0 6px">Pozorování odeslaná z terénní aplikace. Hodnotu upravíte kliknutím, do katalogu se přidávají po stromech. Zpracovat je může kdokoli – stejné pozorování se nikdy neuloží dvakrát.</p>
     ${bad.map(([f, m]) => `<p class="err">⚠ ${esc(f)}: ${esc(m)}</p>`).join("")}
-    <div>${blocks.join("") || `<p class="ok">✓ Žádná nezpracovaná pozorování z terénu.</p>`}</div>`;
+    ${open.length ? `<div class="in-tools"><label>Řadit <select id="inSort">${[["new", "nejnovější"], ["tree", "podle stromu"], ["author", "podle autora"]].map(([v, l]) => `<option value="${v}"${pref.sort === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label><input type="checkbox" id="inOnlyNew"${pref.onlyNew ? " checked" : ""}> jen nové stromy</label>
+      ${ro || !gl.length ? "" : `<button class="btn sm primary" id="inAddAll">Přidat vše do katalogu (${plural(gl.length, "strom", "stromy", "stromů")})</button>`}</div>` : ""}
+    <div>${blocks.join("") || (open.length ? `<p class="muted">Filtru neodpovídá žádný strom.</p>` : `<p class="ok">✓ Žádná nezpracovaná pozorování z terénu.</p>`)}</div>`;
   renderTg($("tgWrap")); renderPull($("tgPullRow"));
   el.querySelectorAll("img[data-zip]").forEach(img => { try { const f = loaded.get(img.dataset.zip).P.files.get(img.dataset.f); if (f) img.src = URL.createObjectURL(new Blob([f])); } catch (e) {} });
-  el.querySelectorAll("a[data-id]").forEach(a => a.addEventListener("click", () => app.hooks.select(a.dataset.id, { fly: true })));
+  // jen detail v postranním panelu – bez přepnutí na mapu
+  el.querySelectorAll("a[data-id]").forEach(a => a.addEventListener("click", () => app.hooks.select(a.dataset.id)));
+  $("inSort")?.addEventListener("change", e => { setViewPref({ sort: e.target.value }); renderInbox(el, true); });
+  $("inOnlyNew")?.addEventListener("change", e => { setViewPref({ onlyNew: e.target.checked }); renderInbox(el, true); });
+  // mapky u nových stromů: nový strom + okolní stromy katalogu
+  for (const m of inMaps) m.remove(); inMaps = [];
+  el.querySelectorAll("[data-map]").forEach(box => {
+    const g = gl.find(x => x.tid === box.dataset.map); if (!g?.n || g.n.lat == null) { box.remove(); return; }
+    const m = L.map(box, { zoomControl: false, attributionControl: false, scrollWheelZoom: false }).setView([g.n.lat, g.n.lon], 17); inMaps.push(m);
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 }).addTo(m);
+    for (const t of app.trees) if (t.has && hav(g.n, t) < 0.4) L.circleMarker([t.lat, t.lon], { radius: 6, color: "#2b2a25", weight: 1, fillColor: t.obv ? ramp(R_OBV, t.obv / OBV_MAX) : NODATA, fillOpacity: .9 }).bindTooltip(`${esc(t.invLbl)} · ${esc(t.short)}`).addTo(m);
+    L.circleMarker([g.n.lat, g.n.lon], { radius: 8, color: "#fff", weight: 2.5, fillColor: "#2e8b57", fillOpacity: 1 }).bindTooltip("nový strom").addTo(m);
+    if (g.n.acc) L.circle([g.n.lat, g.n.lon], { radius: g.n.acc, color: "#2e8b57", weight: 1, fillOpacity: .08, interactive: false }).addTo(m);
+  });
+  el.querySelectorAll(".in-phi img").forEach(img => img.addEventListener("click", () => { const tr = img.closest("[data-rid]"), it = items.get(tr.dataset.rid); showPhoto(it, rec.get(it.r.id).photos[+img.closest("[data-pi]").dataset.pi]); }));
   if (ro) return;
-  const done = async () => { const S = await readState(); await tidyFiles(items, S); await renderInbox(el, true); app.hooks.inboxChanged?.(); };
-  const run = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (e) { console.error(e); toast("Nepodařilo se: " + esc(e.message || e), "err"); } await done(); };
-  // přidat (případně upravený) záznam do katalogu; u stromu založeného v terénu nejdřív samotný strom
-  const checkInv = r => { const inv = r.tree.new?.inv; if (!r.tree.new || app.byId[treeIdOf(r)] || !inv) return; const t = app.trees.find(x => String(x.inv) === String(inv));
-    if (t) throw new Error(`inv. č. ${inv} už má strom ${t.short} – změňte ho v Upravit`); };
-  const save = async it => {
-    const r = rec.get(it.r.id), tid = treeIdOf(r);
-    if (!app.byId[tid] && !r.tree.new) { const nt = [...items.values()].find(x => x.r.tree.new && treeIdOf(x.r) === tid && rec.has(x.r.id)); if (nt) { checkInv(rec.get(nt.r.id)); await applyRecord(rec.get(nt.r.id), nt.P.files); await markState([nt.r.id], "uloženo"); } }
-    checkInv(r); await applyRecord(r, it.P.files); await markState([it.r.id], "uloženo");
-    app.hooks.dataChanged?.(new Set([tid]), { keepDetail: true });
+  const done = async () => { const S = await readState(); await tidyFiles(items, S); await renderInbox(el, true); app.hooks.inboxChanged?.(); scheduleTgPack(); };
+  // chyby zadání (e.user) jen oznámit, ostatní i do konzole
+  const run = async (btn, fn) => { if (btn) btn.disabled = true; try { await fn(); } catch (e) { if (!e.user) console.error(e); toast((e.user ? "" : "Nepodařilo se: ") + esc(e.message || e), "err"); } await done(); };
+  const userErr = msg => Object.assign(new Error(msg), { user: true });
+  // akce s možností vrátit: uloží stav dotčených záznamů a nabídne „Zpět“
+  const undoable = async (btn, ids, fn, msg) => {
+    const before = await readState(), snap = Object.fromEntries(ids.map(id => [id, before[id] || null]));
+    await run(btn, fn);
+    toast(`${msg} <button class="btn sm" id="tUndo">Zpět</button>`, "undo");
+    $("tUndo")?.addEventListener("click", async () => { $("toast").className = "toast"; await setStates(snap); await unmoveFiles(ids); await done(); });
   };
+  const checkInv = r => { const inv = r.tree.new?.inv; if (!r.tree.new || app.byId[treeIdOf(r)] || !inv) return; const t = app.trees.find(x => String(x.inv) === String(inv));
+    if (t) throw userErr(`inv. č. ${inv} už má strom ${t.short} – změňte ho kliknutím na číslo`); };
+  const save = async it => { const r = rec.get(it.r.id); checkInv(r); await applyRecord(r, it.P.files); await markState([it.r.id], "uloženo"); };
+  const saveGroup = async g => {
+    if (!g.t && !g.nt && !app.byId[g.tid]) throw new Error(`strom ${g.label}: v katalogu není (byl smazán?) – pozorování můžete zahodit`);
+    for (const it of [g.nt, ...g.rows].filter(Boolean)) await save(it);
+  };
+  const groupOf = b => gl.find(x => x.tid === b.closest("[data-tid]").dataset.tid);
   const itOf = b => items.get(b.closest("[data-rid]").dataset.rid);
-  el.querySelectorAll("[data-save]").forEach(b => b.addEventListener("click", () => run(b, async () => { await save(itOf(b)); toast("Přidáno do katalogu."); })));
-  el.querySelectorAll("[data-discard]").forEach(b => b.addEventListener("click", () => run(b, async () => { await markState([itOf(b).r.id], "zahozeno"); toast("Zahozeno."); })));
   el.querySelectorAll("[data-savegroup]").forEach(b => b.addEventListener("click", () => run(b, async () => {
-    const g = gl.find(x => x.tid === b.closest("[data-tid]").dataset.tid), its = g.its.slice().sort((a, c) => (c.r.tree.new ? 1 : 0) - (a.r.tree.new ? 1 : 0));
-    for (const it of its) await save(it);
-    toast(`Přidáno do katalogu: ${plural(its.length, "pozorování", "pozorování", "pozorování")}.`);
+    const g = groupOf(b); await saveGroup(g); app.hooks.dataChanged?.(new Set([g.tid]), { keepDetail: true });
+    toast(g.nt ? `Strom č. ${esc(g.n.inv)} založen${g.rows.length ? `, ${plural(g.rows.length, "pozorování přidáno", "pozorování přidána", "pozorování přidáno")}` : ""}.` : `Přidáno do katalogu: ${plural(g.rows.length, "pozorování", "pozorování", "pozorování")}.`);
   })));
-  el.querySelectorAll("[data-edit]").forEach(b => b.addEventListener("click", () => {
-    const li = b.closest("[data-rid]"), it = itOf(b);
-    li.querySelector(".in-btns").remove();
-    li.querySelector(".in-body").insertAdjacentHTML("beforeend", `<form class="in-edit">${editFields(rec.get(it.r.id))}<span class="in-btns"><button class="btn sm primary">Uložit</button><button type="button" class="btn sm" data-cancel>Zrušit</button></span></form>`);
-    const form = li.querySelector("form");
-    form.querySelector("[data-cancel]").addEventListener("click", () => renderInbox(el, true));
-    // Uložit = jen uložit úpravu (čeká dál), do katalogu až tlačítkem Přidat do katalogu
-    form.addEventListener("submit", e => { e.preventDefault(); run(form.querySelector("button"), async () => { await markState([it.r.id], "upraveno", editedRecord(rec.get(it.r.id), form)); toast("Úprava uložena – do katalogu ji přidáte tlačítkem Přidat do katalogu."); }); });
+  $("inAddAll")?.addEventListener("click", async e => {
+    if (!await confirmBox(`Přidat do katalogu ${plural(nObs, "pozorování", "pozorování", "pozorování")} u ${plural(gl.length, "stromu", "stromů", "stromů")}${nNew ? `, z toho založit ${plural(nNew, "nový strom", "nové stromy", "nových stromů")}` : ""}?`, "Přidat vše")) return;
+    run(e.target, async () => {
+      const errs = [], ch = new Set();
+      for (const g of gl) { try { await saveGroup(g); ch.add(g.tid); } catch (err) { errs.push(err.message); } }
+      if (ch.size) app.hooks.dataChanged?.(ch, { keepDetail: true });
+      toast(errs.length ? `Přidáno ${ch.size} z ${gl.length} stromů. ${esc(errs.join("; "))}` : `Přidáno do katalogu: ${plural(ch.size, "strom", "stromy", "stromů")}.`, errs.length ? "err" : "");
+    });
+  });
+  el.querySelectorAll("[data-discardgroup]").forEach(b => b.addEventListener("click", async () => {
+    const g = groupOf(b);
+    if (!await confirmBox(g.nt ? `Zahodit nový strom „${esc(g.label)}“${g.rows.length ? ` i ${plural(g.rows.length, "jeho pozorování", "jeho pozorování", "jeho pozorování")}` : ""}?` : `Zahodit ${plural(g.its.length, "pozorování", "pozorování", "pozorování")} ke stromu ${esc(g.t ? g.t.invLbl + " · " : "")}${esc(g.label)}?`, "Zahodit", true)) return;
+    undoable(b, g.its.map(it => it.r.id), () => markState(g.its.map(it => it.r.id), "zahozeno"), "Zahozeno.");
+  }));
+  el.querySelectorAll("[data-discard]").forEach(b => b.addEventListener("click", () => { const id = itOf(b).r.id; undoable(b, [id], () => markState([id], "zahozeno"), "Pozorování zahozeno."); }));
+  el.querySelectorAll("[data-revert]").forEach(b => b.addEventListener("click", () => run(b, () => setStates({ [itOf(b).r.id]: null }))));
+  // nový strom je ve skutečnosti už evidovaný strom: pozorování k němu, založení stromu se zahodí
+  el.querySelectorAll("[data-assign]").forEach(b => b.addEventListener("click", () => {
+    const g = groupOf(b), target = app.byId[b.dataset.assign], ids = g.its.map(it => it.r.id);
+    undoable(b, ids, async () => {
+      const cur = await readState(), at = new Date().toISOString();
+      for (const it of g.rows) cur[it.r.id] = { st: "upraveno", by: app.user || null, at, rec: { ...rec.get(it.r.id), tree: { id: target.id } } };
+      cur[g.nt.r.id] = { st: "zahozeno", by: app.user || null, at, note: "přiřazeno ke stromu " + target.id };
+      await app.repo.writeFile(INBOX_DIR, STATE_FILE, new Blob([JSON.stringify(cur, null, 1)]));
+    }, `Přiřazeno ke stromu ${esc(target.invLbl)} · ${esc(target.short)}.`);
+  }));
+  // fotky u pozorování: změna druhu nebo smazání = úprava (pozorování jen s fotkami bez fotky se zahodí)
+  const photoEdit = async (b, fn) => {
+    const it = itOf(b), r = structuredClone(rec.get(it.r.id)), i = +b.closest("[data-pi]").dataset.pi;
+    fn(r, i);
+    if (/^photo_/.test(obsKind(rec.get(it.r.id)))) { if (!r.photos.length) return markState([it.r.id], "zahozeno"); r.kind = "photo_" + (r.photos[0].kind || "fruit"); }
+    await markState([it.r.id], "upraveno", r);
+  };
+  el.querySelectorAll("[data-phk]").forEach(s => s.addEventListener("change", () => run(s, () => photoEdit(s, (r, i) => { r.photos[i] = { ...r.photos[i], kind: s.value }; }))));
+  el.querySelectorAll("[data-phdel]").forEach(b => b.addEventListener("click", () => { const id = itOf(b).r.id; undoable(b, [id], () => photoEdit(b, (r, i) => { r.photos.splice(i, 1); }), "Fotka smazána."); }));
+  // úprava přímo v řádku: Enter nebo kliknutí jinam uloží, Esc zruší
+  const editInline = (host, it, fieldsHTML, build) => {
+    host.insertAdjacentHTML("beforeend", `<form class="in-edit">${fieldsHTML}</form>`);
+    const form = host.querySelector(".in-edit"), first = form.querySelector("input,textarea"); first?.focus(); first?.select?.();
+    let closed = false;
+    const finish = async ok => { if (closed) return; closed = true; if (!ok) return renderInbox(el, true); await run(null, async () => { const e = build(form); if (JSON.stringify(e) !== JSON.stringify(rec.get(it.r.id))) await markState([it.r.id], "upraveno", e); }); };
+    form.addEventListener("submit", e => { e.preventDefault(); finish(true); });
+    form.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); finish(false); } if (e.key === "Enter" && e.target.tagName === "TEXTAREA" && !e.shiftKey) { e.preventDefault(); finish(true); } });
+    form.addEventListener("focusout", () => setTimeout(() => { if (!form.contains(document.activeElement)) finish(true); }, 0));
+  };
+  const startEdit = tr => { if (tr.querySelector(".in-edit")) return; const it = items.get(tr.dataset.rid); tr.querySelector(".in-val").hidden = true;
+    editInline(tr.querySelector(".in-v"), it, editFields(rec.get(it.r.id)), form => editedRecord(rec.get(it.r.id), form)); };
+  el.querySelectorAll("[data-edit]").forEach(b => b.addEventListener("click", () => startEdit(b.closest("tr"))));
+  el.querySelectorAll(".in-val.in-click").forEach(v => v.addEventListener("click", () => startEdit(v.closest("tr"))));
+  // název a inv. č. nového stromu – kliknutím přímo v hlavičce
+  el.querySelectorAll("[data-ed].in-click").forEach(sp => sp.addEventListener("click", () => {
+    const g = groupOf(sp), it = g.nt, key = sp.dataset.ed; if (sp.closest(".in-name").querySelector(".in-edit")) return;
+    sp.hidden = true;
+    editInline(sp.parentElement, it, `<input name="${key}" value="${esc(key === "inv" ? g.n.inv : g.n.name)}" class="in-edin" style="width:${key === "inv" ? 70 : 240}px">`,
+      form => { const v = form.querySelector("input").value.trim(), r = structuredClone(rec.get(it.r.id));
+        if (key === "inv" && v) { // duplicitní inv. č. nejde zadat (ani číslo navržené jinému novému stromu)
+          const t = app.trees.find(x => String(x.inv) === v), o = [...rec.values()].find(x => x.id !== it.r.id && x.tree.new && String(x.tree.new.inv) === v);
+          if (t || o) throw userErr(`inv. č. ${v} už má ${t ? "strom " + t.short : "nový strom " + o.tree.new.name}`);
+        }
+        if (v) r.tree.new[key] = v; return r; });
   }));
 }
 export async function inboxCount() {

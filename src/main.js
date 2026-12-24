@@ -37,7 +37,7 @@ app.hooks.dataChanged = (changed, opts) => rebuild(changed, opts);
 let polling = null, scanning = false, lastScan = null;
 async function rescan(reason) {
   if (!app.repo || scanning) return;
-  scanning = true; setSync("busy", "kontroluji změny…");
+  scanning = true; setSync("busy", syncText()); // text se nemění (jen tečka) – hlavička neposkakuje
   try {
     const { changed, removed } = await app.repo.scan();
     if (app.repo.conflicts.length && !app.readOnly) {
@@ -55,7 +55,7 @@ async function rescan(reason) {
   } finally { scanning = false; }
 }
 const syncText = () => `${app.folderName}${app.readOnly ? " · jen pro čtení" : ""}${lastScan ? " · " + lastScan.toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" }) : ""}`;
-function setSync(cls, text) { const el = $("syncSt"); el.className = "syncst " + cls; el.innerHTML = `<i></i>${esc(text)}`; el.title = "Složka katalogu: " + app.folderName + (lastScan ? `\nNaposledy zkontrolováno ${lastScan.toLocaleString("cs-CZ")}` : "") + "\nKliknutím zkontrolujete změny"; }
+function setSync(cls, text) { const el = $("syncSt"); el.className = "syncst " + cls; el.innerHTML = `<i></i><span>${esc(text)}</span>`; el.title = "Složka katalogu: " + app.folderName + (lastScan ? `\nNaposledy zkontrolováno ${lastScan.toLocaleString("cs-CZ")}` : "") + "\nKliknutím zkontrolujete změny"; }
 
 /* ======================= SLOŽKA ======================= */
 async function openFolder(handle, { readOnly = false } = {}) {

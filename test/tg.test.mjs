@@ -112,3 +112,14 @@ test("dávky pod limitem velikosti", () => {
   assert.deepEqual(chunkBySize([5, 5, 5, 20, 1], x => x, 10), [[5, 5], [5], [20], [1]]);
   assert.deepEqual(chunkBySize([], x => x, 10), []);
 });
+
+test("strom založený v telefonu: vidět, dokud čeká; po zahození / smazání zmizí", async () => {
+  const { localTreeVisible } = await import("../src/core/field.js");
+  const r = { sent: "2026-12-24T10:00:00Z" }, id = "abc";
+  assert.equal(localTreeVisible({ sent: null }, { created: "2026-12-24T11:00:00Z", pending: [] }, id), true, "neodeslaný");
+  assert.equal(localTreeVisible(r, null, id), true, "bez balíčku");
+  assert.equal(localTreeVisible(r, { created: "2026-12-24T11:00:00Z" }, id), true, "starý balíček bez pending");
+  assert.equal(localTreeVisible(r, { created: "2026-12-24T09:00:00Z", pending: [] }, id), true, "balíček starší než odeslání");
+  assert.equal(localTreeVisible(r, { created: "2026-12-24T11:00:00Z", pending: [id] }, id), true, "čeká na kontrolu");
+  assert.equal(localTreeVisible(r, { created: "2026-12-24T11:00:00Z", pending: [] }, id), false, "zahozen nebo smazán");
+});

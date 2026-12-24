@@ -7,7 +7,7 @@ import { app, $, esc, toast, confirmBox, plural, ramp, R_OBV, OBV_MAX, NODATA, t
 import { kv } from "../core/idb.js";
 import { hav, newId, parseCirc } from "../core/model.js";
 import { zipFiles } from "../core/zip.js";
-import { OBS, OBS_ACTIONS, obsKind, obsValue, derivedId, sizesFrom } from "../core/field.js";
+import { OBS, OBS_ACTIONS, obsKind, obsValue, derivedId, sizesFrom, localTreeVisible } from "../core/field.js";
 import { processImage } from "./photos.js";
 import L from "leaflet";
 import jsQR from "jsqr";
@@ -129,7 +129,7 @@ function allTrees() {
   const trees = PACK ? [...PACK.trees] : [], ids = new Set(trees.map(t => t.id));
   for (const r of RECS) if (obsKind(r) === "newtree") {
     const id = derivedId(r.id, "tree", 10), n = r.tree.new;
-    if (!ids.has(id)) { ids.add(id); trees.push({ id, inv: null, short: n.name, lat: n.lat, lon: n.lon, local: true }); }
+    if (!ids.has(id) && localTreeVisible(r, PACK, id)) { ids.add(id); trees.push({ id, inv: null, short: n.name, lat: n.lat, lon: n.lon, local: true }); }
   }
   return trees;
 }
