@@ -384,7 +384,7 @@ await page.$eval("#insCW", e => { e.value = ""; e.dispatchEvent(new Event("chang
 check("poznatky: filtr vlastnosti plodů", (await page.$$eval("#insFruit .ins-scroll", s => s[s.length - 1].querySelectorAll("tr[data-sel]").length)) < 12);
 check("poznatky: změna pásma přepočítá", (await page.$$eval("#insElev tr[data-alt]", a => a.length)) <= 5);
 await page.evaluate(() => window.oskeruse.hooks.setArea(window.oskeruse.trees.find(t => t.zone && t.zone !== "mimo husté oblasti").zone)); await new Promise(r => setTimeout(r, 300));
-check("poznatky: reagují na filtr", (await page.$eval("#insNote", e => e.textContent)).includes("vybraných filtrem"));
+{ const note = await page.$eval("#insNote", e => e.textContent); check("poznatky: nezávislé na filtru vlevo", /ze všech \d+ evidovaných/.test(note) && !note.includes("vybraných filtrem"), note.slice(0, 60)); }
 await page.click("#fReset");
 }
 

@@ -2,7 +2,7 @@
 //   1) přírůstek obvodu a odhad stáří   2) obnova hustých oblastí (věková skladba)   3) vliv nadmořské výšky
 //   4) stanoviště: kde oskeruše rostou ve srovnání s okolím   5) vlastnosti plodů z poznámek
 import { app, $, esc, fmt1, plural, svgEl, ramp, R_ALT, toast } from "./util.js";
-import { filtered, setArea, showTab, select, fitAll } from "./catalog.js";
+import { setArea, showTab, select, fitAll } from "./catalog.js";
 import { fetchSite } from "../core/site.js";
 import { fruitTraits, fruitScore, TRAITS, RIPE_ORDER, ripeLabel1 } from "../core/fruit.js";
 
@@ -523,9 +523,9 @@ function renderClim(T) {
 
 /* ======================= CELEK ======================= */
 export function renderInsights() {
-  const T = filtered().filter(t => !t.archived), total = app.trees.filter(t => !t.archived).length;
-  $("insNote").innerHTML = (T.length === total ? `Počítáno ze všech ${total} evidovaných stromů.` : `Počítáno z <b>${T.length}</b> stromů vybraných filtrem vlevo (z ${total}).`) +
-    ` Přepočítává se samo při každé změně v katalogu.`;
+  // Poznatky jsou nezávislé na filtru v postranním panelu – vždy celý katalog
+  const T = app.trees.filter(t => !t.archived);
+  $("insNote").innerHTML = `Počítáno ze všech ${T.length} evidovaných stromů (filtr vlevo se tu neuplatňuje). Přepočítává se samo při každé změně v katalogu.`;
   $("insYoungT").value = S.youngT; $("insOldT").value = S.oldT; $("insGap").value = S.gap;
   // vykreslují se jen rozbalené oddíly – sbalené se dopočítají až při rozbalení
   for (const d of document.querySelectorAll("#vIns details.ins-sec")) if (d.open) SECTIONS[d.dataset.k](T);
@@ -543,7 +543,7 @@ export function initInsights() {
   // srovnávací body mohly přijít přes Syncthing – při otevření záložky se načtou znovu
   document.querySelector('.tab[data-v="vIns"]').addEventListener("click", () => { if (!FILL.running) BG = undefined; }, true);
   for (const d of secs()) d.addEventListener("toggle", () => {
-    if (d.open) SECTIONS[d.dataset.k](filtered().filter(t => !t.archived));
+    if (d.open) SECTIONS[d.dataset.k](app.trees.filter(t => !t.archived));
     else $(d.querySelector("div[id]").id).replaceChildren(); // sbalený oddíl nedrží zastaralý obsah
     syncToggleAll();
   });
