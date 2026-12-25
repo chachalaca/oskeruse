@@ -6,7 +6,7 @@ import { app, $, esc, derive, toast, modal } from "./ui/util.js";
 import { Repo } from "./core/repo.js";
 import { kv, idbCache } from "./core/idb.js";
 import { dirFromFileList } from "./core/filelist-dir.js";
-import { initCatalog, refreshCatalog, renderDetail, renderCurrentTab, select, fitAll } from "./ui/catalog.js";
+import { initCatalog, refreshCatalog, renderDetail, renderCurrentTab, select, fitAll, initFilterState } from "./ui/catalog.js";
 import { initLightbox, forgetPhotoURLs } from "./ui/photos.js";
 import { openTreeForm, markGone } from "./ui/edit.js";
 import { initOrchards, refreshOrchardOptions } from "./ui/orchard.js";
@@ -95,7 +95,7 @@ async function openFolder(handle, { readOnly = false } = {}) {
 let viewStarted = false;
 function startView() {
   if (viewStarted) return; viewStarted = true;
-  fitAll();
+  initFilterState(); fitAll();
   const h = decodeURIComponent((location.hash.match(/strom=([^&]+)/) || [])[1] || "");
   if (h && app.byId[h]) setTimeout(() => select(h, { fly: true }), 300);
 }

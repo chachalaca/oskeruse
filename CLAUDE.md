@@ -12,6 +12,7 @@ Celý end-to-end test trvá ~2,5 min – **nespouštěj ho po každé drobné zm
 | `tools/*.mjs` | `--dry-run` nástroje nad kopií dat; unit testy jen pokud nástroj sahá na `src/core` |
 | `src/ui/catalog.js`, `util.js` (seznam, detail, hledání) | `E2E_ONLY=detail,strom` |
 | `src/ui/edit.js` (formulář stromu, názvy) | `E2E_ONLY=strom` |
+| `src/ui/filters.js`, postranní panel (filtry, uložené filtry) | `E2E_ONLY=filtry` |
 | `src/ui/orchard.js` (sady) | `E2E_ONLY=sady` |
 | `src/ui/insights.js` (tabulka, přehled, poznatky) | `E2E_ONLY=poznatky` |
 | `src/ui/check.js`, `review.js`, `photos.js` (Kontrola dat, plody) | `E2E_ONLY=kontrola` |
@@ -22,7 +23,7 @@ Celý end-to-end test trvá ~2,5 min – **nespouštěj ho po každé drobné zm
 Před e2e vždy `npm run build` (test běží nad `dist/`). Příklad:
 `npm run build && E2E_ONLY=detail,strom node test/e2e.mjs data`
 
-- Sekce: `cache · detail · sady · strom · poznatky · kontrola · teren` (seznam v `test/e2e.mjs`); načtení
+- Sekce: `cache · detail · sady · strom · filtry · poznatky · kontrola · teren` (seznam v `test/e2e.mjs`); načtení
   katalogu a kontrola hlavičky běží vždy. Více sekcí se odděluje čárkou.
 - Celou sadu (bez `E2E_ONLY`) spusť jen při rozsáhlé změně napříč aplikací nebo když o to uživatel požádá.
 - V odpovědi uveď, které testy proběhly.

@@ -32,25 +32,13 @@
 <div class="app">
   <aside>
     <div class="search">
-      <input id="q" type="search" placeholder="Hledat název, inv. č., poznámku…">
-      <select id="sort">
-        <option value="inv">dle inv. č.</option>
-        <option value="name">dle názvu</option>
-        <option value="obv">dle obvodu</option>
-        <option value="alt">dle nadm. výšky</option>
-        <option value="h">dle výšky stromu</option>
-        <option value="lon">západ → východ</option>
-        <option value="ripe">dle doby zrání</option>
-        <option value="upd">naposledy změněné</option>
-      </select>
+      <div class="qwrap"><input id="q" type="text" placeholder="Hledat strom, inv. č., místo…" autocomplete="off" spellcheck="false" title="Hledá v názvu, inv. č., doplňujícím a dřívějším názvu, místě a poznámce (bez ohledu na diakritiku). Klávesa / sem skočí.">
+        <button id="qClear" class="qclear" title="Vymazat hledání (Esc)" hidden>✕</button><div id="qSug" class="qsug" hidden></div></div>
     </div>
+    <div class="sortrow"><label for="sort">Řadit seznam</label><div class="sortw"><select id="sort"></select><button id="sortDir" class="btn icon" type="button">↑</button></div></div>
     <div class="filters">
-      <label class="full" title="Husté oblasti stromů (aspoň 5 stromů v okruhu 300 m)">Oblast<select id="fArea"><option value="">všechny oblasti</option></select></label>
-      <label>Typ<select id="fTyp"><option value="">všechny</option></select></label>
-      <label>Zrání<select id="fRipe"><option value="">jakékoli</option><option value="0-26">do kon. VIII.</option><option value="27-27">zač. IX.</option><option value="28-28">pol. IX.</option><option value="29-29">kon. IX.</option><option value="30-32">X.</option><option value="33-99">XI. a později</option><option value="-">neuvedeno</option></select></label>
-      <label class="full">Obvod kmene (cm)<span class="rng"><input id="fObvMin" type="number" placeholder="od" min="0" step="10"><input id="fObvMax" type="number" placeholder="do" min="0" step="10"></span></label>
-      <label class="full">Nadmořská výška (m)<span class="rng"><input id="fAltMin" type="number" placeholder="od" step="10"><input id="fAltMax" type="number" placeholder="do" step="10"></span></label>
-      <div class="fchips" id="fFlags"></div>
+      <div class="ftools"><button class="btn" id="fOpen" title="Nastavit filtry">⚙︎ Filtry</button><select id="fSaved" title="Osobní uložené filtry"></select></div>
+      <div class="fchips2" id="fChips" hidden></div>
       <div class="fcount"><span id="fCount"></span><button class="btn reset" id="fReset" data-reset>✕ Zrušit filtry</button></div>
     </div>
     <ul id="list"></ul>
@@ -115,6 +103,7 @@
       <div class="scrollv" id="overWrap">
         <h3>Souhrn</h3>
         <p class="note" id="overNote"></p>
+        <div class="over-cmp" id="overCmp" hidden></div>
         <div class="kpis" id="kpis"></div>
         <div class="charts">
           <figure><h3>Obvod kmene</h3><p class="note">Počet stromů podle posledního změřeného obvodu (u vícekmenů ekvivalentní obvod), třídy po 25 cm.</p><svg id="cObv"></svg></figure>

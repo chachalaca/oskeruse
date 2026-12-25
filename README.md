@@ -174,6 +174,7 @@ Výsledná složka `data/` je počáteční obsah sdílené složky katalogu –
 | `src/core/idb.js` | mezipaměť načtených souborů a nastavení v IndexedDB |
 | `src/core/site.js` | stanovištní údaje z veřejných služeb (ČÚZK, ČGS, MZe, Open-Meteo) |
 | `src/ui/catalog.js` | seznam, filtry, mapa (i husté oblasti), oblasti, grafy, tabulka, detail stromu |
+| `src/ui/filters.js` | filtry: ~40 kritérií v dialogu (Kde, Strom, Plody, Stanoviště, Záznamy, Výsadby) s živými počty, „není“, štítky aktivních filtrů, filtr v adrese (`#…&f=…`), **osobní uložené filtry** v prohlížeči (`localStorage`, výchozí ★) |
 | `src/core/clusters.js` | husté oblasti stromů (DBSCAN, obrysy); **oblasti** v katalogu = husté oblasti s výchozím nastavením (5 stromů / 300 m, sloučení pod 400 m), název z nejčastějších míst (≥ 20 % stromů); pole Lokalita zůstává u stromu jako název místa |
 | `src/ui/orchard.js` | sady: plán (jen k prohlížení), genotypy, grafy |
 | `tools/README.md` | postup importu (WhatsApp, fotky, pozorování plodů, Ke kontrole) a doplňování stanoviště |

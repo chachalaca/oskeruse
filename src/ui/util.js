@@ -52,6 +52,7 @@ export function derive(rec) {
   t.fruitW = wavg("weight", "weightN"); t.fruitSugar = wavg("sugar", "_"); t.fruitWidth = wavg("width", "sizeN"); t.fruitLen = wavg("length", "sizeN");
   // hledá se i v dlouhém názvu (nezobrazuje se), doplňujícím názvu a dřívějších názvech
   t.search = [t.invLbl, t.short, t.name, t.sub, ...t.former, t.note, t.area].filter(Boolean).join(" ").toLowerCase();
+  t.searchN = t.search.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); // hledání bez ohledu na diakritiku
   return t;
 }
 export function fmtGPS(t) { return `${t.lat.toFixed(7)}N, ${t.lon.toFixed(7)}E`; }

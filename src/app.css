@@ -548,3 +548,67 @@ table.tbl tr.gone td{background:#faf3ef}
 .z-tblwrap{margin-bottom:8px}
 .z-tblwrap table{width:100%}
 .z-grid{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+/* filtry: postranní panel */
+.ftools{display:flex;gap:6px;align-items:center}
+.ftools #fOpen{flex:0 0 auto}
+.ftools #fSaved{flex:1;min-width:0}
+.fbadge{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:#fff;font-size:11px;line-height:18px;text-align:center;margin-left:2px}
+.fchips2{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.fchips2[hidden]{display:none}
+.achip{border:1px solid #e3c9bb;background:#f8ece4;color:#6b3a22;border-radius:12px;padding:2px 8px;font-size:11.5px;cursor:pointer;text-align:left}
+.achip b{font-weight:700;margin-left:2px;opacity:.7}
+.achip:hover{background:#f1dccf}
+/* filtry: dialog */
+.fdlg{max-height:70vh;overflow:auto}
+.fgrp{border-top:1px solid var(--line);padding:6px 0}
+.fgrp summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none}
+.fgrp summary::-webkit-details-marker{display:none}
+.fgrp summary h4{margin:4px 0;font:600 15px var(--serif)}
+.fg-n{font-size:11.5px;color:var(--accent);font-weight:600}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px 14px;margin:4px 0 6px}
+.fc{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--panel)}
+.fc.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.fc-h{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-bottom:4px}
+.fc-n{margin-left:auto;font-size:11.5px;color:var(--accent);font-weight:600}
+.fc-not{font-size:11.5px;color:var(--muted);display:inline-flex;align-items:center;gap:3px}
+.fc-x{border:0;background:none;cursor:pointer;color:var(--muted);padding:0 2px}
+.fc-b .rng{display:inline-flex;gap:6px}
+.fc-b .rng input,.fc-b .rng select{width:96px}
+.fopts{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:12px}
+.fopts.long{max-height:150px;overflow:auto;flex-direction:column;flex-wrap:nowrap}
+.fopt{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.fopt i{font-style:normal;color:var(--muted);font-size:11px}
+.fopt.zero{opacity:.45}
+.fsearch{width:100%;margin-bottom:4px;font-size:12px}
+.seg{display:inline-flex;gap:10px;font-size:12px}
+.seg label{display:inline-flex;align-items:center;gap:3px}
+.filters > *{grid-column:1/-1}
+/* hledání a řazení */
+.qwrap{position:relative;flex:1;min-width:0;display:flex}
+.qwrap input{flex:1;padding-right:26px !important}
+.qclear{position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--muted);cursor:pointer;font-size:13px;padding:2px 5px}
+.qclear[hidden]{display:none}
+.qsug{position:absolute;left:0;right:-130px;top:calc(100% + 4px);z-index:1200;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:4px;max-height:420px;overflow:auto}
+.qsug[hidden]{display:none}
+.qs{display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:6px;cursor:pointer;font-size:12.5px}
+.qs.on,.qs:hover{background:#f4e2d6}
+.qs-t{min-width:0;display:flex;flex-direction:column}
+.qs-t i{color:var(--muted)}
+.qs-t small{color:var(--muted);font-size:11px}
+.qs-ic{width:22px;text-align:center;color:var(--accent);font-size:15px}
+.qs-foot{font-size:10.5px;color:var(--muted);padding:4px 7px 2px;border-top:1px solid var(--line);margin-top:3px}
+.sortw{display:flex;gap:2px;flex:0 0 auto}
+.search .sortw select{flex:0 0 128px;width:128px}
+.sortw .btn.icon{padding:4px 8px;min-width:30px}
+#list li.grp{cursor:default;font:600 13px var(--serif);color:var(--accent);padding:10px 8px 2px;border-bottom:1px solid var(--line);border-radius:0}
+#list li.grp:hover{background:none}
+#list li.grp span{font:400 11px var(--sans);color:var(--muted);margin-left:4px}
+#list .meta .sv{color:var(--ink);font-weight:600}
+.sortrow{display:flex;align-items:center;gap:8px;padding:0 12px 8px;font-size:12.5px}
+.sortrow label{color:var(--muted);white-space:nowrap}
+.sortrow .sortw{flex:1;min-width:0}
+.sortrow select{flex:1;min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;font:inherit}
+.qsug{right:0}
+.over-cmp{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:12.5px;margin:4px 0 10px;padding:8px 10px;background:#f6efe3;border:1px solid var(--line);border-radius:8px}
+.over-cmp[hidden]{display:none}
+.kpi .kcmp{display:block;font-size:11px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

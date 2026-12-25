@@ -8,11 +8,11 @@ import { denseAreas, DENS, zonesFor, OUTSIDE } from "../core/clusters.js";
 import { openZone, renderZone } from "./zone.js";
 import { ageClass, ageLimits } from "./insights.js";
 import { ripeLabel1 } from "../core/fruit.js";
+import { initSearch } from "./search.js";
+import { treesForState, savedList, FS, passes, anyActive, renderChips, openFilters, renderSaved, stateToHash, stateFromHash, defaultSaved, applySaved } from "./filters.js";
 
 let ALT_MIN = 150, ALT_MAX = 500, Y_MIN = 2000, Y_MAX = 2026, AREAS = {}, ZONES = [];
 let FILT = [];
-const F = { q: "", area: "", typ: "", flags: new Set(), obvMin: null, obvMax: null, altMin: null, altMax: null };
-const FLAGS = [["pojmenovaná", "pojmenované"], ["památná", "památné"], ["mladá", "mladé"], ["poškozená", "poškozené"], ["zaniklá", "zaniklé"], ["nogps", "bez GPS"], ["remeas", "opakovaně měřené"], ["poly", "polykormon / vícekmen"], ["photos", "s fotkou"], ["fruit", "s fotkou plodů"], ["archived", "vyřazené"]];
 
 /* ======================= DATA → POHLED ======================= */
 export function refreshCatalog() {
@@ -26,15 +26,6 @@ export function refreshCatalog() {
   const YEARS = T.map(t => t.lastYear).filter(Boolean); Y_MIN = YEARS.length ? Math.min(...YEARS) : 2000; Y_MAX = YEARS.length ? Math.max(...YEARS) : 2026;
   if (Y_MAX === Y_MIN) Y_MAX = Y_MIN + 1;
   $("sAll").textContent = T.length; $("sLoc").textContent = ZONES.length; $("sOrch").textContent = app.orchards.filter(o => !o.archived).length;
-  // volby filtrů (zachová vybranou hodnotu)
-  const fa = $("fArea"), cur = fa.value;
-  const zn = Object.keys(AREAS).filter(a => a !== OUTSIDE).sort((a, b) => a.localeCompare(b, "cs"));
-  fa.innerHTML = `<option value="">všechny oblasti</option>` + [...zn, ...(AREAS[OUTSIDE] ? [OUTSIDE] : [])].map(a => `<option value="${esc(a)}">${esc(a)} (${AREAS[a].length})</option>`).join("");
-  fa.value = AREAS[cur] ? cur : "";
-  const typCount = {}; T.forEach(t => typCount[t.typ || ""] = (typCount[t.typ || ""] || 0) + 1);
-  const ft = $("fTyp"), ct = ft.value;
-  ft.innerHTML = `<option value="">všechny</option>` + Object.entries(typCount).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<option value="${esc(k || "-")}">${esc(k ? `${k} – ${parseHabitat(k).label}` : "neuvedeno")} (${n})</option>`).join("");
-  ft.value = [...ft.options].some(o => o.value === ct) ? ct : "";
   applyFilters(false);
 }
 
@@ -50,66 +41,70 @@ export function colorOf(t, mode) {
 }
 
 /* ======================= FILTRY ======================= */
-function passes(t) {
-  if (t.archived && !F.flags.has("archived")) return false;
-  if (F.q && !F.q.split(/\s+/).every(w => t.search.includes(w))) return false;
-  if (F.area && t.zone !== F.area) return false;
-  if (F.typ && (F.typ === "-" ? t.typ : t.typ !== F.typ)) return false;
-  if (F.ripe) { if (F.ripe === "-") { if (t.ripe) return false; } else { const [a, b] = F.ripe.split("-").map(Number); if (!t.ripe || (t.ripe.to ?? t.ripe.from) < a || t.ripe.from > b) return false; } }
-  for (const f of F.flags) {
-    if (f === "archived") { if (!t.archived) return false; continue; }
-    if (f === "nogps") { if (t.has) return false; continue; }
-    if (f === "remeas") { if (t.growth == null) return false; continue; }
-    if (f === "poly") { if (t.poly !== true) return false; continue; }
-    if (f === "photos") { if (!t.photos.length) return false; continue; }
-    if (f === "fruit") { if (!t.photos.some(p => p.kind === "fruit")) return false; continue; }
-    if (f === "zaniklá") { if (!t.st.includes("zaniklá") && !t.st.includes("nenalezena")) return false; continue; }
-    if (!t.st.includes(f)) return false;
-  }
-  if (F.obvMin != null && !(t.obv >= F.obvMin)) return false;
-  if (F.obvMax != null && !(t.obv <= F.obvMax)) return false;
-  if (F.altMin != null && !(t.alt >= F.altMin)) return false;
-  if (F.altMax != null && !(t.alt <= F.altMax)) return false;
-  return true;
-}
-const numOrNull = v => v === "" ? null : +v;
-function resetFilters() {
-  ["q", "fObvMin", "fObvMax", "fAltMin", "fAltMax"].forEach(id => $(id).value = ""); $("fArea").value = ""; $("fTyp").value = ""; $("fRipe").value = ""; F.flags.clear();
-  document.querySelectorAll(".fchip").forEach(b => b.classList.remove("on"));
-  Object.assign(F, { q: "", area: "", typ: "", obvMin: null, obvMax: null, altMin: null, altMax: null }); applyFilters(true);
-}
+// kritéria, dialog a uložené filtry: ./filters.js
+function resetFilters() { FS.q = ""; FS.c = {}; $("q").value = ""; $("qClear").hidden = true; applyFilters(true); }
 export const filtered = () => FILT;
-export function setArea(a) { $("fArea").value = a; F.area = a; applyFilters(true); }
+export function setArea(a) { FS.c.zone = { in: [a] }; applyFilters(true); }
+export function setFilter(k, v) { FS.c[k] = v; applyFilters(true); }
+// adresa: #strom=…&f=… (výběr stromu a filtr)
+let hashReady = false; // adresa se přepisuje až po přečtení odkazu při startu
+export function writeHash() {
+  if (!hashReady) return;
+  const h = [app.sel ? "strom=" + encodeURIComponent(app.sel) : "", stateToHash()].filter(Boolean).join("&");
+  try { history.replaceState(null, "", h ? "#" + h : location.pathname + location.search); } catch (e) {}
+}
 export function applyFilters(fit) {
-  FILT = app.trees.filter(passes);
-  const total = app.trees.filter(t => !t.archived).length;
-  const active = F.q || F.area || F.typ || F.flags.size || F.obvMin != null || F.obvMax != null || F.altMin != null || F.altMax != null;
+  FILT = app.trees.filter(t => passes(t));
+  const total = app.trees.filter(t => !t.archived).length, active = anyActive();
   $("fCount").textContent = active ? `vybráno ${FILT.length} z ${total}` : `${total} stromů`;
   document.querySelectorAll("[data-reset]").forEach(b => { b.disabled = !active; b.title = active ? "Zrušit všechny filtry" : "Žádný filtr není aktivní"; });
+  renderChips(); writeHash();
   renderList(); drawMarkers(); renderCurrentTab();
   if (fit) fitFiltered();
 }
 
 /* ======================= SEZNAM ======================= */
+// řazení: [popis, hodnota, přirozený směr (1 = vzestupně), co ukázat v řádku seznamu]; chybějící hodnoty vždy na konci
+const dmy = iso => { const d = new Date(iso); return isNaN(d) ? "" : `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}`; };
 const SORTS = {
-  inv: (a, b) => (a.invNum ?? 1e9) - (b.invNum ?? 1e9) || a.invLbl.localeCompare(b.invLbl) || a.short.localeCompare(b.short, "cs"),
-  name: (a, b) => a.short.localeCompare(b.short, "cs"),
-  obv: (a, b) => (b.obv || -1) - (a.obv || -1),
-  alt: (a, b) => (b.alt ?? -1) - (a.alt ?? -1),
-  h: (a, b) => (b.h ?? -1) - (a.h ?? -1),
-  lon: (a, b) => (a.lon ?? 99) - (b.lon ?? 99),
-  upd: (a, b) => (b.rec.updated || "").localeCompare(a.rec.updated || ""),
-  ripe: (a, b) => (a.ripe ? a.ripe.from + (a.ripe.to ?? a.ripe.from) : 1e9) - (b.ripe ? b.ripe.from + (b.ripe.to ?? b.ripe.from) : 1e9),
+  inv: ["inv. č.", t => t.invNum, 1],
+  name: ["název", t => t.short, 1],
+  zone: ["oblasti", t => t.zone && t.zone !== OUTSIDE ? t.zone : null, 1],
+  obv: ["obvodu", t => t.obv, -1],
+  alt: ["nadm. výšky", t => t.alt, -1],
+  h: ["výšky stromu", t => t.h, -1, t => `výška ${fmtN(t.h)} m`],
+  growth: ["přírůstku", t => t.growth, -1, t => `přírůstek ${fmt1(t.growth)} cm/rok`],
+  fw: ["hmotnosti plodu", t => t.fruitW, -1, t => `plod ${fmt1(t.fruitW)} g`],
+  sugar: ["cukernatosti", t => t.fruitSugar, -1, t => `cukr ${fmt1(t.fruitSugar)} °Bx`],
+  ripe: ["doby zrání", t => t.ripe ? t.ripe.from + (t.ripe.to ?? t.ripe.from) / 100 : null, 1, t => `zraje ${t.zr}`],
+  last: ["posledního měření", t => t.lastYear, -1, t => `měřeno ${t.lastYear}`],
+  upd: ["poslední změny", t => t.rec.updated || null, -1, t => `změněno ${dmy(t.rec.updated)}`],
+  lon: ["polohy (západ → východ)", t => t.has ? t.lon : null, 1],
 };
 let listLimit = 250;
+let sortDir = 1; // 1 = přirozený směr, -1 = obrácený
+function sortCmp(k) {
+  const [, get, nat] = SORTS[k] || SORTS.inv, d = nat * sortDir;
+  return (a, b) => { const x = get(a), y = get(b); if (x == null || y == null) return (x == null) - (y == null);
+    return (typeof x === "string" ? x.localeCompare(y, "cs") : x - y) * d || (a.invNum ?? 1e9) - (b.invNum ?? 1e9); };
+}
+function syncSortUi() {
+  const k = $("sort").value, nat = (SORTS[k] || SORTS.inv)[2] * sortDir, str = k === "name" || k === "zone";
+  $("sortDir").textContent = nat > 0 ? "↑" : "↓";
+  $("sortDir").title = `Obrátit pořadí (teď ${str ? (nat > 0 ? "A → Z" : "Z → A") : nat > 0 ? "od nejmenšího" : "od největšího"})`;
+  try { localStorage.setItem("osk-sort", JSON.stringify({ k, d: sortDir })); } catch (e) {}
+}
 export function renderList() {
-  const arr = [...FILT].sort(SORTS[$("sort").value]);
-  const mode = $("colorBy").value;
+  const k = $("sort").value, arr = [...FILT].sort(sortCmp(k)), meta = (SORTS[k] || [])[3], get = (SORTS[k] || SORTS.inv)[1];
+  const mode = $("colorBy").value; let lastGrp = null;
   $("list").innerHTML = arr.slice(0, listLimit).map(t => {
     const c = colorOf(t, mode);
-    return `<li data-id="${t.id}" class="${app.sel === t.id ? "active" : ""}${t.archived ? " arch" : ""}">
+    // u řazení podle oblasti nadpisy skupin
+    let head = ""; if (k === "zone") { const g = t.zone || OUTSIDE; if (g !== lastGrp) { lastGrp = g; head = `<li class="grp">${esc(g)} <span>${AREAS[g] ? AREAS[g].filter(x => FILT.includes(x)).length : ""}</span></li>`; } }
+    const sv = meta && get(t) != null ? `<b class="sv">${esc(meta(t))}</b> · ` : "";
+    return `${head}<li data-id="${t.id}" class="${app.sel === t.id ? "active" : ""}${t.archived ? " arch" : ""}">
     <span class="dot" style="background:${c};color:${txtOn(c)}">${esc(t.invLbl.length > 4 ? t.invLbl.replace(/\s/g, "") : t.invLbl)}</span>
-    <span style="min-width:0"><div class="nm">${esc(t.short)}${t.sub ? ` <span class="sub">${esc(t.sub)}</span>` : ""}</div><div class="meta">${t.alt != null ? t.alt + " m n. m." : "výška ?"} · ${obvStr(t)}${t.has ? "" : " · bez GPS"}</div></span>${t.photos.length ? `<span class="cam" title="Počet fotografií">📷 ${t.photos.length}</span>` : ""}</li>`;
+    <span style="min-width:0"><div class="nm">${esc(t.short)}${t.sub ? ` <span class="sub">${esc(t.sub)}</span>` : ""}</div><div class="meta">${sv}${t.alt != null ? t.alt + " m n. m." : "výška ?"} · ${obvStr(t)}${t.has ? "" : " · bez GPS"}</div></span>${t.photos.length ? `<span class="cam" title="Počet fotografií">📷 ${t.photos.length}</span>` : ""}</li>`;
   }).join("") +
     (arr.length > listLimit ? `<li class="more" data-more="1">… a dalších ${arr.length - listLimit} – zobrazit vše</li>` : "") + (arr.length ? "" : `<li class="more">Filtru neodpovídá žádný strom.</li>`);
 }
@@ -272,17 +267,22 @@ const AX = "#6f6a5e", GRID = "#eee6d6";
 function histogram(svg, vals, step, lo, hi, colorFn, unit, opts = {}) {
   const W = 520, H = 250, l = 40, r = 10, t = 10, b = 34; svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = "";
   const lab = opts.lab || (v => String(+v.toFixed(2)).replace(".", ","));
-  if (!vals.length) { svgEl("text", { x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 12, fill: "#9a937f" }, svg).textContent = "ve výběru zatím žádná data"; return; }
+  if (!vals.length && !(opts.cmp && opts.cmp.length)) { svgEl("text", { x: W / 2, y: H / 2, "text-anchor": "middle", "font-size": 12, fill: "#9a937f" }, svg).textContent = "ve výběru zatím žádná data"; return; }
   const nb = Math.max(1, Math.round((hi - lo) / step)), bins = [...Array(nb)].map((_, i) => ({ x: lo + i * step, n: 0, ts: [] }));
   vals.forEach(([v, tr]) => { let i = Math.floor((v - lo) / step + 1e-9); i = Math.max(0, Math.min(bins.length - 1, i)); bins[i].n++; bins[i].ts.push(tr); });
-  const maxN = Math.max(1, ...bins.map(b => b.n)), nice = maxN <= 10 ? 2 : maxN <= 40 ? 10 : maxN <= 100 ? 20 : 50, top = Math.ceil(maxN / nice) * nice;
+  // srovnání (opts.cmp = hodnoty srovnávací skupiny): osa v procentech, srovnání jako přerušovaný obrys
+  const cmp = opts.cmp, pctMode = !!cmp, cb = pctMode ? bins.map(() => 0) : null;
+  if (pctMode) cmp.forEach(v => { let i = Math.floor((v - lo) / step + 1e-9); i = Math.max(0, Math.min(bins.length - 1, i)); cb[i]++; });
+  const val = (n, i) => pctMode ? n / Math.max(1, vals.length) * 100 : n, cval = i => cb[i] / Math.max(1, cmp.length) * 100;
+  const maxN = Math.max(1, ...bins.map((bn, i) => Math.max(val(bn.n), pctMode ? cval(i) : 0))), nice = maxN <= 10 ? 2 : maxN <= 40 ? 10 : maxN <= 100 ? 20 : 50, top = Math.ceil(maxN / nice) * nice;
   const Y = n => t + (1 - n / top) * (H - t - b);
-  for (let n = 0; n <= top; n += nice) { svgEl("line", { x1: l, x2: W - r, y1: Y(n), y2: Y(n), stroke: n ? GRID : "#cfc6b0" }, svg); const tx = svgEl("text", { x: l - 6, y: Y(n) + 4, "text-anchor": "end", "font-size": 11, fill: AX }, svg); tx.textContent = n; }
+  for (let n = 0; n <= top; n += nice) { svgEl("line", { x1: l, x2: W - r, y1: Y(n), y2: Y(n), stroke: n ? GRID : "#cfc6b0" }, svg); const tx = svgEl("text", { x: l - 6, y: Y(n) + 4, "text-anchor": "end", "font-size": 11, fill: AX }, svg); tx.textContent = pctMode ? n + " %" : n; }
   const bw = (W - l - r) / bins.length, every = Math.max(1, Math.round(nb / (opts.cat ? 7 : 10)));
   bins.forEach((bn, i) => {
-    const x = l + i * bw; if (bn.n) { const y = Y(bn.n); svgEl("path", { d: `M${x + 1},${Y(0)}V${y + 3}a3,3 0 0 1 3,-3H${x + bw - 4}a3,3 0 0 1 3,3V${Y(0)}Z`, fill: colorFn(bn.x + step / 2) }, svg); }
+    const x = l + i * bw; if (bn.n) { const y = Y(val(bn.n)); svgEl("path", { d: `M${x + 1},${Y(0)}V${y + 3}a3,3 0 0 1 3,-3H${x + bw - 4}a3,3 0 0 1 3,3V${Y(0)}Z`, fill: colorFn(bn.x + step / 2) }, svg); }
+    if (pctMode && cb[i]) svgEl("path", { d: `M${x + 1},${Y(0)}V${Y(cval(i))}H${x + bw - 1}V${Y(0)}`, fill: "none", stroke: "#2b2a25", "stroke-width": 1.4, "stroke-dasharray": "3 2", "pointer-events": "none" }, svg);
     const rng = opts.cat ? lab(bn.x) : `${lab(bn.x)}–${lab(bn.x + step)} ${unit}`;
-    svgEl("rect", { x, y: t, width: bw, height: H - t - b, fill: "transparent", "data-tip": `<b>${rng}</b><br>${bn.n} stromů${bn.ts.length ? "<br><span style='opacity:.75'>" + bn.ts.slice(0, 4).map(t => esc(t.short)).join(", ") + (bn.ts.length > 4 ? "…" : "") + "</span>" : ""}` }, svg);
+    svgEl("rect", { x, y: t, width: bw, height: H - t - b, fill: "transparent", "data-tip": `<b>${rng}</b><br>${bn.n} stromů${pctMode ? ` (${Math.round(val(bn.n))} %) · ${esc(opts.cmpName || "srovnání")}: ${cb[i]} (${Math.round(cval(i))} %)` : ""}${bn.ts.length ? "<br><span style='opacity:.75'>" + bn.ts.slice(0, 4).map(t => esc(t.short)).join(", ") + (bn.ts.length > 4 ? "…" : "") + "</span>" : ""}` }, svg);
     if (i % every === 0) { const tx = svgEl("text", { x: x + (opts.cat ? bw / 2 : 0), y: H - b + 15, "text-anchor": "middle", "font-size": 11, fill: AX }, svg); tx.textContent = lab(bn.x); }
   });
   const tx = svgEl("text", { x: (l + W - r) / 2, y: H - 3, "text-anchor": "middle", "font-size": 11.5, fill: "#2b2a25" }, svg); tx.textContent = opts.axis || (unit === "cm" ? "obvod kmene (cm)" : "nadmořská výška (m n. m.)");
@@ -295,7 +295,7 @@ function hbars(svg, items, valFmt, colorFn, attr) {
     svgEl("rect", { x: 0, y, width: W, height: rowH, fill: app.sel && it.key === app.sel ? "#f4e2d6" : "transparent" }, g);
     const tl = svgEl("text", { x: l - 8, y: y + 15, "text-anchor": "end", "font-size": 12, fill: "#2b2a25" }, g); tl.textContent = it.label.length > 32 ? it.label.slice(0, 31) + "…" : it.label;
     svgEl("path", { d: `M${l},${y + 4}H${X(it.v) - 3}a3,3 0 0 1 3,3V${y + rowH - 7}a3,3 0 0 1 -3,3H${l}Z`, fill: colorFn(it) }, g);
-    const tv = svgEl("text", { x: X(it.v) + 6, y: y + 15, "font-size": 11.5, fill: AX }, g); tv.textContent = valFmt(it.v);
+    const tv = svgEl("text", { x: X(it.v) + 6, y: y + 15, "font-size": 11.5, fill: AX }, g); tv.textContent = valFmt(it.v, it);
   });
   svgEl("line", { x1: l, x2: l, y1: 2, y2: H - 2, stroke: "#cfc6b0" }, svg);
 }
@@ -309,6 +309,7 @@ export function scatter(svg, pts, xr, yr, xl, yl, xstep, ystep, band) {
   const c = svgEl("text", { x: 12, y: (t + H - b) / 2, "text-anchor": "middle", "font-size": 11.5, fill: "#2b2a25", transform: `rotate(-90 12 ${(t + H - b) / 2})` }, svg); c.textContent = yl;
   pts.forEach(p => {
     const sel = p.id === app.sel, cx = X(Math.max(xr[0], Math.min(xr[1], p.x))), cy = Y(Math.max(yr[0], Math.min(yr[1], p.y)));
+    if (p.faint) { svgEl("circle", { cx, cy, r: 3, fill: "#cfc8b8", "fill-opacity": .55, "pointer-events": "none" }, svg); return; }
     const g = svgEl("g", { style: "cursor:pointer", "data-sel": p.id, "data-tip": p.tip }, svg);
     svgEl("circle", { cx, cy, r: 9, fill: "transparent" }, g);
     svgEl("circle", { cx, cy, r: sel ? 7 : 4.5, fill: p.c, stroke: sel ? "#d9481c" : "#fffdf8", "stroke-width": sel ? 3 : 1.5, "fill-opacity": .9 }, g);
@@ -316,42 +317,51 @@ export function scatter(svg, pts, xr, yr, xl, yl, xstep, ystep, band) {
   });
 }
 function legendRow(items) { return `<div style="display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;margin:2px 0 6px">${items.map(([l, c]) => `<span style="display:inline-flex;align-items:center;gap:5px"><span style="width:10px;height:10px;border-radius:50%;background:${c}"></span>${l}</span>`).join("")}</div>`; }
+let overCmp = ""; // "" = celý katalog, jinak název uloženého filtru
 function renderOver() {
-  const F_ = FILT, ob = F_.filter(t => t.obv), al = F_.filter(t => t.alt != null);
-  const total = app.trees.filter(t => !t.archived).length;
-  $("overNote").textContent = F_.length === total ? "Všechny evidované stromy." : `Grafy ukazují ${F_.length} stromů vybraných filtrem vlevo.`;
+  const F_ = FILT, all = app.trees.filter(t => !t.archived), total = all.length;
+  // srovnání: jen když je aktivní filtr; s celým katalogem nebo s uloženým filtrem
+  const saved = savedList(); if (overCmp && !saved.some(s => s.name === overCmp)) overCmp = "";
+  const C_ = anyActive() ? (overCmp ? treesForState(saved.find(s => s.name === overCmp).f, app.trees) : all) : null, cName = overCmp || "celý katalog";
+  $("overNote").textContent = !C_ ? "Všechny evidované stromy. Po nastavení filtru se tu zobrazí srovnání s celým katalogem nebo s uloženým filtrem." : `Výběr filtrem vlevo (${F_.length} stromů) ve srovnání s: ${cName} (${C_.length} stromů).`;
+  $("overCmp").innerHTML = C_ ? `<label>Porovnat s <select id="overCmpSel"><option value="">celým katalogem</option>${saved.map(s => `<option value="${esc(s.name)}"${s.name === overCmp ? " selected" : ""}>uloženým filtrem: ${esc(s.name)}</option>`).join("")}</select></label>
+    <span class="muted">Histogramy v procentech, srovnání přerušovaně; malé číslo pod ukazatelem = srovnání.</span>` : "";
+  $("overCmp").hidden = !C_;
+  $("overCmpSel")?.addEventListener("change", e => { overCmp = e.target.value; renderOver(); });
   const med = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
-  const k = [[F_.length, "stromů"], [new Set(F_.map(t => t.zone).filter(z => z !== OUTSIDE)).size, "hustých oblastí"], [F_.filter(t => t.has).length, "s GPS souřadnicí"], [ob.length ? Math.round(med(ob.map(t => t.obv))) + " cm" : "—", "medián obvodu"],
-    [ob.filter(t => t.obv >= 200).length, "stromů s obvodem ≥ 200 cm"], [al.length ? Math.min(...al.map(t => t.alt)) + "–" + Math.max(...al.map(t => t.alt)) + " m" : "—", "rozpětí nadm. výšky"],
-    [F_.filter(t => t.sub).length, "stromů s doplňujícím názvem"], [F_.filter(t => t.photos.length).length, "stromů s fotografií"]];
-  $("kpis").innerHTML = k.map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
-  histogram($("cObv"), ob.map(t => [t.obv, t]), 25, 0, 400, v => ramp(R_OBV, v / OBV_MAX), "cm");
-  histogram($("cAlt"), al.map(t => [t.alt, t]), 25, 125, 500, v => ramp(R_ALT, (v - ALT_MIN) / (ALT_MAX - ALT_MIN)), "m");
-  const sc = $("cScat"); scatter(sc, F_.filter(t => t.obv && t.alt != null).map(t => ({ id: t.id, x: t.alt, y: t.obv, c: TYP_COL[t.tg], tip: `<b>${esc(t.invLbl)} · ${esc(t.short)}</b><br>${t.alt} m n. m. · ${obvStr(t)}<br>typ: ${esc(t.typ || "neuvedeno")}` })), [125, 500], [0, 400], "nadmořská výška (m n. m.)", "obvod kmene (cm)", 50, 50);
+  const kp = S => { const ob = S.filter(t => t.obv), al = S.filter(t => t.alt != null); return [S.length, new Set(S.map(t => t.zone).filter(z => z !== OUTSIDE)).size, S.filter(t => t.has).length, ob.length ? Math.round(med(ob.map(t => t.obv))) + " cm" : "—",
+    ob.filter(t => t.obv >= 200).length, al.length ? Math.min(...al.map(t => t.alt)) + "–" + Math.max(...al.map(t => t.alt)) + " m" : "—", S.filter(t => t.sub).length, S.filter(t => t.photos.length).length]; };
+  const KL = ["stromů", "hustých oblastí", "s GPS souřadnicí", "medián obvodu", "stromů s obvodem ≥ 200 cm", "rozpětí nadm. výšky", "stromů s doplňujícím názvem", "stromů s fotografií"];
+  const kpiHtml = (vs, cs, labels) => vs.map((v, i) => `<div class="kpi"><b>${v}</b><span>${labels[i]}</span>${cs ? `<small class="kcmp">${esc(cName)}: ${cs[i]}</small>` : ""}</div>`).join("");
+  $("kpis").innerHTML = kpiHtml(kp(F_), C_ && kp(C_), KL);
+  const ob = F_.filter(t => t.obv), al = F_.filter(t => t.alt != null), co = C_ ? { cmp: [], cmpName: cName } : {};
+  histogram($("cObv"), ob.map(t => [t.obv, t]), 25, 0, 400, v => ramp(R_OBV, v / OBV_MAX), "cm", C_ ? { ...co, cmp: C_.map(t => t.obv).filter(Boolean) } : {});
+  histogram($("cAlt"), al.map(t => [t.alt, t]), 25, 125, 500, v => ramp(R_ALT, (v - ALT_MIN) / (ALT_MAX - ALT_MIN)), "m", C_ ? { ...co, cmp: C_.map(t => t.alt).filter(v => v != null) } : {});
+  const inF = new Set(F_.map(t => t.id)), faint = (get) => C_ ? C_.filter(t => !inF.has(t.id)).map(get).filter(Boolean) : [];
+  const sc = $("cScat"); scatter(sc, [...faint(t => t.obv && t.alt != null ? { faint: true, x: t.alt, y: t.obv } : null), ...F_.filter(t => t.obv && t.alt != null).map(t => ({ id: t.id, x: t.alt, y: t.obv, c: TYP_COL[t.tg], tip: `<b>${esc(t.invLbl)} · ${esc(t.short)}</b><br>${t.alt} m n. m. · ${obvStr(t)}<br>typ: ${esc(t.typ || "neuvedeno")}` }))], [125, 500], [0, 400], "nadmořská výška (m n. m.)", "obvod kmene (cm)", 50, 50);
   if (!sc.previousElementSibling.classList.contains("lg")) sc.insertAdjacentHTML("beforebegin", `<div class="lg">${legendRow(TYP_GROUPS.map(g => [g[1], g[2]]))}</div>`);
   hbars($("cTop"), [...ob].sort((a, b) => b.obv - a.obv).slice(0, 15).map(t => ({ key: t.id, v: t.obv, label: `${t.invLbl} · ${t.short}`, t, tip: `<b>${esc(t.short)}</b><br>${obvStr(t)}${t.obvYear ? " (" + t.obvYear + ")" : ""}<br>${t.alt ?? "?"} m n. m.` })), v => Math.round(v) + " cm", it => ramp(R_OBV, it.v / OBV_MAX), "data-sel");
   const g = {}; F_.forEach(t => { if (t.zone !== OUTSIDE) g[t.zone] = (g[t.zone] || 0) + 1; });
   hbars($("cLoc"), Object.entries(g).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([a, n]) => ({ key: a, v: n, label: a, tip: `<b>${esc(a)}</b><br>${n} stromů` })), v => v, () => "#4f6b2c", "data-area");
   // plody: počet stromů s údajem, histogramy (průměr za strom), věková skladba a typ stanoviště
-  const fr = F_.filter(t => t.fruitW != null || t.fruitWidth != null || t.fruitLen != null || t.fruitSugar != null);
-  const md = k => med(F_.map(t => t[k]).filter(v => v != null));
-  $("fruitKpis").innerHTML = [[fr.length, "stromů se změřenými plody"], [md("fruitW") != null ? fmt1(md("fruitW")) + " g" : "—", "medián hmotnosti plodu"],
-    [md("fruitWidth") != null ? `${fmt1(md("fruitWidth"))} × ${fmt1(md("fruitLen"))} cm` : "—", "medián šířky × délky"], [md("fruitSugar") != null ? fmt1(md("fruitSugar")) + " °Bx" : "—", "medián cukernatosti"],
-    [F_.filter(t => t.ripe).length, "stromů s dobou zrání"]].map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
-  const fh = (id, k, step, unit, axis, col, opts = {}) => { const v = F_.map(t => [typeof k === "function" ? k(t) : t[k], t]).filter(([x]) => x != null && isFinite(x)), xs = v.map(([x]) => x);
+  const fk = S => { const fr = S.filter(t => t.fruitW != null || t.fruitWidth != null || t.fruitLen != null || t.fruitSugar != null), md = k => med(S.map(t => t[k]).filter(v => v != null));
+    return [fr.length, md("fruitW") != null ? fmt1(md("fruitW")) + " g" : "—", md("fruitWidth") != null ? `${fmt1(md("fruitWidth"))} × ${fmt1(md("fruitLen"))} cm` : "—", md("fruitSugar") != null ? fmt1(md("fruitSugar")) + " °Bx" : "—", S.filter(t => t.ripe).length]; };
+  $("fruitKpis").innerHTML = kpiHtml(fk(F_), C_ && fk(C_), ["stromů se změřenými plody", "medián hmotnosti plodu", "medián šířky × délky", "medián cukernatosti", "stromů s dobou zrání"]);
+  const fh = (id, k, step, unit, axis, col, opts = {}) => { const get = typeof k === "function" ? k : t => t[k], v = F_.map(t => [get(t), t]).filter(([x]) => x != null && isFinite(x)), cv = C_ ? C_.map(get).filter(x => x != null && isFinite(x)) : null, xs = [...v.map(([x]) => x), ...(cv || [])];
     const lo = xs.length ? Math.floor(Math.min(...xs) / step) * step : 0, hi = xs.length ? Math.floor(Math.max(...xs) / step) * step + step : step;
-    histogram($(id), v, step, lo, hi, () => col, unit, { axis, ...opts }); };
+    histogram($(id), v, step, lo, hi, () => col, unit, { axis, ...opts, ...(C_ ? { cmp: cv, cmpName: cName } : {}) }); };
   fh("cFwid", "fruitWidth", .25, "cm", "šířka plodu (cm)", "#c98a3a"); fh("cFlen", "fruitLen", .25, "cm", "délka plodu (cm)", "#b8742c");
   fh("cFw", "fruitW", 2, "g", "hmotnost plodu (g)", "#a0522d"); fh("cFsug", "fruitSugar", 1, "°Bx", "cukernatost (°Bx)", "#c4a233");
   fh("cFripe", t => t.ripe ? t.ripe.from : null, 1, "", "začátek zrání", "#7a8f3c", { cat: true, lab: ripeLabel1 });
-  const lim = ageLimits(), ag = {}; F_.forEach(t => ag[ageClass(t)] = (ag[ageClass(t)] || 0) + 1);
+  const lim = ageLimits(), cnt = (S, f) => { const o = {}; S.forEach(t => { const k = f(t); o[k] = (o[k] || 0) + 1; }); return o; };
+  const ag = cnt(F_, ageClass), agC = C_ && cnt(C_, ageClass), hab = cnt(F_, t => t.tg || ""), habC = C_ && cnt(C_, t => t.tg || "");
   const AGE = [["young", `mladé (< ${lim.young} cm)`, "#7fb069"], ["mature", "střední", "#d9a441"], ["old", `staré (≥ ${lim.old} cm)`, "#9b4a1f"], ["unknown", "bez obvodu", "#d6d0c4"], ["gone", "zaniklé / nenalezené", "#8c8c8c"]];
-  const pc = n => F_.length ? Math.round(n / F_.length * 100) + " %" : "";
-  hbars($("cAge"), AGE.map(([k, l, c]) => ({ key: k, v: ag[k] || 0, label: l, c, tip: `<b>${l}</b><br>${ag[k] || 0} stromů (${pc(ag[k] || 0)})` })), v => `${v} (${pc(v)})`, it => it.c, "data-k");
-  const hab = {}; F_.forEach(t => hab[t.tg || ""] = (hab[t.tg || ""] || 0) + 1);
-  hbars($("cHab"), TYP_GROUPS.map(([k, l, c]) => ({ key: k || "-", v: hab[k] || 0, label: l, c, tip: `<b>${esc(l)}</b><br>${hab[k] || 0} stromů (${pc(hab[k] || 0)})` })), v => `${v} (${pc(v)})`, it => it.c, "data-k");
+  const pc = (n, S) => S.length ? Math.round(n / S.length * 100) + " %" : "";
+  const bars = (svg, keys, o, oC) => hbars($(svg), keys.map(([k, l, c]) => ({ key: k || "-", v: o[k] || 0, label: l, c, cv: oC ? oC[k] || 0 : null, tip: `<b>${esc(l)}</b><br>${o[k] || 0} stromů (${pc(o[k] || 0, F_)})${oC ? `<br>${esc(cName)}: ${oC[k] || 0} (${pc(oC[k] || 0, C_)})` : ""}` })),
+    (v, it) => `${v} (${pc(v, F_)})${it && it.cv != null ? ` · ${pc(it.cv, C_)}` : ""}`, it => it.c, "data-k");
+  bars("cAge", AGE, ag, agC); bars("cHab", TYP_GROUPS.map(([k, l, c]) => [k, l, c]), hab, habC);
   const gr = F_.filter(t => t.growth != null);
-  scatter($("cGrow"), gr.map(t => ({ id: t.id, x: t.obv, y: t.growth, c: TYP_COL[t.tg], tip: `<b>${esc(t.short)}</b><br>${t.meas.filter(m => m.eq).map(m => `${m.year || "?"}: ${esc(circText(m))} cm`).join("<br>")}<br>přírůstek ${fmt1(t.growth)} cm/rok` })), [0, 400], [-2, 6], "obvod při posledním měření (cm)", "přírůstek obvodu (cm/rok)", 50, 1);
+  scatter($("cGrow"), [...faint(t => t.growth != null ? { faint: true, x: t.obv, y: t.growth } : null), ...gr.map(t => ({ id: t.id, x: t.obv, y: t.growth, c: TYP_COL[t.tg], tip: `<b>${esc(t.short)}</b><br>${t.meas.filter(m => m.eq).map(m => `${m.year || "?"}: ${esc(circText(m))} cm`).join("<br>")}<br>přírůstek ${fmt1(t.growth)} cm/rok` }))], [0, 400], [-2, 6], "obvod při posledním měření (cm)", "přírůstek obvodu (cm/rok)", 50, 1);
 }
 
 /* ======================= TABULKA ======================= */
@@ -641,7 +651,7 @@ export async function saveTree(id, patchFn, msg) {
 export function select(id, opt = {}) {
   const prevScroll = app.sel === id ? $("detail").scrollTop : 0;
   app.sel = id && app.byId[id] ? id : null;
-  try { history.replaceState(null, "", app.sel ? "#strom=" + encodeURIComponent(app.sel) : location.pathname + location.search); } catch (e) {}
+  writeHash();
   renderList(); drawMarkers(); renderDetail();
   $("detail").scrollTop = prevScroll;
   if (app.tab === "vTbl") document.querySelectorAll("#tbl tr[data-id]").forEach(tr => tr.classList.toggle("active", tr.dataset.id === app.sel));
@@ -655,16 +665,18 @@ export function select(id, opt = {}) {
 
 /* ======================= INIT ======================= */
 export function initCatalog() {
-  $("fFlags").innerHTML = FLAGS.map(([k, l]) => `<button class="fchip" data-f="${k}">${l}</button>`).join("");
-  $("fFlags").addEventListener("click", e => { const b = e.target.closest(".fchip"); if (!b) return; const k = b.dataset.f; F.flags.has(k) ? F.flags.delete(k) : F.flags.add(k); b.classList.toggle("on"); applyFilters(); });
-  [["q", "input"], ["fArea", "change"], ["fTyp", "change"], ["fRipe", "change"], ["fObvMin", "input"], ["fObvMax", "input"], ["fAltMin", "input"], ["fAltMax", "input"]].forEach(([id, ev]) => $(id).addEventListener(ev, () => {
-    F.q = $("q").value.trim().toLowerCase(); F.area = $("fArea").value; F.typ = $("fTyp").value; F.ripe = $("fRipe").value;
-    F.obvMin = numOrNull($("fObvMin").value); F.obvMax = numOrNull($("fObvMax").value); F.altMin = numOrNull($("fAltMin").value); F.altMax = numOrNull($("fAltMax").value);
-    applyFilters(id === "fArea");
-  }));
+  initSearch(v => { FS.q = v.trim().toLowerCase(); applyFilters(false); });
+  // řazení: volby z SORTS, směr, zapamatování v prohlížeči
+  $("sort").innerHTML = Object.entries(SORTS).map(([k, [l]]) => `<option value="${k}">dle ${l}</option>`).join("");
+  try { const v = JSON.parse(localStorage.getItem("osk-sort") || "null"); if (v && SORTS[v.k]) { $("sort").value = v.k; sortDir = v.d === -1 ? -1 : 1; } } catch (e) {}
+  $("sortDir").addEventListener("click", () => { sortDir = -sortDir; syncSortUi(); renderList(); });
+  syncSortUi();
+  $("fOpen").addEventListener("click", () => openFilters(() => applyFilters(false)));
+  $("fChips").addEventListener("click", e => { const b = e.target.closest("[data-k]"); if (!b) return; delete FS.c[b.dataset.k]; applyFilters(false); });
+  renderSaved(fit => applyFilters(fit));
   document.querySelectorAll("[data-reset]").forEach(b => b.addEventListener("click", resetFilters));
   $("list").addEventListener("click", e => { const li = e.target.closest("li"); if (!li) return; if (li.dataset.more) { listLimit = 1e9; renderList(); return; } if (li.dataset.id) select(li.dataset.id, { fly: true }); });
-  $("sort").addEventListener("change", renderList);
+  $("sort").addEventListener("change", () => { sortDir = 1; syncSortUi(); renderList(); });
   document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => showTab(b.dataset.v)));
   map = L.map("map", { zoomSnap: .5, preferCanvas: true }).setView([50.53, 14.05], 11);
   densLayer = L.layerGroup().addTo(map); markerLayer = L.layerGroup().addTo(map); orchLayer = L.layerGroup().addTo(map); selLayer = L.layerGroup().addTo(map);
@@ -698,8 +710,19 @@ export function initCatalog() {
   initTip();
   window.addEventListener("resize", () => { if (app.tab === "vOver") renderOver(); });
   app.hooks.select = select; app.hooks.showTab = showTab; app.hooks.pickOnMap = pickOnMap; app.hooks.saveTree = saveTree;
-  app.hooks.setArea = setArea; app.hooks.tileLayer = tileLayerFor;
+  app.hooks.colorOf = t => colorOf(t, $("colorBy").value);
+  app.hooks.filteredCount = () => FILT.length; app.hooks.filteredTrees = () => FILT;
+  app.hooks.setArea = setArea; app.hooks.setFilter = setFilter; app.hooks.mapBounds = () => map.getBounds();
+  // filtr „jen v zobrazené části mapy“ se mění s posunem mapy
+  map.on("moveend", () => { const v = FS.c.view; if (v === true || v === false) applyFilters(false); }); app.hooks.tileLayer = tileLayerFor;
   app.hooks.redrawMap = drawMarkers; app.hooks.ensureSite = t => ensureSite(t);
   app.hooks.fitPoints = pts => pts.length === 1 ? map.setView(pts[0], 14) : map.fitBounds(pts, { padding: [40, 40] });
 }
 export function fitAll() { fitFiltered(); }
+
+// při startu: filtr z adresy, jinak výchozí uložený filtr
+export function initFilterState() {
+  hashReady = true;
+  if (!stateFromHash(location.hash)) { const d = defaultSaved(); if (d) { applySaved(d, fit => applyFilters(fit)); return; } }
+  applyFilters(false);
+}

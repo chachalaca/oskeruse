@@ -552,6 +552,6 @@ export function initInsights() {
     const a = e.target.closest("[data-sel],[data-area],[data-alt]"); if (!a) return; e.preventDefault();
     if (a.dataset.sel) select(a.dataset.sel, { fly: false });
     else if (a.dataset.area) { setArea(a.dataset.area); showTab("vMap"); }
-    else if (a.dataset.alt) { const [lo, hi] = a.dataset.alt.split(",").map(Number); $("fAltMin").value = lo; $("fAltMax").value = hi - 1; $("fAltMin").dispatchEvent(new Event("input")); showTab("vMap"); fitAll(); }
+    else if (a.dataset.alt) { const [lo, hi] = a.dataset.alt.split(",").map(Number); app.hooks.setFilter("alt", { min: lo, max: hi - 1 }); showTab("vMap"); fitAll(); }
   });
 }
