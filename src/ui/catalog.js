@@ -3,7 +3,7 @@ import { app, $, esc, fmt1, fmtN, plural, txtOn, ramp, R_OBV, R_ALT, R_YEAR, OBV
 import { hav, live, newId, parseCirc, circText, STATUS, fruitObsFrom, parseHabitat, HABITAT_ABOUT } from "../core/model.js";
 import { SITE_PARTS, CLIM_Y, HOR_AZ, siteKey, fetchSite } from "../core/site.js";
 import { photoSection, bindPhotoSection, openLightbox } from "./photos.js";
-import { fruitTraits, TRAITS, ripeLabel } from "../core/fruit.js";
+import { fruitTraits, TRAITS, ripeLabel, PROP_TRAITS } from "../core/fruit.js";
 import { denseAreas, DENS, zonesFor, OUTSIDE } from "../core/clusters.js";
 import { openZone, renderZone } from "./zone.js";
 import { ageClass, ageLimits } from "./insights.js";
@@ -528,16 +528,18 @@ export function renderDetail() {
 // plody v kostce: zrání, vlastnosti z poznámky, průměr z pozorování a náhledy fotek plodů na jednom místě
 function fruitCard(t) {
   const f = fruitTraits(t.rec.note, t.rec.ripening), ph = t.photos.filter(x => x.kind === "fruit"), ob = t.fobs;
-  if (!f.any && !ph.length && !ob.length) return "";
+  const fp = t.fp, props = [["Tvar", fp.shape], ["Zbarvení", (fp.colour || []).join(", ")], ["Chuť", fp.taste], ["Semena", fp.seeds], ["Pěkné plody", fp.nice ? "ano – pěkné / zajímavé" : null]].filter(([, v]) => v);
+  if (!f.any && !props.length && !ph.length && !ob.length) return "";
   const yrs = [...ob.map(o => o.date), ...ph.map(p => p.date)].filter(Boolean).map(d => +String(d).slice(0, 4)).filter(y => y > 1990);
   const span = yrs.length ? (Math.min(...yrs) === Math.max(...yrs) ? `${Math.min(...yrs)}` : `${Math.min(...yrs)}–${Math.max(...yrs)}`) : "";
   const meas = [t.fruitW != null ? `<b>${fmt1(t.fruitW)} g</b>` : "", t.fruitWidth != null ? `<b>${fmt1(t.fruitWidth)}${t.fruitLen != null ? " × " + fmt1(t.fruitLen) : ""} cm</b>` : "", t.fruitSugar != null ? `cukr <b>${fmt1(t.fruitSugar)} °Bx</b>` : ""].filter(Boolean).join(" · ");
-  const traits = Object.keys(TRAITS).flatMap(k => f[k]);
+  const traits = Object.keys(TRAITS).flatMap(k => f[k]).filter(l => !PROP_TRAITS.has(l)); // tvar, barva, chuť, semena, pěkné mají vlastní pole
   const ripe = t.zr ? esc(t.zr) : f.ripe ? esc(f.ripe.lab) + ` <span class="muted">(z poznámky)</span>` : "";
   const strip = ph.slice(0, 8).map(x => `<button data-ph="${x.id}" title="${esc(x.caption || "")}${x.date ? " · " + esc(String(x.date).slice(0, 10)) : ""}"><img data-photo="${esc(x.thumb || x.file)}" alt="plody" loading="lazy"></button>`).join("");
   return `<section class="fcard"><h4>Plody v kostce</h4><dl class="kv">
     ${ripe ? `<dt>Zrání</dt><dd>${ripe}</dd>` : ""}
     ${meas ? `<dt>Změřeno</dt><dd>${meas} <span class="muted">(${plural(ob.length, "pozorování", "pozorování", "pozorování")}${span ? ", " + span : ""})</span></dd>` : `<dt>Změřeno</dt><dd class="muted">zatím nic</dd>`}
+    ${props.map(([l, v]) => `<dt>${l}</dt><dd>${esc(v)}</dd>`).join("")}
     ${traits.length ? `<dt>Z poznámky</dt><dd><span class="fchips">${traits.map(l => `<i>${esc(l)}</i>`).join("")}</span></dd>` : ""}
    </dl>${ph.length ? `<div class="fstrip">${strip}${ph.length > 8 ? `<span class="muted">+${ph.length - 8}</span>` : ""}</div>` : `<div class="muted" style="font-size:12px;margin-top:4px">Bez fotky plodů.</div>`}</section>`;
 }

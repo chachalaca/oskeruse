@@ -4,7 +4,7 @@
 import { app, esc, fmt1, ramp, R_OBV, R_ALT, OBV_MAX, TYP_GROUPS, TYP_COL, obvStr } from "./util.js";
 import { circText } from "../core/model.js";
 import { denseAreas, DENS, OUTSIDE } from "../core/clusters.js";
-import { siteKey } from "../core/site.js";
+import { siteKey, soilRank } from "../core/site.js";
 import { ageClass, ageLimits } from "./insights.js";
 import { ripeLabel1 } from "../core/fruit.js";
 import { histogram, hbars, scatter, legendRow } from "./charts.js";
@@ -84,12 +84,12 @@ export function stats(ts, shape) {
     n: ts.length, live: L_.length, areaKm2: shape ? shape.areaKm2 : null, dens: shape ? L_.length / shape.areaKm2 : null,
     altMed: med(alts), altMin: alts.length ? Math.min(...alts) : null, altMax: alts.length ? Math.max(...alts) : null,
     obvMed: med(ob), obvMax: ob.length ? Math.max(...ob) : null, big: pct(ob.filter(v => v >= 200).length, L_.length),
-    young: pct(ag.young, L_.length), mature: pct(ag.mature, L_.length), old: pct(ag.old, L_.length), unknown: pct(ag.unknown, L_.length), gone: pct(ag.gone, ts.length), ag,
+    young: pct(ag.young, L_.length), mature: pct(ag.mature, L_.length), old: pct(ag.old, L_.length), unknown: pct(ag.unknown, L_.length), gone: pct(ag.gone, ts.length), lost: pct(ts.filter(t => t.st.includes("nenalezena")).length, ts.length), ag,
     dmg: pct(L_.filter(t => t.st.includes("poškozená")).length, L_.length), poly: pct(L_.filter(t => t.poly).length, L_.length),
     growth: med(L_.map(t => t.growth)), lastMed: med(years), stale: pct(L_.filter(t => !t.lastYear || t.lastYear <= NOW_Y - 5).length, L_.length),
     fruitN: L_.filter(hasFruit).length, fruitW: med(L_.map(t => t.fruitW)), fruitWid: med(L_.map(t => t.fruitWidth)), fruitLen: med(L_.map(t => t.fruitLen)), sugar: med(L_.map(t => t.fruitSugar)), ripeTop: top(ripe),
     photo: pct(L_.filter(t => t.photos.length).length, L_.length), named: L_.filter(t => t.sub && /^\p{Lu}/u.test(t.sub)).length, mem: L_.filter(t => t.st.includes("památná")).length,
-    frost: med(cl.map(c => c.prob)), sun: med(tr.map(r => r.sun)), slope: med(tr.map(r => r.slope)), aspTop: top(asp), soilTop: top(soils), siteN: sites.length,
+    frost: med(cl.map(c => c.prob)), sun: med(tr.map(r => r.sun)), slope: med(tr.map(r => r.slope)), aspTop: top(asp), soilTop: top(soils), soilQ: med(sites.map(s => soilRank(okv(s.soil)?.typ))), siteN: sites.length,
     hab, inOrch: L_.filter(t => app.orchards.some(o => !o.archived && o.genotypes.some(g => g.tree === t.id))).length,
   };
 }
@@ -105,7 +105,8 @@ const ROWS = [
   ["Stromy s obvodem ≥ 200 cm", s => P(s.big), "big"],
   ["Mladé stromy", s => P(s.young), "young", 1],
   ["Staré stromy", s => P(s.old), "old"],
-  ["Zaniklé / nenalezené", s => P(s.gone), "gone", -1],
+  ["Zaniklé", s => P(s.gone), "gone", -1],
+  ["Nenalezené", s => P(s.lost), "lost", -1],
   ["Poškozené", s => P(s.dmg), "dmg", -1],
   ["Polykormon / vícekmen", s => P(s.poly), "poly"],
   ["Přírůstek obvodu (medián)", s => s.growth != null ? fmt1(s.growth) + " cm/rok" : "—", "growth", 1],
@@ -125,11 +126,12 @@ const ROWS = [
   ["Sklon (medián)", s => s.slope != null ? fmt1(s.slope) + "°" : "—", "slope"],
   ["Nejčastější expozice", s => s.aspTop || "—", null],
   ["Nejčastější půda", s => s.soilTop || "—", null],
+  ["Kvalita půdy (medián, 1–5)", s => s.soilQ != null ? fmt1(s.soilQ) : "—", "soilQ", 1],
 ];
 // výrazný rozdíl: relativně ≥ 25 % (rozměry plodů ≥ 10 %, podíly ≥ 8 procentních bodů)
 function diff(a, b, k) {
   if (a[k] == null || b[k] == null) return 0;
-  const share = ["big", "young", "old", "gone", "dmg", "poly", "stale", "photo", "frost"].includes(k);
+  const share = ["big", "young", "old", "gone", "lost", "dmg", "poly", "stale", "photo", "frost"].includes(k);
   const d = a[k] - b[k];
   if (share) return Math.abs(d) >= .08 ? Math.sign(d) : 0;
   if (k === "lastMed") return Math.abs(d) >= 2 ? Math.sign(d) : 0;
@@ -212,12 +214,12 @@ export function renderProfile(el, A, B, o = {}) {
   if (o.zones) { const g = {}; F_.forEach(t => { if (t.zone !== OUTSIDE) g[t.zone] = (g[t.zone] || 0) + 1; });
     hbars($c("zones"), Object.entries(g).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([a, n]) => ({ key: a, v: n, label: a, tip: `<b>${esc(a)}</b><br>${n} stromů<br><span style="opacity:.75">kliknutím otevřete detail oblasti</span>` })), v => v, () => "#4f6b2c", "data-area"); }
   const hcnt = (ts, f) => { const r = {}; ts.forEach(t => { const k = f(t); r[k] = (r[k] || 0) + 1; }); return r; };
-  const AGE = [["young", `mladé (< ${lim.young} cm)`, "#7fb069"], ["mature", "střední", "#d9a441"], ["old", `staré (≥ ${lim.old} cm)`, "#9b4a1f"], ["unknown", "bez obvodu", "#d6d0c4"], ["gone", "zaniklé / nenalezené", "#8c8c8c"]];
+  const AGE = [["young", `mladé (< ${lim.young} cm)`, "#7fb069"], ["mature", "střední", "#d9a441"], ["old", `staré (≥ ${lim.old} cm)`, "#9b4a1f"], ["unknown", "bez obvodu", "#d6d0c4"], ["gone", "zaniklé", "#8c8c8c"]];
   const pc = (n, ts) => ts.length ? Math.round(n / ts.length * 100) + " %" : "";
   const bars = (k, keys, f) => { const h = hcnt(F_, f), hC = B && hcnt(C_, f);
     hbars($c(k), keys.map(([key, l, c]) => ({ key: key || "-", v: h[key] || 0, label: l, c, cv: hC ? hC[key] || 0 : null, tip: `<b>${esc(l)}</b><br>${h[key] || 0} stromů (${pc(h[key] || 0, F_)})${hC ? `<br>${esc(cName)}: ${hC[key] || 0} (${pc(hC[key] || 0, C_)})` : ""}` })),
       (v, it) => `${v} (${pc(v, F_)})${it && it.cv != null ? ` · ${pc(it.cv, C_)}` : ""}`, it => it.c, "data-k"); };
-  bars("age", AGE, ageClass); bars("hab", TYP_GROUPS.map(([k, l, c]) => [k, l, c]), t => t.tg || "");
+  bars("age", AGE, ageClass); bars("hab", TYP_GROUPS.filter(([k]) => k !== "V").map(([k, l, c]) => [k, l, c]), t => t.tg || "");
   scatter($c("grow"), [...faint(t => t.growth != null ? { faint: true, x: t.obv, y: t.growth } : null), ...F_.filter(t => t.growth != null).map(t => ({ id: t.id, x: t.obv, y: t.growth, c: TYP_COL[t.tg], tip: `<b>${esc(t.short)}</b><br>${t.meas.filter(m => m.eq).map(m => `${m.year || "?"}: ${esc(circText(m))} cm`).join("<br>")}<br>přírůstek ${fmt1(t.growth)} cm/rok` }))], [0, 400], [-2, 6], "obvod při posledním měření (cm)", "přírůstek obvodu (cm/rok)", 50, 1);
   const fh = (k, get, step, unit, axis, col, opts = {}) => { const v = F_.map(t => [get(t), t]).filter(([x]) => x != null && isFinite(x)), cv = B ? C_.map(get).filter(x => x != null && isFinite(x)) : null, xs = [...v.map(([x]) => x), ...(cv || [])];
     const lo = xs.length ? Math.floor(Math.min(...xs) / step) * step : 0, hi = xs.length ? Math.floor(Math.max(...xs) / step) * step + step : step;

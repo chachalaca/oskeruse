@@ -24,7 +24,7 @@ const HISTORY_MAX = 60;
 // pořadí klíčů v souboru (pro čitelnost a stabilní diffy)
 const ORDER = {
   tree: ["schema", "type", "id", "inv", "name", "short", "subname", "formerNames", "area", "place", "cultivars", "lat", "lon", "acc", "alt", "altText",
-    "height", "crown", "habitat", "poly", "ripening", "ripe", "status", "archived", "note", "measurements", "fruitObs", "photos", "site", "legacy",
+    "height", "crown", "habitat", "poly", "ripening", "ripe", "fruit", "status", "archived", "note", "measurements", "fruitObs", "photos", "site", "legacy",
     "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
   orchard: ["schema", "type", "id", "name", "place", "lat", "lon", "altRange", "note", "genotypes", "rows", "layout", "site",
     "archived", "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
@@ -65,7 +65,7 @@ export function nextFreeName(short, area, allShorts) {
 }
 export function emptyTree(id = newId()) {
   return { schema: SCHEMA, type: "tree", id, inv: null, name: "", short: "", subname: null, formerNames: [], area: "", place: null, cultivars: [],
-    lat: null, lon: null, acc: null, alt: null, altText: null, height: null, crown: null, habitat: null, poly: null, ripening: null, ripe: null,
+    lat: null, lon: null, acc: null, alt: null, altText: null, height: null, crown: null, habitat: null, poly: null, ripening: null, ripe: null, fruit: null,
     status: [], archived: false, note: null, measurements: [], fruitObs: [], photos: [], site: null, _ts: {}, history: [] };
 }
 export function emptyOrchard(id = newId()) {

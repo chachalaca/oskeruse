@@ -11,6 +11,32 @@ export const TRAITS = {
   yield: { label: "plodnost", opts: [["plodí hojně", /bohat\p{L}* zaplod|mnoho plod|dobrá plodnost|velkém množství/iu], ["plodí", /(?<!ne)plodí|plodil|zaplod|\d{4}\s*-\s*plody|sbírá zvěř/iu], ["neplodí / bez plodů", /neplodí|bez plodů|zaschl\p{L}* plod/iu]] },
   other: { label: "jiné", opts: [["výrazné lenticely", /lenticel/iu], ["ojíněné", /ojíněn/iu], ["více semen", /(více|\d+)\s*semen(?!á)/iu], ["pěkné / zajímavé plody", /(pěkn|hezk|zajímav|krásn)\p{L}* (ojíněn\p{L}* )?(žlut\p{L}* |červen\p{L}* |velk\p{L}* )?plod/iu]] },
 };
+// Vlastnosti plodů jako pole záznamu stromu (rec.fruit = { shape, colour: [], nice, seeds, taste }); dřív se jen
+// vyčítaly z poznámky. Výchozí hodnoty doplňuje nástroj tools/fruit-props.mjs z poznámky (fruitPropsFromNote).
+export const FRUIT_PROPS = {
+  shape: { label: "Tvar plodu", opts: ["hruškovitý", "jablkovitý / kulatý", "oválný / protáhlý", "nepravidelný"] },
+  colour: { label: "Zbarvení plodu", multi: true, opts: ["zelenožlutý", "žlutý", "červený", "s líčkem / dvoubarevný", "rzivý", "zelený"] },
+  nice: { label: "Pěkné / zajímavé plody", bool: true },
+  seeds: { label: "Množství semen", opts: ["málo (0–1)", "běžně (2–4)", "hodně (5 a více)"] },
+  taste: { label: "Chuť plodů", opts: ["výborná", "dobrá", "nevýrazná", "horší"] },
+};
+// vlastnosti, které už mají vlastní pole (z poznámky se dál ukazují jen ostatní: velikost, plodnost, lenticely, ojínění)
+export const PROP_TRAITS = new Set(["hruškovitý", "jablkovitý / kulatý", "oválný / protáhlý", "nepravidelný", "zelenožlutý", "žlutý", "červený", "s líčkem / dvoubarevný", "rzivý", "zelený", "dobrá chuť", "více semen", "pěkné / zajímavé plody"]);
+export function normFruit(f) {
+  if (!f) return null;
+  const o = { shape: FRUIT_PROPS.shape.opts.includes(f.shape) ? f.shape : null, colour: (f.colour || []).filter(c => FRUIT_PROPS.colour.opts.includes(c)),
+    nice: f.nice === true ? true : null, seeds: FRUIT_PROPS.seeds.opts.includes(f.seeds) ? f.seeds : null, taste: FRUIT_PROPS.taste.opts.includes(f.taste) ? f.taste : null };
+  return o.shape || o.colour.length || o.nice || o.seeds || o.taste ? o : null;
+}
+// návrh z poznámky; vrací { fruit, ambiguous: [popis] } – fruit null, když poznámka nic nezmiňuje
+export function fruitPropsFromNote(note, ripening) {
+  const f = fruitTraits(note, ripening), amb = [], txt = `${note || ""} ${ripening || ""}`;
+  if (f.shape.length > 1) amb.push("tvar: " + f.shape.join(" / "));
+  const near = w => new RegExp(`(${w})\\p{L}*\\s+(\\p{L}+\\s+)?(chu|plod)|(chu\\p{L}*|plod\\p{L}*)\\s+(\\p{L}+\\s+)?(${w})`, "iu").test(txt);
+  const taste = near("výborn") ? "výborná" : near("nevýrazn|mdl") ? "nevýrazná" : near("trpk|kysel|svírav") ? "horší" : f.taste.length ? "dobrá" : null;
+  const fruit = normFruit({ shape: f.shape[0] || null, colour: f.colour, nice: f.other.includes("pěkné / zajímavé plody"), seeds: f.other.includes("více semen") ? "hodně (5 a více)" : null, taste });
+  return { fruit, ambiguous: amb };
+}
 // zrání → pořadí (týdny od 1. 8.) a popisek; první shoda vyhrává
 export const RIPE = [
   [/listopad|1[01]\s*\/\s*20\d\d|\b\d{1,2}\.\s*11\b|nejpozdnějš/iu, 15, "XI."],

@@ -1,6 +1,6 @@
 import { app, $, esc, modal, toast, confirmBox, txtOn, fmt1, svgEl, plural } from "./util.js";
 import { parseCoords, hav } from "../core/model.js";
-import { fetchSite, siteKey } from "../core/site.js";
+import { fetchSite, siteKey, soilRank } from "../core/site.js";
 import { aspName, aspectColor } from "./catalog.js";
 
 /* ---------- pomocné ---------- */
@@ -198,16 +198,6 @@ async function ensureOrchSite(o, force) {
   if (cur_() && cur_().id === o.id) renderSiteCmp(app.byOrch[o.id]);
 }
 const cur_ = () => cur();
-// hrubé pořadí kvality půdy (hloubka, živiny, vláha) 5 = nejlepší; první shoda platí
-const SOIL_RANK = [
-  [/^kambizem rankerová/, 2], // mělká – i když bohatá na živiny
-  [/^(černozem|černice|hnědozem(?! oglejená)|fluvizem(?! glejová))/, 5],
-  [/^(pararendzina|luvizem)|^kambizem .*eutrofní/, 4],
-  [/^kambizem (modální|luvická|pelická)|mesobazická|^hnědozem oglejená|^regozem karbonátová|^rendzina/, 3],
-  [/^kambizem|^regozem|^ranker kambický|^fluvizem glejová/, 2],
-  [/^(ranker|litozem|glej|pseudoglej|stagnoglej|podzol|kryptopodzol|organozem|antropozem)/, 1],
-];
-const soilRank = typ => { if (!typ) return null; const r = SOIL_RANK.find(([re]) => re.test(typ)); return r ? r[1] : null; };
 const pct = v => v == null ? "—" : Math.round(v * 100) + " %";
 const dayLbl = n => { if (n == null) return "—"; const d = new Date(Date.UTC(2025, 0, 1) + (Math.round(n) - 1) * 864e5); return `${d.getUTCDate()}. ${d.getUTCMonth() + 1}.`; };
 function renderSiteCmp(o) {

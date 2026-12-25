@@ -258,3 +258,17 @@ test("oblasti v katalogu: členové, zaniklé, bez GPS podle místa, názvy bez 
   assert.equal(byId.get("dead"), zones[0].name); assert.equal(byId.get("nogps"), zones[0].name);
   assert.equal(byId.get("nogps2"), OUTSIDE); assert.equal(byId.get("far"), OUTSIDE);
 });
+
+test("vlastnosti plodů jako pole stromu (návrh z poznámky, normalizace)", async () => {
+  const { fruitPropsFromNote: p, normFruit } = await import("../src/core/fruit.js");
+  assert.deepEqual(p("plody dozrávají na konci září, žluté jen s jemným červeným líčkem, velmi dobré", "").fruit,
+    { shape: null, colour: ["žlutý", "s líčkem / dvoubarevný"], nice: null, seeds: null, taste: "dobrá" });
+  assert.equal(p("má chuťově výborné plody (2019)", "").fruit.taste, "výborná");
+  assert.equal(p("slabší kmen", "Nevýrazná chuť").fruit.taste, "nevýrazná");
+  assert.equal(p("výborný stav stromu", "").fruit, null); // „výborný“ bez vztahu k plodům
+  assert.equal(p("plody obsahují více semen i 5 a více!!!", "").fruit.seeds, "hodně (5 a více)");
+  const r = p("pěkné žluté plody, kulaté i oválné", "");
+  assert.equal(r.fruit.nice, true); assert.equal(r.fruit.shape, "jablkovitý / kulatý"); assert.equal(r.ambiguous.length, 1);
+  assert.equal(normFruit({ shape: "čtvercový", colour: ["modrý"], nice: false }), null);
+  assert.deepEqual(normFruit({ colour: ["žlutý", "modrý"], nice: true }), { shape: null, colour: ["žlutý"], nice: true, seeds: null, taste: null });
+});

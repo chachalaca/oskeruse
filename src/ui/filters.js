@@ -2,8 +2,8 @@
 // (osobní – jen v tomto prohlížeči). Stav filtru je i v adrese (#…&f=…), takže odkaz otevře stejný výběr.
 import { app, $, esc, fmt1, plural, modal, toast, TYP_GROUPS } from "./util.js";
 import { OUTSIDE } from "../core/clusters.js";
-import { siteKey } from "../core/site.js";
-import { ripeOptions, ripeLabel1, TRAITS, fruitTraits } from "../core/fruit.js";
+import { siteKey, soilRank } from "../core/site.js";
+import { ripeOptions, ripeLabel1, FRUIT_PROPS } from "../core/fruit.js";
 import { ageClass } from "./insights.js";
 import { hav } from "../core/model.js";
 
@@ -14,13 +14,14 @@ const site = t => { const s = t.rec.site; return s && s.key === siteKey(t) ? s :
 const ok = v => v && !v.err ? v : null;
 const terr = t => ok(site(t)?.terr), clim = t => ok(site(t)?.clim);
 const ASP = ["S", "SV", "V", "JV", "J", "JZ", "Z", "SZ"];
-const traitsMemo = new WeakMap();
-const traits = t => { let r = traitsMemo.get(t.rec); if (!r) { r = fruitTraits(t.rec.note, t.rec.ripening); traitsMemo.set(t.rec, r); } return r; };
 const days = iso => iso ? (Date.now() - Date.parse(iso)) / 864e5 : Infinity;
 const RIPE = ripeOptions();
 
 // [klíč, popis, skupina, druh, hodnota stromu, volby/jednotka, nápověda]
 // multi: get vrací klíč volby nebo pole klíčů; volby = funkce (stromy) → [[klíč, popis]] nebo pevný seznam
+// rok z data ("2025", "2025-09-20", ISO) – 0, když chybí
+const yr = d => (d && +String(d).slice(0, 4)) || 0;
+const phK = (t, k) => t.photos.filter(p => k === "tree" ? p.kind !== "fruit" && p.kind !== "seed" : p.kind === k);
 const C = [
   ["zone", "Hustá oblast", "Kde", "multi", t => t.zone, ts => opts(ts, t => t.zone, z => z === OUTSIDE ? "~" : z)],
   ["place", "Místo (pole Lokalita)", "Kde", "multi", t => t.area, ts => opts(ts, t => t.area)],
@@ -32,11 +33,11 @@ const C = [
   ["obv", "Obvod kmene", "Strom", "range", t => t.obv, "cm"],
   ["h", "Výška stromu", "Strom", "range", t => t.h, "m"],
   ["kor", "Nasazení koruny", "Strom", "range", t => t.kor, "m"],
-  ["age", "Věková třída", "Strom", "multi", t => ageClass(t), [["young", "mladé"], ["mature", "střední"], ["old", "staré"], ["unknown", "bez obvodu"], ["gone", "zaniklé / nenalezené"]]],
+  ["age", "Věková třída", "Strom", "multi", t => ageClass(t), [["young", "mladé"], ["mature", "střední"], ["old", "staré"], ["unknown", "bez obvodu"], ["gone", "zaniklé"]], "Nenalezené stromy se řadí podle posledního obvodu"],
   ["growth", "Přírůstek obvodu", "Strom", "range", t => t.growth, "cm/rok"],
-  ["typ", "Typ stanoviště", "Strom", "multi", t => t.tg || "", TYP_GROUPS.map(([k, l]) => [k, l])],
+  ["typ", "Typ stanoviště", "Strom", "multi", t => [t.tg || "", ...(t.hab && t.hab.letters.includes("V") ? ["LV"] : [])], [...TYP_GROUPS.filter(([k]) => k !== "V").map(([k, l]) => [k, l]), ["LV", "LV – lesní výstavek"]], "Výstavek (V) jen jako lesní výstavek LV"],
   ["poly", "Polykormon / vícekmen", "Strom", "bool", t => t.poly === true],
-  ["status", "Kategorie", "Strom", "multi", t => t.st.map(s => s === "nenalezena" ? "zaniklá" : s), [["pojmenovaná", "pojmenované"], ["památná", "památné"], ["mladá", "mladé (výsadba)"], ["poškozená", "poškozené"], ["zaniklá", "zaniklé / nenalezené"]]],
+  ["status", "Kategorie", "Strom", "multi", t => t.st, [["pojmenovaná", "pojmenované"], ["památná", "památné"], ["mladá", "mladé (výsadba)"], ["poškozená", "poškozené"], ["zaniklá", "zaniklé"], ["nenalezena", "nenalezené"]]],
   ["sub", "Má doplňující název", "Strom", "bool", t => !!t.sub],
   ["archived", "Vyřazené z evidence", "Strom", "bool", t => t.archived, null, "Bez filtru se vyřazené nezobrazují"],
   ["ripe", "Doba zrání", "Plody", "ripe", t => t.ripe],
@@ -45,19 +46,37 @@ const C = [
   ["flen", "Délka plodu", "Plody", "range", t => t.fruitLen, "cm"],
   ["sugar", "Cukernatost", "Plody", "range", t => t.fruitSugar, "°Bx"],
   ["fmeas", "Změřené plody", "Plody", "bool", t => t.fruitW != null || t.fruitWidth != null || t.fruitLen != null || t.fruitSugar != null],
-  ["traits", "Vlastnosti plodů z poznámky", "Plody", "multi", t => { const r = traits(t); return Object.keys(TRAITS).flatMap(k => r[k]); }, Object.values(TRAITS).flatMap(({ opts }) => opts.map(o => [o[0], o[0]]))],
+  ["fshape", "Tvar plodu", "Plody", "multi", t => t.fp.shape, FRUIT_PROPS.shape.opts.map(o => [o, o])],
+  ["fcolour", "Zbarvení plodu", "Plody", "multi", t => t.fp.colour || [], FRUIT_PROPS.colour.opts.map(o => [o, o])],
+  ["fnice", "Pěkné / zajímavé plody", "Plody", "bool", t => t.fp.nice === true],
+  ["fseeds", "Množství semen", "Plody", "multi", t => t.fp.seeds, FRUIT_PROPS.seeds.opts.map(o => [o, o])],
+  ["ftaste", "Chuť plodů", "Plody", "multi", t => t.fp.taste, FRUIT_PROPS.taste.opts.map(o => [o, o])],
   ["frost", "Pozdní mrazy", "Stanoviště", "range", t => clim(t)?.prob != null ? Math.round(clim(t).prob * 100) : null, "% let", "podíl let s mrazem po 20. 4."],
   ["sun", "Oslunění", "Stanoviště", "range", t => terr(t) ? Math.round(terr(t).sun) : null, "%"],
   ["slope", "Sklon", "Stanoviště", "range", t => terr(t)?.slope, "°"],
   ["aspect", "Expozice", "Stanoviště", "multi", t => { const r = terr(t); return !r ? null : r.slope < 2 ? "rovina" : ASP[Math.round(r.aspect / 45) % 8]; }, [...ASP.map(a => [a, a]), ["rovina", "rovina"]]],
   ["pos", "Poloha ve svahu", "Stanoviště", "multi", t => terr(t)?.pos, ts => opts(ts, t => terr(t)?.pos)],
   ["soil", "Půdní typ", "Stanoviště", "multi", t => ok(site(t)?.soil)?.typ?.split(" ")[0], ts => opts(ts, t => ok(site(t)?.soil)?.typ?.split(" ")[0])],
+  ["soilq", "Kvalita půdy", "Stanoviště", "range", t => soilRank(ok(site(t)?.soil)?.typ), "", "1–5 podle půdního typu (hloubka, živiny, vláha), 5 = nejlepší"],
   ["bpej", "Klimatický region (BPEJ)", "Stanoviště", "multi", t => ok(site(t)?.bpej)?.krTxt, ts => opts(ts, t => ok(site(t)?.bpej)?.krTxt)],
   ["geo", "Hornina", "Stanoviště", "multi", t => ok(site(t)?.geo)?.typ, ts => opts(ts, t => ok(site(t)?.geo)?.typ)],
-  ["last", "Naposledy měřeno (rok)", "Záznamy", "range", t => t.lastYear || 0, "", "nikdy neměřené = 0"],
-  ["nmeas", "Počet měření", "Záznamy", "range", t => t.meas.length, ""],
-  ["photo", "Fotky", "Záznamy", "multi", t => [...new Set(t.photos.map(p => p.kind || "tree"))], [["tree", "strom"], ["fruit", "plody"], ["seed", "semena"]]],
-  ["by", "Naposledy změnil", "Záznamy", "multi", t => t.rec.updatedBy, ts => opts(ts, t => t.rec.updatedBy)],
+  // pozorování podle druhu: počty a rok posledního záznamu (0 = nikdy / bez data)
+  ["lastAny", "Poslední pozorování čehokoli (rok)", "Pozorování", "range", t => Math.max(0, t.lastYear || 0, ...t.fobs.map(o => yr(o.date)), ...t.photos.map(p => yr(p.date))) || null, "", "měření, plody i fotky (s datem)"],
+  ["nmeas", "Počet měření obvodu", "Pozorování", "range", t => t.meas.length, ""],
+  ["last", "Naposledy měřen obvod (rok)", "Pozorování", "range", t => t.lastYear || null, "", "neměřené stromy najdete filtrem Počet měření obvodu = 0"],
+  ["nfobs", "Počet pozorování plodů", "Pozorování", "range", t => t.fobs.length, ""],
+  ["nfobsW", "Počet pozorování plodů s hmotností", "Pozorování", "range", t => t.fobs.filter(o => o.weight != null).length, ""],
+  ["nfobsS", "Počet pozorování plodů s rozměry", "Pozorování", "range", t => t.fobs.filter(o => o.width != null || o.length != null).length, ""],
+  ["nfobsB", "Počet pozorování plodů s cukernatostí", "Pozorování", "range", t => t.fobs.filter(o => o.sugar != null).length, ""],
+  ["lastF", "Poslední pozorování plodů (rok)", "Pozorování", "range", t => Math.max(0, ...t.fobs.map(o => yr(o.date))) || null, "", "jen datovaná pozorování"],
+  ["photo", "Má fotky", "Pozorování", "multi", t => [...new Set(t.photos.map(p => p.kind || "tree"))], [["tree", "strom"], ["fruit", "plody"], ["seed", "semena"]]],
+  ["nph", "Počet fotek celkem", "Pozorování", "range", t => t.photos.length, "", "bez fotek = 0"],
+  ["nphT", "Počet fotek stromu", "Pozorování", "range", t => phK(t, "tree").length, ""],
+  ["nphF", "Počet fotek plodů", "Pozorování", "range", t => phK(t, "fruit").length, ""],
+  ["nphS", "Počet fotek semen", "Pozorování", "range", t => phK(t, "seed").length, ""],
+  ["lastPT", "Poslední fotka stromu (rok pořízení)", "Pozorování", "range", t => Math.max(0, ...phK(t, "tree").map(p => yr(p.date))) || null, "", "jen fotky s datem pořízení"],
+  ["lastPF", "Poslední fotka plodů (rok pořízení)", "Pozorování", "range", t => Math.max(0, ...phK(t, "fruit").map(p => yr(p.date))) || null, "", "jen fotky s datem pořízení"],
+  ["lastPS", "Poslední fotka semen (rok pořízení)", "Pozorování", "range", t => Math.max(0, ...phK(t, "seed").map(p => yr(p.date))) || null, "", "jen fotky s datem pořízení"],
   ["upd", "Změněno za posledních", "Záznamy", "days", t => days(t.rec.updated)],
   ["new", "Přidáno za posledních", "Záznamy", "days", t => days(t.rec.created)],
   ["orch", "Ve výsadbě", "Výsadby", "multi", t => app.orchards.filter(o => !o.archived && o.genotypes.some(g => g.tree === t.id)).map(o => o.id), () => app.orchards.filter(o => !o.archived).map(o => [o.id, o.name])],
@@ -134,32 +153,59 @@ export function openFilters(apply) {
     ${C.filter(c => c[2] === g).map(c => critHtml(c, all)).join("")}</div></details>`).join("");
   const m = modal(`<div class="mhead"><h3>Filtry</h3><span class="muted" id="fdCount" style="margin-left:auto;margin-right:12px"></span><button class="btn icon" data-close title="Zavřít">✕</button></div>
     <div class="mbody fdlg"><p class="muted" style="margin:0 0 8px;font-size:12.5px">Seznam i mapa se mění hned. Volby v jednom kritériu platí kterákoli (nebo), různá kritéria všechna (a); „není“ výběr obrátí. Číslo u volby = kolik stromů by přibylo do výběru.</p>${body}</div>
-    <div class="mfoot"><button class="btn left" id="fdClear">Zrušit všechny</button><button class="btn" id="fdCancel">Vrátit původní</button><button class="btn primary" data-close>Hotovo</button></div>`, { wide: true, onClose: () => { dlg = null; } });
+    <div class="mfoot"><button class="btn left" id="fdClear">Zrušit všechny</button><button class="btn" id="fdCancel">Vrátit původní</button><button class="btn primary" data-close>Použít</button></div>`, { wide: true, onClose: () => { dlg = null; } });
   dlg = m; const el = m.el;
   const set = (k, v) => { FS.c[k] = v; apply(); refreshDlg(); };
+  let drT = 0; el.querySelectorAll("[data-crit] .dr").forEach(d => drSync(d.closest("[data-crit]")));
   const val = k => FS.c[k] || {};
   el.addEventListener("change", e => {
     const row = e.target.closest("[data-crit]"); if (!row) return; const k = row.dataset.crit, c = BY[k];
-    if (e.target.matches(".fnot")) { set(k, { ...val(k), not: e.target.checked }); return; }
+    if (e.target.matches(".fnot")) { if (row.querySelector(".dr")) drSync(row); set(k, { ...val(k), not: e.target.checked }); return; }
     if (c[3] === "multi" && e.target.matches("input[type=checkbox][value]")) { const cur = new Set(val(k).in || []); e.target.checked ? cur.add(e.target.value) : cur.delete(e.target.value); set(k, { ...val(k), in: [...cur] }); return; }
-    if (c[3] === "ripe") { const [a, b] = row.querySelectorAll("select"); set(k, { ...val(k), min: a.value === "" ? null : +a.value, max: b.value === "" ? null : +b.value }); return; }
     if (c[3] === "bool") { const v = row.querySelector("input:checked")?.value; set(k, v === "1" ? true : v === "0" ? false : null); return; }
   });
   el.addEventListener("input", e => {
     const row = e.target.closest("[data-crit]"); if (!row) return; const k = row.dataset.crit, c = BY[k];
     const num = x => x.value.trim() === "" ? null : +x.value.replace(",", ".");
-    if (c[3] === "range") { const [a, b] = row.querySelectorAll("input[type=text]"); set(k, { ...val(k), min: num(a), max: num(b) }); }
+    if ((c[3] === "range" || c[3] === "ripe") && e.target.type === "range") { const r = drSync(row); clearTimeout(drT); drT = setTimeout(() => set(k, { ...val(k), ...r }), 90); }
     if (c[3] === "near") { const [a, b] = row.querySelectorAll("input[type=text]"); set(k, { inv: a.value.trim(), km: num(b) }); }
     if (c[3] === "days") { set(k, { n: num(row.querySelector("input[type=text]")) }); }
     if (e.target.matches(".fsearch")) { const q = e.target.value.toLowerCase(); row.querySelectorAll(".fopt").forEach(o => o.hidden = q && !o.textContent.toLowerCase().includes(q)); }
   });
   el.addEventListener("click", e => {
     const b = e.target.closest("[data-clr]"); if (!b) return; const k = b.dataset.clr; delete FS.c[k];
-    const row = el.querySelector(`[data-crit="${k}"]`); row.outerHTML = critHtml(BY[k], app.trees); apply(); refreshDlg();
+    const row = el.querySelector(`[data-crit="${k}"]`); row.outerHTML = critHtml(BY[k], app.trees); const nr = el.querySelector(`[data-crit="${k}"]`); if (nr.querySelector(".dr")) drSync(nr); apply(); refreshDlg();
   });
-  el.querySelector("#fdClear").onclick = () => { FS.c = {}; el.querySelectorAll("[data-crit]").forEach(r => r.outerHTML = critHtml(BY[r.dataset.crit], app.trees)); apply(); refreshDlg(); };
+  el.querySelector("#fdClear").onclick = () => { FS.c = {}; el.querySelectorAll("[data-crit]").forEach(r => r.outerHTML = critHtml(BY[r.dataset.crit], app.trees)); el.querySelectorAll("[data-crit] .dr").forEach(d => drSync(d.closest("[data-crit]"))); apply(); refreshDlg(); };
   el.querySelector("#fdCancel").onclick = () => { setState(snap); apply(); m.close(); };
   refreshDlg();
+}
+// dvojitý posuvník: rozsah z dat, krok 1 / 2 / 5 × 10^n (celá čísla aspoň 1), krajní poloha = bez omezení
+const NB = 24;
+function bounds(c, all) {
+  const xs = all.map(c[4]).filter(x => x != null && isFinite(x)); if (!xs.length) return null;
+  let mn = Math.min(...xs), mx = Math.max(...xs); if (mx === mn) mx = mn + 1;
+  const ints = xs.every(x => Number.isInteger(x)), raw = (mx - mn) / 200, p = 10 ** Math.floor(Math.log10(raw));
+  let step = [1, 2, 5, 10].map(m => m * p).find(v => v >= raw); if (ints) step = Math.max(1, Math.round(step));
+  const dec = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)), r = v => +v.toFixed(dec);
+  return { lo: r(Math.floor(mn / step) * step), hi: r(Math.ceil(mx / step) * step), step, dec };
+}
+const clampV = (v, b) => Math.min(b.hi, Math.max(b.lo, v));
+// popisky, zvýrazněný úsek; vrací {min, max} (null = bez omezení)
+function drSync(row) {
+  const d = row.querySelector(".dr"); if (!d) return null;
+  const lo = +d.dataset.lo, hi = +d.dataset.hi, [a, b] = d.querySelectorAll("input[type=range]"); let x = +a.value, y = +b.value;
+  if (x > y) { if (document.activeElement === a) a.value = x = y; else b.value = y = x; }
+  const pc = v => (v - lo) / (hi - lo) * 100, s = d.querySelector(".dr-s"); s.style.left = pc(x) + "%"; s.style.width = (pc(y) - pc(x)) + "%";
+  // „není“: vybrané jsou stromy mimo úsek – zvýrazní se obě vnější části dráhy
+  const not = !!row.querySelector(".fnot")?.checked && (x > lo || y < hi); d.classList.toggle("not", not);
+  d.querySelector(".dr-t").style.background = not ? `linear-gradient(90deg, var(--accent) ${pc(x)}%, transparent ${pc(x)}%, transparent ${pc(y)}%, var(--accent) ${pc(y)}%)` : "";
+  const rp = !!d.dataset.ripe, lab = v => rp ? RIPE[v][1] : nf(v), [l, , r] = row.querySelectorAll(".dr-v span");
+  l.textContent = not ? (x > lo ? `pod ${lab(x)}` : "") : `od ${lab(x > lo ? x : lo)}`; r.textContent = not ? (y < hi ? `nad ${lab(y)}` : "") : `do ${lab(y < hi ? y : hi)}`;
+  const min = x > lo ? (rp ? RIPE[x][0] : x) : null, max = y < hi ? (rp ? RIPE[y][0] : y) : null;
+  l.classList.toggle("on", x > lo); r.classList.toggle("on", y < hi);
+  d.classList.toggle("act", min != null || max != null);
+  return { min, max };
 }
 function critHtml(c, all) {
   const [k, label, , kind, , unit, hint] = c, v = FS.c[k] || {}, on = isActive(k, FS.c[k]);
@@ -168,9 +214,15 @@ function critHtml(c, all) {
     <button class="fc-x" data-clr="${k}" title="Zrušit"${on ? "" : " hidden"}>✕</button></div>`;
   let bd = "";
   if (kind === "multi") { const o = optionsOf(c, all) || []; bd = `${o.length > 14 ? `<input type="search" class="fsearch" placeholder="hledat…">` : ""}<div class="fopts${o.length > 14 ? " long" : ""}">${o.map(([a, b]) => `<label class="fopt"><input type="checkbox" value="${esc(a)}"${(v.in || []).includes(a) ? " checked" : ""}> ${esc(b || "neuvedeno")} <i data-oc="${esc(a)}"></i></label>`).join("") || `<span class="muted">žádné údaje</span>`}</div>`; }
-  if (kind === "range") bd = `<span class="rng"><input type="text" inputmode="decimal" placeholder="od" value="${v.min ?? ""}"><input type="text" inputmode="decimal" placeholder="do" value="${v.max ?? ""}"></span> <span class="muted">${esc(unit || "")}</span>`;
-  if (kind === "ripe") bd = `<span class="rng">${["min", "max"].map(x => `<select><option value="">${x === "min" ? "od" : "do"}</option>${RIPE.map(([i, l]) => `<option value="${i}"${v[x] === i ? " selected" : ""}>${l}</option>`).join("")}</select>`).join("")}</span>`;
-  if (kind === "bool") { const cur = FS.c[k]; bd = `<span class="seg">${[["", "jedno"], ["1", "ano"], ["0", "ne"]].map(([x, l]) => `<label><input type="radio" name="b-${k}" value="${x}"${(x === "1" && cur === true) || (x === "0" && cur === false) || (x === "" && cur !== true && cur !== false) ? " checked" : ""}> ${l}</label>`).join("")}</span>`; }
+  if (kind === "range") { const b = bounds(c, all);
+    bd = !b ? `<span class="muted">zatím žádná data</span>` : `<div class="dr" data-lo="${b.lo}" data-hi="${b.hi}" data-step="${b.step}"><svg class="dr-h" viewBox="0 0 ${NB} 16" preserveAspectRatio="none"></svg><div class="dr-t"></div><div class="dr-s"></div>
+      <input type="range" min="${b.lo}" max="${b.hi}" step="${b.step}" value="${clampV(v.min ?? b.lo, b)}" aria-label="${esc(label)} od"><input type="range" min="${b.lo}" max="${b.hi}" step="${b.step}" value="${clampV(v.max ?? b.hi, b)}" aria-label="${esc(label)} do"></div>
+      <div class="dr-v"><span></span><span class="muted">${esc(unit || "")}</span><span></span></div>`; }
+  if (kind === "ripe") { const ix = id => Math.max(0, RIPE.findIndex(r => r[0] === id)), n = RIPE.length - 1;
+    bd = `<div class="dr" data-lo="0" data-hi="${n}" data-step="1" data-ripe="1"><svg class="dr-h" viewBox="0 0 ${NB} 16" preserveAspectRatio="none"></svg><div class="dr-t"></div><div class="dr-s"></div>
+      <input type="range" min="0" max="${n}" step="1" value="${v.min != null ? ix(v.min) : 0}" aria-label="${esc(label)} od"><input type="range" min="0" max="${n}" step="1" value="${v.max != null ? ix(v.max) : n}" aria-label="${esc(label)} do"></div>
+      <div class="dr-v"><span></span><span></span><span></span></div>`; }
+  if (kind === "bool") { const cur = FS.c[k]; bd = `<span class="seg">${[["1", "ano"], ["0", "ne"]].map(([x, l]) => `<label><input type="radio" name="b-${k}" value="${x}"${(x === "1" && cur === true) || (x === "0" && cur === false) ? " checked" : ""}> ${l}</label>`).join("")}</span>`; }
   if (kind === "near") bd = `<span class="rng"><input type="text" placeholder="inv. č." value="${esc(v.inv || "")}"><input type="text" inputmode="decimal" placeholder="km" value="${v.km ?? ""}"></span>`;
   if (kind === "days") bd = `<span class="rng"><input type="text" inputmode="numeric" placeholder="počet" value="${v.n ?? ""}"></span> <span class="muted">dní</span>`;
   return `<div class="fc${on ? " on" : ""}" data-crit="${k}">${head}<div class="fc-b">${bd}</div></div>`;
@@ -180,6 +232,7 @@ function refreshDlg() {
   if (!dlg) return; const el = dlg.el;
   const sel = app.trees.filter(t => passes(t)).length;
   el.querySelector("#fdCount").textContent = `vybráno ${sel} stromů`;
+  { const b = el.querySelector("#fdClear"), any = activeKeys().length > 0; b.disabled = !any; b.title = any ? "Zrušit všechny filtry" : "Žádný filtr není nastavený"; }
   for (const c of C) {
     const k = c[0], row = el.querySelector(`[data-crit="${k}"]`); if (!row) continue;
     const on = isActive(k, FS.c[k]); row.classList.toggle("on", on); row.querySelector(".fc-x").hidden = !on;
@@ -188,9 +241,19 @@ function refreshDlg() {
       const cnt = {}; base.forEach(t => { const x = c[4](t); (Array.isArray(x) ? x : x == null ? [] : [x]).forEach(e => cnt[e] = (cnt[e] || 0) + 1); });
       row.querySelectorAll("[data-oc]").forEach(i => { i.textContent = cnt[i.dataset.oc] || 0; i.parentElement.classList.toggle("zero", !cnt[i.dataset.oc]); });
       row.querySelector(`[data-cnt="${k}"]`).textContent = on ? `${base.filter(t => test(k, FS.c[k], t)).length}` : "";
-    } else row.querySelector(`[data-cnt="${k}"]`).textContent = on ? `${base.filter(t => test(k, FS.c[k], t)).length} z ${base.length}` : "";
+    } else if (c[3] === "range" || c[3] === "ripe") { const d = row.querySelector(".dr"); if (d) drHist(d, base, c); }
+    if (c[3] !== "multi") row.querySelector(`[data-cnt="${k}"]`).textContent = on ? `${base.filter(t => test(k, FS.c[k], t)).length} z ${base.length}` : "";
   }
   el.querySelectorAll(".fgrp").forEach(g => { const n = [...g.querySelectorAll(".fc.on")].length; g.querySelector(".fg-n").textContent = n ? `${n} aktivní` : ""; });
+}
+
+// rozložení hodnot stromů (ostatní filtry platí) pod posuvníkem; vybraný úsek tmavší
+function drHist(d, base, c) {
+  const lo = +d.dataset.lo, hi = +d.dataset.hi, [a, b] = d.querySelectorAll("input[type=range]"), h = new Array(NB).fill(0);
+  const get = d.dataset.ripe ? t => { const r = c[4](t); if (!r) return null; const i = RIPE.findIndex(o => o[0] >= r.from); return i < 0 ? RIPE.length - 1 : i; } : c[4];
+  base.forEach(t => { const x = get(t); if (x != null && isFinite(x)) h[Math.max(0, Math.min(NB - 1, Math.floor((x - lo) / (hi - lo) * NB)))]++; });
+  const m = Math.max(1, ...h), x0 = (+a.value - lo) / (hi - lo) * NB, x1 = (+b.value - lo) / (hi - lo) * NB, not = d.classList.contains("not");
+  d.querySelector(".dr-h").innerHTML = h.map((n, i) => n ? `<rect x="${i + .08}" width=".84" y="${16 - Math.max(1.2, n / m * 16)}" height="${Math.max(1.2, n / m * 16)}" class="${(i + 1 > x0 && i < x1) !== not ? "in" : ""}"/>` : "").join("");
 }
 
 /* ---------- uložené filtry (osobní, v prohlížeči) ---------- */
@@ -201,7 +264,7 @@ const STARTER = [
   { name: "Neměřené 5 a více let", f: { c: { last: { max: NOW_Y - 5 }, archived: false } } },
   { name: "Mohutné stromy (obvod ≥ 200 cm)", f: { c: { obv: { min: 200 } } }, sort: "obv" },
   { name: "Mladé stromy", f: { c: { age: { in: ["young"] } } } },
-  { name: "Zaniklé a nenalezené", f: { c: { status: { in: ["zaniklá"] } } } },
+  { name: "Zaniklé a nenalezené", f: { c: { status: { in: ["zaniklá", "nenalezena"] } } } },
 ];
 export function savedList() { try { const v = JSON.parse(localStorage.getItem(SK) || "null"); if (Array.isArray(v)) return v; } catch (e) {} return STARTER.map(s => ({ ...s })); }
 function saveList(arr) { try { localStorage.setItem(SK, JSON.stringify(arr)); } catch (e) { toast("Uložení v prohlížeči se nepodařilo.", "err"); } }

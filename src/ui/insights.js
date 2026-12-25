@@ -7,7 +7,7 @@ import { fetchSite } from "../core/site.js";
 import { fruitTraits, fruitScore, TRAITS, RIPE_ORDER, ripeLabel1 } from "../core/fruit.js";
 
 const AX = "#6f6a5e", GRID = "#eee6d6", INK = "#2b2a25";
-const CLS = [["young", "mladé", "#2e8b57"], ["mature", "středně staré", "#d9a441"], ["old", "staré", "#8a3b1f"], ["unknown", "bez měření", "#cfc8b8"], ["gone", "zaniklé / nenalezené", "#8d8a82"]];
+const CLS = [["young", "mladé", "#2e8b57"], ["mature", "středně staré", "#d9a441"], ["old", "staré", "#8a3b1f"], ["unknown", "bez měření", "#cfc8b8"], ["gone", "zaniklé", "#8d8a82"]];
 const CLS_COL = Object.fromEntries(CLS.map(c => [c[0], c[2]])), CLS_LBL = Object.fromEntries(CLS.map(c => [c[0], c[1]]));
 const NOW_Y = new Date().getFullYear();
 
@@ -33,7 +33,7 @@ function corrWord(r) { if (r == null) return "nelze určit (málo dat)"; const a
 export const ageClass = t => cls(t);
 export const ageLimits = () => ({ young: S.youngT, old: S.oldT });
 function cls(t) {
-  if (t.st.includes("zaniklá") || t.st.includes("nenalezena")) return "gone";
+  if (t.st.includes("zaniklá")) return "gone"; // nenalezený strom se řadí podle posledního obvodu
   if (t.st.includes("mladá") || (t.obv && t.obv < S.youngT)) return "young";
   if (!t.obv) return "unknown";
   return t.obv >= S.oldT ? "old" : "mature";
@@ -176,7 +176,7 @@ function renderLocs(T) {
   const best = [...L].filter(l => l.parts.young).sort((a, b) => (b.parts.young || 0) - (a.parts.young || 0)).slice(0, 4);
   el.innerHTML = kpis([[`${pct(tot.young || 0, liveAll)} %`, "mladých stromů (z žijících)"], [`${pct(tot.old || 0, liveAll)} %`, `starých stromů (≥ ${S.oldT} cm)`], [`${noYoung.length} z ${L.length}`, `oblastí (≥ ${S.minN} stromů) bez mladých stromů`], [stale.length, `lokalit neměřených ${NOW_Y - 5} a dříve`]]) +
     findings([
-      `Ve výběru je ${tot.young || 0} mladých, ${tot.mature || 0} středně starých a ${tot.old || 0} starých stromů${tot.gone ? `, ${tot.gone} zaniklých nebo nenalezených` : ""}. Na jeden mladý strom připadá ${tot.young ? f1((tot.old || 0) / tot.young) : "∞"} starých.`,
+      `Ve výběru je ${tot.young || 0} mladých, ${tot.mature || 0} středně starých a ${tot.old || 0} starých stromů${tot.gone ? `, ${tot.gone} zaniklých` : ""}. Na jeden mladý strom připadá ${tot.young ? f1((tot.old || 0) / tot.young) : "∞"} starých.`,
       worst.length ? `Bez zmlazení (žádný mladý strom): ${worst.map(l => `<a href="#" data-area="${esc(l.a)}">${esc(l.a)}</a> (${l.n})`).join(", ")}${noYoung.length > worst.length ? ` a ${noYoung.length - worst.length} dalších` : ""}.` : null,
       best.length ? `Nejvíc mladých stromů: ${best.map(l => `<a href="#" data-area="${esc(l.a)}">${esc(l.a)}</a> (${l.parts.young})`).join(", ")}.` : null,
       `Pozor: chybějící mladé stromy mohou znamenat i to, že se při průzkumu nezapisovaly.`,

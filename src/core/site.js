@@ -248,3 +248,14 @@ export async function fetchSite(t, existing, onPart, parts = SITE_PARTS) {
   S.risk = computeRisk(S.clim && !S.clim.err ? S.clim : null, S.terr && !S.terr.err ? S.terr : null);
   return S;
 }
+
+// hrubé pořadí kvality půdy (hloubka, živiny, vláha) 5 = nejlepší; první shoda platí
+const SOIL_RANK = [
+  [/^kambizem rankerová/, 2], // mělká – i když bohatá na živiny
+  [/^(černozem|černice|hnědozem(?! oglejená)|fluvizem(?! glejová))/, 5],
+  [/^(pararendzina|luvizem)|^kambizem .*eutrofní/, 4],
+  [/^kambizem (modální|luvická|pelická)|mesobazická|^hnědozem oglejená|^regozem karbonátová|^rendzina/, 3],
+  [/^kambizem|^regozem|^ranker kambický|^fluvizem glejová/, 2],
+  [/^(ranker|litozem|glej|pseudoglej|stagnoglej|podzol|kryptopodzol|organozem|antropozem)/, 1],
+];
+export const soilRank = typ => { if (!typ) return null; const r = SOIL_RANK.find(([re]) => re.test(typ)); return r ? r[1] : null; };

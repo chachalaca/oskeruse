@@ -44,7 +44,7 @@ export function derive(rec) {
   t.growth = null;
   if (ok.length >= 2) { const a = ok[0], b = ok[ok.length - 1]; if (b.year - a.year >= 3 && (b.stems || []).length === (a.stems || []).length) t.growth = (b.eq - a.eq) / (b.year - a.year); }
   t.cat = CATS.find(c => c[0] && (t.st.includes(c[0]) || (c[0] === "zaniklá" && t.st.includes("nenalezena"))))?.[0] || "";
-  t.ripeK = ripeToK(t.ripe); t.tg = typGroup(t.typ); t.hab = parseHabitat(t.typ); t.poly = rec.poly ?? (t.hab && t.hab.poly ? true : null);
+  t.fp = rec.fruit || {}; t.ripeK = ripeToK(t.ripe); t.tg = typGroup(t.typ); t.hab = parseHabitat(t.typ); t.poly = rec.poly ?? (t.hab && t.hab.poly ? true : null);
   t.photos = live(rec.photos);
   t.fobs = live(rec.fruitObs).slice().sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
   // souhrn přes všechna pozorování (vážený počtem plodů)
