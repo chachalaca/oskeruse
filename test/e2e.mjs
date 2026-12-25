@@ -317,6 +317,16 @@ if (on("filtry")) {
   const grp = await page.$$eval("#list li.grp", a => a.length);
   await page.select("#sort", "inv"); await new Promise(r => setTimeout(r, 200));
   check("řazení: hodnota v řádku, obrácení směru, nadpisy oblastí", /plod \d/.test(f1) && /plod \d/.test(f2) && f1 !== f2 && grp > 5, `${f1.slice(0, 30)} | ${f2.slice(0, 30)} | ${grp} skupin`);
+  // Oblasti: všechny oblasti i při filtru, počet vybraných / všech, bez shody šedě; detail srovná s výběrem filtrem
+  await page.evaluate(() => window.oskeruse.hooks.setFilter("obv", { min: 200 })); await page.click('.tab[data-v="vLoc"]'); await new Promise(r => setTimeout(r, 400));
+  const lc = await page.evaluate(() => ({ cards: document.querySelectorAll("#locGrid .loc").length, zones: +document.getElementById("sLoc").textContent, none: document.querySelectorAll("#locGrid .loc.none").length, frac: [...document.querySelectorAll("#locGrid .loc h5 span")].every(s => /^\d+\/\d+$/.test(s.textContent)) }));
+  await shot("08d-oblasti-filtr");
+  await page.click("#locGrid .loc"); await page.waitForSelector("#zoneView:not([hidden]) #zTrees tr[data-sel]"); await new Promise(r => setTimeout(r, 800)); await shot("08e-oblast-filtr");
+  const zd = await page.evaluate(() => ({ cmp: document.getElementById("zCmp").value, hdr: document.querySelector(".z-tbl th:nth-child(3)").textContent, kpi: [...document.querySelectorAll("#zoneView .kpi span")].some(s => s.textContent === "odpovídá filtru"), dim: document.querySelectorAll("#zTrees tr.ins-dim[title]").length }));
+  await page.click("#zBack"); await page.click("#fReset"); await new Promise(r => setTimeout(r, 300));
+  const lc2 = await page.evaluate(() => ({ none: document.querySelectorAll("#locGrid .loc.none").length, frac: [...document.querySelectorAll("#locGrid .loc h5 span")].some(s => s.textContent.includes("/")) }));
+  check("oblasti: při filtru všechny oblasti, vybrané/všechny, bez shody šedě; detail srovná s výběrem filtrem", lc.cards === lc.zones + 1 && lc.none > 0 && lc.frac && zd.cmp === "__filtr" && /výběr filtrem/.test(zd.hdr) && zd.kpi && zd.dim > 0 && !lc2.none && !lc2.frac, JSON.stringify({ lc, zd, lc2 }));
+  await page.click('.tab[data-v="vMap"]');
   // Přehled: srovnání s katalogem a s uloženým filtrem
   await page.click('.tab[data-v="vOver"]'); await new Promise(r => setTimeout(r, 400));
   const ov0 = await page.$eval("#overCmp", e => e.hidden);

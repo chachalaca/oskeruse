@@ -6,8 +6,8 @@ import { siteKey } from "../core/site.js";
 import { ageClass, ageLimits } from "./insights.js";
 import { ripeLabel1 } from "../core/fruit.js";
 
-let zMap = null, cmpKey = "", shapeCache = { trees: null, list: [] };
-const NOW_Y = new Date().getFullYear();
+let zMap = null, cmpKey = "", cmpAuto = true,  shapeCache = { trees: null, list: [] };
+const NOW_Y = new Date().getFullYear(), FSEL = "__filtr";
 const med = a => { const v = a.filter(x => x != null && isFinite(x)).sort((x, y) => x - y); return v.length ? (v.length % 2 ? v[v.length >> 1] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null; };
 const pct = (n, d) => d ? n / d : null;
 const P = v => v == null ? "—" : Math.round(v * 100) + " %";
@@ -109,8 +109,13 @@ export function renderZone() {
   $("locList").hidden = true; const el = $("zoneView"); el.hidden = false;
   const out = name === OUTSIDE, shape = out ? null : shapeFor(ts), S = stats(ts, shape);
   const others = [...new Set(allTrees().map(t => t.zone))].filter(z => z && z !== name && z !== OUTSIDE).sort((a, b) => a.localeCompare(b, "cs"));
-  if (cmpKey && !others.includes(cmpKey)) cmpKey = "";
-  const cTs = cmpKey ? zoneTrees(cmpKey) : allTrees(), C = stats(cTs, cmpKey ? shapeFor(cTs) : null), cName = cmpKey || "celý katalog";
+  // výběr filtrem: při aktivním filtru je výchozím srovnáním (dokud uživatel nevybere jiné)
+  const fAct = app.hooks.filterActive(), fTs = fAct ? app.hooks.filteredTrees() : null, inF = new Set((fTs || []).map(t => t.id));
+  if (cmpKey === FSEL && !fAct) cmpKey = "";
+  if (cmpAuto && fAct) cmpKey = FSEL;
+  if (cmpKey && cmpKey !== FSEL && !others.includes(cmpKey)) cmpKey = "";
+  const cTs = cmpKey === FSEL ? fTs : cmpKey ? zoneTrees(cmpKey) : allTrees(), C = stats(cTs, cmpKey && cmpKey !== FSEL ? shapeFor(cTs) : null), cName = cmpKey === FSEL ? "výběr filtrem" : cmpKey || "celý katalog";
+  const mIn = fAct ? ts.filter(t => inF.has(t.id)).length : null;
   const places = Object.entries(ts.reduce((m, t) => (m[t.area] = (m[t.area] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]);
   const lim = ageLimits();
   el.innerHTML = `
@@ -118,10 +123,10 @@ export function renderZone() {
       <div style="flex:1;min-width:0"><h2>${esc(name)}</h2><div class="muted" style="font-size:12.5px">${esc(places.slice(0, 10).map(([p, n]) => `${p} ${n}`).join(" · "))}${places.length > 10 ? " …" : ""}</div></div>
       <button class="btn" id="zFilter" title="Vyfiltrovat stromy oblasti a zobrazit je na hlavní mapě">Na hlavní mapě</button></div>
     <div class="kpis">${[[S.n, "stromů"], [S.areaKm2 != null ? fmt1(S.areaKm2) + " km²" : "—", "rozloha"], [S.dens != null ? Math.round(S.dens) : "—", "stromů/km²"],
-      [S.altMed != null ? Math.round(S.altMed) + " m" : "—", "medián nadm. výšky"], [S.obvMed != null ? Math.round(S.obvMed) + " cm" : "—", "medián obvodu"], [P(S.young), "mladých stromů"]].map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
+      [S.altMed != null ? Math.round(S.altMed) + " m" : "—", "medián nadm. výšky"], [S.obvMed != null ? Math.round(S.obvMed) + " cm" : "—", "medián obvodu"], [P(S.young), "mladých stromů"], ...(fAct ? [[`${mIn}/${S.n}`, "odpovídá filtru"]] : [])].map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
     <div id="zMap" class="z-map"></div>
-    <div class="z-cmp"><label>Porovnat s <select id="zCmp"><option value="">celým katalogem</option>${others.map(z => `<option value="${esc(z)}"${z === cmpKey ? " selected" : ""}>${esc(z)}</option>`).join("")}</select></label>
-      <span class="muted">Zvýrazněny jsou výrazné rozdíly (o čtvrtinu, u rozměrů plodů o 10 %, u podílů o 8 procentních bodů). Mladé &lt; ${lim.young} cm, staré ≥ ${lim.old} cm (nastavení v Poznatcích).</span></div>
+    <div class="z-cmp"><label>Porovnat s <select id="zCmp"><option value="">celým katalogem</option>${fAct ? `<option value="${FSEL}"${cmpKey === FSEL ? " selected" : ""}>výběrem filtrem (${fTs.length} stromů)</option>` : ""}${others.map(z => `<option value="${esc(z)}"${z === cmpKey ? " selected" : ""}>${esc(z)}</option>`).join("")}</select></label>
+      ${fAct ? `<span class="muted">Stromy mimo filtr jsou na mapě a v seznamu šedě.</span>` : ""}<span class="muted">Zvýrazněny jsou výrazné rozdíly (o čtvrtinu, u rozměrů plodů o 10 %, u podílů o 8 procentních bodů). Mladé &lt; ${lim.young} cm, staré ≥ ${lim.old} cm (nastavení v Poznatcích).</span></div>
     <ul class="ins-find" id="zFind"></ul>
     <h3>Ukazatele</h3><div class="z-tblwrap"><table class="tbl ins-tbl z-tbl"><tr><th></th><th class="num">${esc(name)}</th><th class="num">${esc(cName)}</th></tr>
         ${ROWS.map(([l, f, k, good]) => { const d = k ? diff(S, C, k) : 0, cls = !d ? "" : good ? (d === good ? " z-good" : " z-bad") : " z-diff";
@@ -144,7 +149,7 @@ export function renderZone() {
     <h3>Stromy v oblasti</h3><div class="ins-scroll"><table class="tbl ins-tbl" id="zTrees"></table></div>`;
   $("zBack").onclick = closeZone;
   $("zFilter").onclick = () => { app.hooks.setArea(name); app.hooks.showTab("vMap"); };
-  $("zCmp").onchange = e => { cmpKey = e.target.value; renderZone(); };
+  $("zCmp").onchange = e => { cmpKey = e.target.value; cmpAuto = false; renderZone(); };
   findingsFor(name, S, C, cName);
   const pair = [["a", name, "#b5541c"], ["b", cName, "#8a9a6a"]];
   overlay($("zObv"), [ts, cTs].map(x => x.filter(live).map(t => t.obv).filter(Boolean)), 0, 400, 25, "cm", pair);
@@ -157,8 +162,8 @@ export function renderZone() {
     overlay($(id), v, lo, hi, step, unit, pair, opts); };
   fruit("zFwid", t => t.fruitWidth, .25, "cm"); fruit("zFlen", t => t.fruitLen, .25, "cm"); fruit("zFw", t => t.fruitW, 2, "g");
   fruit("zFsug", t => t.fruitSugar, 1, "°Bx"); fruit("zFripe", t => t.ripe ? t.ripe.from : null, 1, "", { cat: true, lab: ripeLabel1 });
-  treeTable(ts);
-  drawZoneMap(ts, shape, cmpKey ? shapeFor(cTs) : null);
+  treeTable(ts, fAct ? inF : null);
+  drawZoneMap(ts, shape, cmpKey && cmpKey !== FSEL ? shapeFor(cTs) : null, fAct ? inF : null);
 }
 function findingsFor(name, S, C, cName) {
   const f = [], cmp = (k, txtUp, txtDown, fmt = P) => { const d = diff(S, C, k); if (d) f.push(`${d > 0 ? txtUp : txtDown}: <b>${fmt(S[k])}</b> proti ${fmt(C[k])} (${esc(cName)}).`); };
@@ -208,26 +213,29 @@ function stacked(svg, rows, keys) {
   leg.forEach(({ x, row, txt, c }) => { const y = y0 + row * 15; svgEl("rect", { x, y: y - 9, width: 10, height: 10, fill: c }, svg); svgEl("text", { x: x + 13, y, "font-size": 10, fill: "#2b2a25" }, svg).textContent = txt; });
 }
 let zSort = { k: "obv", dir: -1 };
-function treeTable(ts) {
+let tblF = null;
+function treeTable(ts, inF = tblF) {
+  tblF = inF;
   const C = [["inv", "Inv. č.", t => t.invNum ?? 1e9], ["name", "Název", t => t.short], ["obv", "Obvod", t => t.obv ?? -1], ["alt", "N. m.", t => t.alt ?? -1],
     ["typ", "Typ", t => t.typ || "~"], ["fw", "Plod", t => t.fruitW ?? -1], ["last", "Měřeno", t => t.lastYear ?? 0]];
   const c = C.find(x => x[0] === zSort.k), arr = [...ts].sort((a, b) => { const va = c[2](a), vb = c[2](b); return (typeof va === "string" ? va.localeCompare(vb, "cs") : va - vb) * zSort.dir; });
-  $("zTrees").innerHTML = `<tr>${C.map(([k, l]) => `<th data-zs="${k}" style="cursor:pointer">${l}${zSort.k === k ? (zSort.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>` + arr.map(t => `<tr data-sel="${t.id}"${ageClass(t) === "gone" ? ' class="ins-dim"' : ""}>
+  $("zTrees").innerHTML = `<tr>${C.map(([k, l]) => `<th data-zs="${k}" style="cursor:pointer">${l}${zSort.k === k ? (zSort.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>` + arr.map(t => `<tr data-sel="${t.id}"${ageClass(t) === "gone" || (inF && !inF.has(t.id)) ? ' class="ins-dim"' : ""}${inF && !inF.has(t.id) ? ' title="Neodpovídá filtru"' : ""}>
     <td>${esc(t.invLbl)}</td><td class="wrap">${esc(t.short)}${t.sub ? ` <span class="sub">${esc(t.sub)}</span>` : ""}</td><td class="num">${t.obv ? Math.round(t.obv) + " cm" : "—"}</td><td class="num">${t.alt ?? "—"}</td>
     <td>${esc(t.typ || "—")}</td><td class="num">${t.fruitW != null ? fmt1(t.fruitW) + " g" : "—"}</td><td class="num">${t.lastYear || "—"}</td></tr>`).join("");
   $("zTrees").onclick = e => { const h = e.target.closest("[data-zs]"); if (h) { zSort = zSort.k === h.dataset.zs ? { k: zSort.k, dir: -zSort.dir } : { k: h.dataset.zs, dir: h.dataset.zs === "name" || h.dataset.zs === "inv" ? 1 : -1 }; treeTable(ts); return; }
     const r = e.target.closest("[data-sel]"); if (r) app.hooks.select(r.dataset.sel); };
 }
-function drawZoneMap(ts, shape, cmpShape) {
+function drawZoneMap(ts, shape, cmpShape, inF) {
   if (zMap) { zMap.remove(); zMap = null; }
   const geo = ts.filter(t => t.has); if (!geo.length) { $("zMap").innerHTML = `<div class="muted" style="padding:20px">Žádný strom oblasti nemá GPS.</div>`; return; }
   zMap = L.map("zMap", { zoomSnap: .5, preferCanvas: true, scrollWheelZoom: false });
   app.hooks.tileLayer($("mapset").value).addTo(zMap);
   if (cmpShape) L.polygon(cmpShape.shape, { color: "#6f7f4f", weight: 1.5, dashArray: "4 4", fillOpacity: .06, interactive: false }).addTo(zMap);
   const pg = shape ? L.polygon(shape.shape, { color: "#b5541c", weight: 2, dashArray: "6 4", fillColor: "#e08a3c", fillOpacity: .14, interactive: false }).addTo(zMap) : null;
+  if (inF) geo.sort((a, b) => inF.has(a.id) - inF.has(b.id));
   for (const t of geo) {
-    const gone = ageClass(t) === "gone";
-    L.circleMarker([t.lat, t.lon], { radius: t.obv ? 3 + Math.sqrt(t.obv) * .5 : 4, color: gone ? "#777" : "#2b2a25", weight: gone ? 1.2 : .9, dashArray: gone ? "2 2" : null, fillColor: gone ? "#ccc" : t.obv ? ramp(R_OBV, t.obv / OBV_MAX) : "#d6d0c4", fillOpacity: .9 })
+    const gone = ageClass(t) === "gone", off = inF && !inF.has(t.id); // mimo filtr: šedě a průhledně
+    L.circleMarker([t.lat, t.lon], { radius: t.obv ? 3 + Math.sqrt(t.obv) * .5 : 4, color: off ? "#b9b2a3" : gone ? "#777" : "#2b2a25", weight: gone ? 1.2 : .9, dashArray: gone ? "2 2" : null, fillColor: off ? "#e4dfd3" : gone ? "#ccc" : t.obv ? ramp(R_OBV, t.obv / OBV_MAX) : "#d6d0c4", fillOpacity: off ? .5 : .9, opacity: off ? .6 : 1 })
       .bindTooltip(`<b>${esc(t.invLbl)}</b> ${esc(t.short)}${t.sub ? ` <i>${esc(t.sub)}</i>` : ""}<br>${t.obv ? Math.round(t.obv) + " cm" : "obvod neuveden"} · ${t.alt ?? "?"} m n. m.`)
       .on("click", () => app.hooks.select(t.id)).addTo(zMap);
   }

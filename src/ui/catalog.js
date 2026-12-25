@@ -241,24 +241,27 @@ function initTip() {
 function renderLoc() {
   // lokality s jediným stromem v katalogu se jako karty nezobrazují (počítá se celý katalog, ne filtr)
   // husté oblasti (+ stromy mimo ně jako poslední karta)
-  const groups = {}; FILT.forEach(t => (groups[t.zone] = groups[t.zone] || []).push(t));
+  // vždy všechny oblasti; při filtru počet vybraných / všech, oblasti bez shody šedě
+  const act = anyActive(), inF = new Set(FILT.map(t => t.id));
+  const groups = {}; app.trees.filter(t => !t.archived || inF.has(t.id)).forEach(t => (groups[t.zone] = groups[t.zone] || []).push(t));
   const L_ = Object.entries(groups).map(([a, ts]) => {
     const al = ts.map(t => t.alt).filter(v => v != null), ob = ts.map(t => t.obv).filter(Boolean), g = ts.filter(t => t.has);
     return { a, ts, n: ts.length, amin: al.length ? Math.min(...al) : null, amax: al.length ? Math.max(...al) : null, omax: ob.length ? Math.max(...ob) : 0, ob, lon: g.length ? g.reduce((s, t) => s + t.lon, 0) / g.length : 99, cv: ts.filter(t => t.sub && /^\p{Lu}/u.test(t.sub)).map(t => t.sub),
-      places: Object.entries(ts.reduce((m, t) => (m[t.area] = (m[t.area] || 0) + 1, m), {})).sort((x, y) => y[1] - x[1]) };
+      places: Object.entries(ts.reduce((m, t) => (m[t.area] = (m[t.area] || 0) + 1, m), {})).sort((x, y) => y[1] - x[1]), m: ts.filter(t => inF.has(t.id)).length };
   });
   const s = $("locSort").value;
   const out = L_.findIndex(l => l.a === OUTSIDE), outL = out >= 0 ? L_.splice(out, 1)[0] : null;
-  L_.sort({ n: (a, b) => b.n - a.n || a.a.localeCompare(b.a, "cs"), name: (a, b) => a.a.localeCompare(b.a, "cs"), obv: (a, b) => b.omax - a.omax, alt: (a, b) => (b.amax ?? 0) - (a.amax ?? 0), lon: (a, b) => a.lon - b.lon }[s]);
+  L_.sort({ n: (a, b) => (act ? b.m - a.m : 0) || b.n - a.n || a.a.localeCompare(b.a, "cs"), name: (a, b) => a.a.localeCompare(b.a, "cs"), obv: (a, b) => b.omax - a.omax, alt: (a, b) => (b.amax ?? 0) - (a.amax ?? 0), lon: (a, b) => a.lon - b.lon }[s]);
   if (outL) L_.push(outL);
   $("locGrid").innerHTML = L_.map(l => {
-    const W = 226, H = 16, ticks = l.ob.map(o => `<rect x="${Math.min(W - 2, o / 400 * W).toFixed(1)}" y="2" width="2" height="${H - 4}" rx="1" fill="${ramp(R_OBV, o / OBV_MAX)}" stroke="#2b2a25" stroke-width=".3"/>`).join("");
-    return `<div class="loc${l.a === OUTSIDE ? " out" : ""}" data-a="${esc(l.a)}"><h5>${esc(l.a)}<span>${l.n}</span></h5>
+    // proužek obvodů: při filtru barevně jen vybrané stromy, ostatní šedě
+    const W = 226, H = 16, ticks = l.ts.filter(t => t.obv).sort((a, b) => inF.has(a.id) - inF.has(b.id)).map(t => { const on = !act || inF.has(t.id); return `<rect x="${Math.min(W - 2, t.obv / 400 * W).toFixed(1)}" y="2" width="2" height="${H - 4}" rx="1" fill="${on ? ramp(R_OBV, t.obv / OBV_MAX) : "#d8d2c4"}" stroke="${on ? "#2b2a25" : "none"}" stroke-width=".3"/>`; }).join("");
+    return `<div class="loc${l.a === OUTSIDE ? " out" : ""}${act && !l.m ? " none" : ""}" data-a="${esc(l.a)}" title="${act ? `${l.m} z ${l.n} stromů odpovídá filtru` : ""}"><h5>${esc(l.a)}<span>${act ? `<b>${l.m}</b>/${l.n}` : l.n}</span></h5>
     <div class="lp">${l.a === OUTSIDE ? `${l.places.length} míst · stromy, které do žádné husté oblasti nepatří` : esc(l.places.slice(0, 6).map(([p, n]) => `${p} ${n}`).join(" · ")) + (l.places.length > 6 ? " …" : "")}</div>
     <div class="lm">${l.amin != null ? (l.amin === l.amax ? l.amin : l.amin + "–" + l.amax) + " m n. m." : "výška neuvedena"} · největší ${l.omax ? Math.round(l.omax) + " cm" : "—"}</div>
     <svg width="${W}" height="${H}"><rect x="0" y="0" width="${W}" height="${H}" rx="3" fill="#f1ece0"/>${ticks}</svg>
     ${l.cv.length ? `<div class="cvs">${[...new Set(l.cv)].slice(0, 8).map(c => `<i>${esc(c)}</i>`).join("")}${l.cv.length > 8 ? `<i>+${l.cv.length - 8}</i>` : ""}</div>` : ""}</div>`;
-  }).join("") || `<p class="muted">Filtru neodpovídá žádná oblast.</p>`;
+  }).join("") || `<p class="muted">Žádné oblasti.</p>`;
 }
 
 /* ======================= PŘEHLED ======================= */
@@ -711,6 +714,7 @@ export function initCatalog() {
   window.addEventListener("resize", () => { if (app.tab === "vOver") renderOver(); });
   app.hooks.select = select; app.hooks.showTab = showTab; app.hooks.pickOnMap = pickOnMap; app.hooks.saveTree = saveTree;
   app.hooks.colorOf = t => colorOf(t, $("colorBy").value);
+  app.hooks.filterActive = () => anyActive();
   app.hooks.filteredCount = () => FILT.length; app.hooks.filteredTrees = () => FILT;
   app.hooks.setArea = setArea; app.hooks.setFilter = setFilter; app.hooks.mapBounds = () => map.getBounds();
   // filtr „jen v zobrazené části mapy“ se mění s posunem mapy
