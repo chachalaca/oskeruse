@@ -15,13 +15,16 @@ export const fmtN = v => v == null ? "—" : String(Math.round(v * 10) / 10).rep
 export const plural = (n, a, b, c) => `${n} ${n === 1 ? a : n > 1 && n < 5 ? b : c}`;
 export function txtOn(c) { let r, g, b; if (c.startsWith("rgb")) { [r, g, b] = c.match(/\d+/g).map(Number); } else { r = parseInt(c.slice(1, 3), 16); g = parseInt(c.slice(3, 5), 16); b = parseInt(c.slice(5, 7), 16); } return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? "#222" : "#fff"; }
 export function ramp(stops, f) { f = Math.max(0, Math.min(1, f)) * (stops.length - 1); const i = Math.min(stops.length - 2, Math.floor(f)), r = f - i; return `rgb(${stops[i].map((v, k) => Math.round(v + (stops[i + 1][k] - v) * r))})`; }
+// úplnost údajů 0–100: červená (0) → oranžová (50) → žlutá (75) → zelená (100)
+export const R_SCORE = [[214, 58, 47], [227, 99, 37], [240, 140, 26], [232, 195, 26], [63, 155, 79]];
+export const scoreColor = sc => ramp(R_SCORE, sc / 100);
 export const R_OBV = [[255, 247, 188], [254, 196, 79], [236, 112, 20], [153, 52, 4], [90, 30, 4]];
 export const R_ALT = [[255, 237, 160], [161, 218, 180], [65, 182, 196], [34, 94, 168], [12, 44, 132]];
 export const R_YEAR = [[237, 248, 233], [161, 217, 155], [65, 171, 93], [0, 90, 50]];
 export const OBV_MAX = 320, NODATA = "#d6d0c4";
 export const TYP_GROUPS = [["L", "L – lesní", "#2e8b57"], ["S", "S – solitéra", "#e0861a"], ["E", "E – ekotonový (okraj lesa, remízek)", "#3060c8"], ["V", "V – výstavek v lese", "#7a4fc0"], ["", "neuvedeno", "#cfc8b8"]];
 export const TYP_COL = Object.fromEntries(TYP_GROUPS.map(g => [g[0], g[2]]));
-export const CATS = [["památná", "památná", "#8a3b1f"], ["pojmenovaná", "pojmenovaná (kultivar)", "#e0861a"], ["mladá", "mladý strom / výsadba", "#2e8b57"], ["zaniklá", "zaniklá / nenalezena", "#777"], ["", "ostatní", "#cfc8b8"]];
+export const CATS = [["památná", "památná", "#8a3b1f"], ["mladá", "mladý strom / výsadba", "#2e8b57"], ["zaniklá", "zaniklá / nenalezena", "#777"], ["", "ostatní", "#cfc8b8"]];
 // paleta pro genotypy v sadu (tab20, jako v původním plánu)
 export const TAB20 = ["#1f77b4", "#aec7e8", "#ff7f0e", "#ffbb78", "#2ca02c", "#98df8a", "#d62728", "#ff9896", "#9467bd", "#c5b0d5", "#8c564b", "#c49c94", "#e377c2", "#f7b6d2", "#7f7f7f", "#c7c7c7", "#bcbd22", "#dbdb8d", "#17becf", "#9edae5"];
 function typGroup(typ) { return parseHabitat(typ)?.main || ""; }
@@ -30,8 +33,15 @@ function typGroup(typ) { return parseHabitat(typ)?.main || ""; }
 export function derive(rec) {
   const t = { rec, id: rec.id, inv: rec.inv ?? null, name: rec.name || rec.short || "(bez názvu)", short: rec.short || rec.name || "(bez názvu)",
     area: rec.area || "(bez lokality)", zone: null, sub: rec.subname || (rec.cultivars && rec.cultivars.length ? rec.cultivars.join(", ") : null), former: rec.formerNames || [], acc: rec.acc ?? null,
-    alt: rec.alt ?? null, altTxt: rec.altText ?? null, h: rec.height ?? null, kor: rec.crown ?? null, typ: rec.habitat ?? null,
-    zr: rec.ripe && rec.ripe.from != null ? ripeLabel(rec.ripe) : rec.ripening ?? null, ripe: rec.ripe && rec.ripe.from != null ? rec.ripe : null, note: rec.note ?? null, st: [...(rec.status || [])], archived: !!rec.archived };
+    alt: rec.alt ?? null, altTxt: rec.altText ?? null, typ: rec.habitat ?? null,
+    zr: rec.ripe && rec.ripe.from != null ? ripeLabel(rec.ripe) : rec.ripening ?? null, ripe: rec.ripe && rec.ripe.from != null ? rec.ripe : null, note: rec.note ?? null, st: (rec.status || []).filter(s => s !== "pojmenovaná"), archived: !!rec.archived };
+  // další pozorování (výška, nasazení koruny, bez plodů); starší pevná pole height / crown = pozorování bez data
+  t.tobs = live(rec.obs).slice().sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+  const lastObs = k => [...t.tobs].reverse().find(o => o.kind === k && o.value != null);
+  const ho = lastObs("height"), ko = lastObs("crown");
+  t.h = ho ? ho.value : rec.height ?? null; t.hYear = ho ? (+String(ho.date || "").slice(0, 4) || null) : null;
+  t.kor = ko ? ko.value : rec.crown ?? null; t.korYear = ko ? (+String(ko.date || "").slice(0, 4) || null) : null;
+  t.nofruit = t.tobs.filter(o => o.kind === "nofruit");
   t.invNum = t.inv ? parseInt(t.inv) : null; if (isNaN(t.invNum)) t.invNum = null;
   t.invLbl = t.inv ? String(t.inv) : "—";
   t.has = rec.lat != null && rec.lon != null; if (t.has) { t.lat = rec.lat; t.lon = rec.lon; }

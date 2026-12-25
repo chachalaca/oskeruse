@@ -33,6 +33,12 @@ async function getJSON(url) {
   for (const m of modes) { try { const j = m === "fetch" ? await fetchJSON(url) : await jsonp(url); hostMode[host] = m; return j; } catch (e) { err = e; } }
   throw err;
 }
+// katastrální území v bodě (RÚIAN) → název, nebo výjimka (bez signálu, služba nedostupná)
+export async function kuAt(lat, lon) {
+  const j = await getJSON(`${RUIAN}/7/query?geometry=${(+lon).toFixed(7)},${(+lat).toFixed(7)}&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=nazev&returnGeometry=false&f=json`);
+  const n = j.features && j.features[0] && j.features[0].attributes.nazev; if (!n) throw new Error("mimo katastrální území");
+  return n;
+}
 async function retry(fn, n = 2) { let e; for (let i = 0; i < n; i++) { try { return await fn(); } catch (x) { e = x; await new Promise(r => setTimeout(r, 400 * (i + 1))); } } throw e; }
 async function runPool(tasks, n) { let i = 0; async function w() { while (i < tasks.length) { const t = tasks[i++]; try { await t(); } catch (e) {} } } await Promise.all(Array.from({ length: n }, w)); }
 let dmrEp = null;

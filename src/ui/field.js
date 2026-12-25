@@ -6,7 +6,8 @@
 // bez signálu čeká v telefonu a odešle se samo, jakmile to půjde. Na počítači ho kdokoli zkontroluje v záložce Z terénu.
 import { app, $, esc, toast, confirmBox, plural, ramp, R_OBV, OBV_MAX, NODATA, txtOn } from "./util.js";
 import { kv } from "../core/idb.js";
-import { hav, newId, parseCirc } from "../core/model.js";
+import { hav, newId, parseCirc, nextFreeName } from "../core/model.js";
+import { kuAt } from "../core/site.js";
 import { zipFiles } from "../core/zip.js";
 import { OBS, OBS_ACTIONS, obsKind, obsValue, derivedId, sizesFrom, localTreeVisible } from "../core/field.js";
 import { processImage } from "./photos.js";
@@ -77,7 +78,7 @@ function renderLogin() {
   const cfg = LOGIN_CFG; // kód bez jména (starší) – zbývá doplnit jméno
   root().innerHTML = `<div class="fd-top"><b>Oskeruše · terén</b></div>
     <div class="fd-card fd-login"><h3>Přihlášení</h3>
-      ${cfg ? `<p class="fd-ok">✓ Kód týmu načten</p><label>Vaše jméno<input id="fdName" placeholder="zapisuje se ke každému záznamu" autocomplete="name"></label>
+      ${cfg ? `<p class="fd-ok">✓ Kód týmu načten</p><label>Vaše jméno<input id="fdTreeName" placeholder="zapisuje se ke každému záznamu" autocomplete="name"></label>
           <button class="btn primary fd-btn" id="fdLogin">Přihlásit</button>`
         : `<p class="muted" style="margin:4px 0 2px">Vyfoťte QR kód z počítače: katalog → záložka <b>Z terénu</b> → <b>Nastavit aplikaci v telefonu</b> → Připojit.</p>
           <label class="btn primary fd-btn">📷 Vyfotit QR kód<input type="file" id="fdQR" accept="image/*" capture="environment" hidden></label>
@@ -88,8 +89,8 @@ function renderLogin() {
   bindQR("fdQR", got);
   $("fdCodeOk")?.addEventListener("click", () => { try { got(parseInvite($("fdCode").value)); } catch (e) { toast(esc(e.message), "err"); } });
   $("fdLogin")?.addEventListener("click", () => {
-    const name = $("fdName").value.trim();
-    if (!name) { $("fdName").focus(); return toast("Vyplňte své jméno – zapisuje se ke každému záznamu.", "err"); }
+    const name = $("fdTreeName").value.trim();
+    if (!name) { $("fdTreeName").focus(); return toast("Vyplňte své jméno – zapisuje se ke každému záznamu.", "err"); }
     doLogin(cfg, name);
   });
 }
@@ -376,6 +377,7 @@ function fieldsHTML(k) {
     case "size": return `<div id="fdSizes">${sizeRow(1)}</div><button type="button" class="btn fd-btn" id="fdSizeAdd">+ Další plod</button>
       <p class="muted fd-hint">Každý plod zvlášť: šířka = menší rozměr, délka = od stopky ke kalichu (stačí jeden z nich). Uloží se průměr i jednotlivé rozměry.</p>`;
     case "gone": return `<p class="muted fd-hint">Strom se na počítači označí jako <b>zaniklý</b> (zůstane v katalogu).</p><label>Komentář (nepovinný)<textarea name="note" rows="3" placeholder="např. pokácen, vyvrácen, na místě jen pařez"></textarea></label>`;
+    case "nofruit": return `<p class="muted fd-hint">Strom letos <b>nemá plody</b> (nebo jen ojediněle). Pro katalog se letošní sezóna počítá jako hotová – hmotnost, rozměry ani fotka plodů se letos nebudou chtít.</p><label>Komentář (nepovinný)<textarea name="note" rows="3" placeholder="např. jen pár plodů, opadaly, po mrazu"></textarea></label>`;
     case "sugar": return `<label>Cukernatost (°Bx)<input name="sugar" inputmode="decimal" required></label>`;
     case "note": return `<label>Poznámka<textarea name="note" rows="5" required></textarea></label>`;
     default: return "";
@@ -435,7 +437,7 @@ async function saveObs(k, form, tree, extra = {}) {
   if (k === "sugar") { const s = num(fd.get("sugar")); if (!(s > 0 && s < 50)) return bad("Cukernatost je v °Bx (obvykle 10–30)."); fruit = { sugar: s }; }
   if (k === "circ") { circ = String(fd.get("circ") || "").trim(); if (!circ) return bad("Vyplňte obvod."); }
   if (k === "note") { note = String(fd.get("note") || "").trim(); if (!note) return bad("Poznámka je prázdná."); }
-  if (k === "gone") note = String(fd.get("note") || "").trim() || null;
+  if (k === "gone" || k === "nofruit") note = String(fd.get("note") || "").trim() || null;
   if (o.needPhoto && !draftPhotos.length) return bad("Přidejte fotku.");
   const id = newId(12), photos = [];
   for (const [i, p] of draftPhotos.entries()) {
@@ -462,16 +464,40 @@ function addFix() {
   if (!GPS || !(view.s === "new" || (view.s === "add" && view.add === "pos"))) return;
   FIXES.push({ ...GPS, t: Date.now() }); FIXES = FIXES.filter(f => Date.now() - f.t < 3 * 60000).slice(-60);
   const el = $("fdPos"); if (el) el.innerHTML = posTxt();
+  if (view.s === "new") suggestName();
   const d = $("fdPosD"), t = view.s === "add" ? findTree(view.tree) : null; if (d && t) d.textContent = posDiff(t);
+}
+// návrh názvu nového stromu: „{katastrální území} {římské číslo}“ s prvním volným číslem. Území podle RÚIAN
+// (se signálem), jinak podle nejbližšího stromu z balíčku. Ručně upravený název se nepřepisuje.
+let NAME_SUG = { at: null, ku: null, src: null, busy: false, dirty: false };
+async function suggestName() {
+  const f = refinedFix(), inp = $("fdTreeName"); if (!f || !inp || NAME_SUG.dirty) return;
+  if (!NAME_SUG.rk || hav(NAME_SUG.at, f) * 1000 > 30) {
+    const near = (PACK?.trees || []).filter(t => t.ku && t.lat != null).map(t => ({ t, d: hav(f, t) })).sort((a, b) => a.d - b.d)[0];
+    if (near && near.d < 3 && !NAME_SUG.ku) NAME_SUG = { ...NAME_SUG, ku: near.t.ku, src: `podle nejbližšího stromu (${near.t.short}, ${Math.round(near.d * 1000)} m) – bez signálu ověřte` };
+    // bez signálu se dotaz zkusí znovu nejdřív za 30 s
+    if (!NAME_SUG.busy && !(NAME_SUG.failAt > Date.now() - 30000)) { NAME_SUG.busy = true; NAME_SUG.at = { lat: f.lat, lon: f.lon };
+      try { const ku = await kuAt(f.lat, f.lon); NAME_SUG = { ...NAME_SUG, ku, src: "katastrální území podle RÚIAN", rk: true }; }
+      catch { NAME_SUG.failAt = Date.now(); if (!NAME_SUG.rk) NAME_SUG.at = null; }
+      NAME_SUG.busy = false; }
+  }
+  if (!NAME_SUG.ku || NAME_SUG.dirty || !$("fdTreeName")) return;
+  const names = [...(PACK?.names || (PACK?.trees || []).map(t => t.short)), ...allTrees().filter(t => t.local).map(t => t.short)];
+  $("fdTreeName").value = nextFreeName(NAME_SUG.ku, null, names) || "";
+  $("fdTreeNameHint").textContent = `Návrh: ${NAME_SUG.src}. Název můžete přepsat.`;
 }
 function renderNew() {
   FIXES = []; addFix();
   root().innerHTML = `<div class="fd-top"><button class="btn" id="fdBack">‹ Zpět</button><b>🌱 Nový strom</b></div>
     <form id="fdForm" class="fd-form"><div class="fd-card">Poloha: <b id="fdPos">${posTxt()}</b><div class="muted">Stůjte u kmene – poloha se během vyplňování sama zpřesňuje.</div></div>
-      <label>Název<input name="name" required placeholder="např. u cesty nad Radosticemi III"></label>
+      <label>Název<input name="name" id="fdTreeName" required placeholder="katastrální území a římské číslo, např. Velemín XIII" autocomplete="off"></label>
+      <div class="muted fd-hint" id="fdTreeNameHint"></div>
       <p class="muted fd-hint">Po založení můžete ke stromu hned přidat fotky, obvod a další údaje.</p>
       <button class="btn primary fd-btn">Založit strom</button></form>`;
   $("fdBack").addEventListener("click", () => go({ s: "page" }));
+  NAME_SUG = { at: null, ku: null, src: null, busy: false, dirty: false };
+  $("fdTreeName").addEventListener("input", () => { NAME_SUG.dirty = !!$("fdTreeName").value.trim(); });
+  suggestName();
   $("fdForm").addEventListener("submit", async e => {
     e.preventDefault(); const fd = new FormData(e.target), f = refinedFix();
     if (!f && !await confirmBox("Poloha zatím není zjištěná. Založit strom bez polohy?", "Založit")) return;

@@ -274,7 +274,7 @@ test("vlastnosti plodů jako pole stromu (návrh z poznámky, normalizace)", asy
 });
 
 test("potřeby sběru podle standardů katalogu", async () => {
-  const { needsFor, activeNeeds, inSeason, topPri, badgeFor } = await import("../src/core/needs.js");
+  const { needsFor, activeNeeds, inSeason, topPri, badgeFor, NEED } = await import("../src/core/needs.js");
   const NOW = new Date("2026-09-20");
   const T = (o = {}) => ({ archived: false, st: [], has: true, lat: 50.5, lon: 14, acc: 3, poly: false, typ: "S", ripe: { from: 27, to: 29 },
     fp: { shape: "hruškovitý", colour: ["žlutý"], seeds: "běžně (2–4)", taste: "dobrá" }, rec: { note: "plodí", ripening: null },
@@ -285,6 +285,8 @@ test("potřeby sběru podle standardů katalogu", async () => {
   assert.deepEqual(c(T()), [], "strom podle standardů nemá potřeby");
   assert.deepEqual(c(T({ st: ["zaniklá"] })), []); assert.deepEqual(c(T({ archived: true })), []);
   assert.deepEqual(c(T({ st: ["nenalezena"] })), ["exist1"]);
+  assert.ok(c(T({ rec: { note: "nenalezen při poslední návštěvě", ripening: null } })).includes("exist1"));
+  assert.ok(!c(T({ meas: [{ year: 2001, eq: 150, stems: [150], text: "150" }], fobs: [], photos: [] })).includes("exist1"), "starý záznam bez potřeby ověření");
   assert.ok(c(T({ meas: [] })).includes("circ1"));
   assert.ok(c(T({ meas: [{ year: 2019, eq: 150, stems: [150], text: "150" }] })).includes("circ2"), "obvod starší 5 let");
   assert.ok(c(T({ meas: [{ year: 2016, eq: 200, stems: [200], text: "200" }, { year: 2024, eq: 150, stems: [150], text: "150" }] })).includes("circ1"), "pokles obvodu = nevěrohodné");
@@ -302,6 +304,7 @@ test("potřeby sběru podle standardů katalogu", async () => {
   assert.ok(c(T({ fobs: [] })).includes("wt2"), "nikdy nevážené = střední"); assert.ok(c(T({ fobs: T().fobs.slice(0, 1) })).includes("wt2")); assert.ok(c(T({ fobs: T().fobs.slice(0, 2) })).includes("sz3"));
   assert.ok(c(T({ fobs: [...T().fobs, { date: "2026-09-01", weight: 9, weightN: 4 }] })).includes("wt3"), "letos jen 4 plody");
   assert.ok(!c(T({ st: ["mladá"], fobs: [] })).includes("wt2"), "mladý strom bez plodů");
+  assert.ok(!c(T({ meas: [{ year: 2024, eq: 30, stems: [30], text: "30" }], fobs: [], photos: [{ kind: "tree", date: "2025-05-01" }] })).some(x => /^(wt|sz|pfruit)/.test(x)), "obvod pod 40 cm bez plodů");
   // sezóna: zrání IX. → od kon. VIII. do zač. X.; bez doby zrání 20. 8. – 31. 10.
   assert.equal(inSeason({ from: 27, to: 29 }, new Date("2026-08-25")), true); assert.equal(inSeason({ from: 27, to: 29 }, new Date("2026-10-15")), false);
   assert.equal(inSeason(null, new Date("2026-10-30")), true); assert.equal(inSeason(null, new Date("2026-07-01")), false);
@@ -309,9 +312,61 @@ test("potřeby sběru podle standardů katalogu", async () => {
   const nd = needsFor(T({ fobs: [], meas: [], st: [] }), NOW);
   assert.ok(activeNeeds(nd, { from: 27, to: 29 }, new Set(), new Date("2026-06-01")).every(n => !["wt", "sz"].includes(n[0])));
   assert.ok(!activeNeeds(nd, { from: 27, to: 29 }, new Set(["circ"]), NOW).some(n => n[0] === "circ"));
+  // rok bez plodů: počítá se do 3 let; letos bez plodů → letos už žádné potřeby plodů; v telefonu je splní „Letos bez plodů“
+  assert.ok(!c(T({ fobs: T().fobs.slice(0, 1), nofruit: [{ kind: "nofruit", date: "2023" }, { kind: "nofruit", date: "2024" }] })).some(x => /^(wt|sz)/.test(x)));
+  assert.ok(!c(T({ fobs: T().fobs.slice(0, 1), nofruit: [{ kind: "nofruit", date: "2026-09-01" }] })).some(x => /^(wt|sz)/.test(x)), "letos bez plodů");
+  assert.equal(activeNeeds(nd, { from: 27, to: 29 }, new Set(["nofruit"]), NOW).filter(n => NEED[n[0]].s).length, 0);
+  const bar = needsFor(T({ fobs: [], photos: [{ kind: "tree", date: "2025-05-01" }], nofruit: [{ kind: "nofruit", date: "2024" }, { kind: "nofruit", date: "2025" }] }), NOW).map(n => `${n[0]}${n[1]}`);
+  assert.ok(bar.includes("fcheck3") && !bar.some(x => /^(wt|sz|pfruit)/.test(x)), "neplodný: jen otázka „plodí letos?“");
   const ex = needsFor(T({ st: ["nenalezena"] }), NOW);
   assert.equal(activeNeeds(ex, null, new Set(["photo_tree"]), NOW).length, 0);
   assert.equal(topPri(activeNeeds(nd, { from: 27, to: 29 }, new Set(), NOW)), 1);
   const b = badgeFor(needsFor(T({ typ: null, poly: null, photos: T().photos.slice(1) }), NOW), "photo_tree");
   assert.equal(b.p, 1); assert.deepEqual(b.miss, ["typ stanoviště", "vícekmen (ano / ne)"]);
+});
+
+test("úplnost údajů stromu (skóre 0–100)", async () => {
+  const { scoreFor, scoreBand } = await import("../src/core/needs.js");
+  const NOW = new Date("2026-09-20");
+  const T = (o = {}) => ({ archived: false, st: [], has: true, lat: 50.5, lon: 14, acc: 3, poly: false, typ: "S", ripe: { from: 27, to: 29 },
+    fp: { shape: "hruškovitý", colour: ["žlutý"], seeds: "běžně (2–4)", taste: "dobrá" }, rec: { note: "plodí", ripening: null, site: { key: "50.5,14", soil: { typ: "kambizem" } } },
+    meas: [{ year: 2024, eq: 150, stems: [150], text: "150" }],
+    fobs: [2022, 2023, 2024].map(y => ({ date: `${y}-09-10`, weight: 10, weightN: 10, width: 2, length: 2, sizeN: 10 })),
+    photos: [{ kind: "tree", date: "2025-05-01" }, { kind: "fruit", date: "2025-09-01" }, { kind: "seed", date: "2024-09-01" }], ...o });
+  const s = o => scoreFor(T(o), NOW).score, part = (o, k) => scoreFor(T(o), NOW).parts.find(p => p.k === k);
+  assert.equal(s(), 100, "strom podle standardů");
+  assert.equal(scoreFor(T({ st: ["zaniklá"] }), NOW), null); assert.equal(scoreFor(T({ archived: true }), NOW), null);
+  assert.ok(s({ st: ["nenalezena"] }) <= 30, "nenalezený nejvýš 30");
+  assert.equal(part({ meas: [{ year: 2001, eq: 150, stems: [150], text: "150" }], fobs: [], photos: [] }, "exist").got, 1, "starý záznam existenci nezpochybní");
+  assert.equal(part({ rec: { ...T().rec, note: "podle souřadnic, je potřeba v terénu ověřit" } }, "exist").got, 0, "poznámka žádá ověření");
+  assert.equal(s({ acc: null }), 98, "neuvedená přesnost = −2 body");
+  assert.equal(part({ acc: 8 }, "pos").got, .8); assert.equal(part({ acc: 40 }, "pos").got, 0);
+  assert.equal(s({ meas: [] }), 85, "bez obvodu −15");
+  assert.equal(part({ meas: [{ year: 2019, eq: 150, stems: [150], text: "cca 150", approx: true }] }, "circ").got, .2, "starý a přibližný");
+  assert.equal(part({ fobs: T().fobs.slice(0, 1) }, "wt").got, 1 / 3, "1 rok z 3");
+  assert.equal(part({ fobs: [{ date: "2024-09-01", weight: 9, weightN: 4 }] }, "wt").got, 1 / 6, "rok s méně než 10 plody = půl roku");
+  assert.equal(part({ photos: [{ kind: "tree", date: "2018-05-01" }] }, "ptree").got, .6);
+  assert.equal(part({ typ: null, rec: { note: "plodí" } }, "site").got, 1 / 3, "chybí typ a půda");
+  // mladý strom se plody nehodnotí: skóre z 57 bodů
+  const y = scoreFor(T({ st: ["mladá"], fobs: [], photos: [{ kind: "tree", date: "2025-05-01" }] }), NOW);
+  assert.equal(y.score, 100); assert.ok(!y.parts.some(p => p.k === "wt"));
+  // obvod pod 63 cm: plody se nehodnotí, dokud nejsou zapsané
+  const thin = { meas: [{ year: 2024, eq: 30, stems: [30], text: "30" }], fobs: [], photos: [{ kind: "tree", date: "2025-05-01" }] };
+  assert.ok(!part(thin, "wt"), "tenký strom bez plodů"); assert.equal(s(thin), 100);
+  assert.ok(part({ ...thin, photos: [...thin.photos, { kind: "fruit", date: "2025-09-01" }] }, "wt"), "tenký strom s fotkou plodů se hodnotí");
+  assert.ok(!part({ meas: [{ year: 2024, eq: 60, stems: [60], text: "60" }], fobs: [], photos: [] }, "wt"), "obvod 60 cm bez plodů se nehodnotí");
+  assert.ok(part({ meas: [{ year: 2024, eq: 70, stems: [70], text: "70" }], fobs: [] }, "wt"), "obvod 70 cm se hodnotí");
+  // rok bez plodů = jako by se v něm naměřilo všechno (hmotnost, rozměry, fotka plodů)
+  const nofr = { fobs: T().fobs.slice(0, 1), nofruit: [{ kind: "nofruit", date: "2023" }, { kind: "nofruit", date: "2025-09-01" }], photos: [{ kind: "tree", date: "2025-05-01" }] };
+  assert.equal(part(nofr, "wt").got, 1, "1 rok s plody + 2 roky bez plodů = 3 roky"); assert.equal(part(nofr, "pfruit").got, 1, "rok bez plodů 2025 jako fotka plodů");
+  assert.ok(/bez plodů/.test(part(nofr, "wt").why));
+  // neplodný: 2 roky bez plodů za 5 let a nikdy plody → plody se nehodnotí; jeden prázdný rok nestačí
+  const nf = (...ys) => ys.map(y => ({ kind: "nofruit", date: String(y) }));
+  const bare = { fobs: [], photos: [{ kind: "tree", date: "2025-05-01" }] };
+  assert.ok(!part({ ...bare, nofruit: nf(2024, 2026) }, "wt"), "neplodný");
+  assert.equal(part({ ...bare, nofruit: nf(2025) }, "wt").got, 1 / 3, "jeden rok bez plodů = jen dokončená sezóna");
+  assert.ok(part({ ...bare, nofruit: nf(2015, 2016) }, "wt"), "staré záznamy (přes 5 let) neplodnost neurčí");
+  // bez skutečného měření nejvýš ⅔
+  assert.equal(part({ fobs: [], photos: [{ kind: "fruit", date: "2020-09-01" }], nofruit: nf(2022, 2023, 2024) }, "wt").got, 2 / 3);
+  assert.equal(scoreBand(95)[0], 90); assert.equal(scoreBand(49)[0], 0); assert.equal(scoreBand(null), null);
 });

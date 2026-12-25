@@ -5,6 +5,7 @@ import { app, $, esc, fmt1, plural, svgEl, ramp, R_ALT, toast } from "./util.js"
 import { setArea, showTab, select, fitAll } from "./catalog.js";
 import { fetchSite } from "../core/site.js";
 import { fruitTraits, fruitScore, TRAITS, RIPE_ORDER, ripeLabel1 } from "../core/fruit.js";
+import { OUTSIDE } from "../core/clusters.js";
 
 const AX = "#6f6a5e", GRID = "#eee6d6", INK = "#2b2a25";
 const CLS = [["young", "mladé", "#2e8b57"], ["mature", "středně staré", "#d9a441"], ["old", "staré", "#8a3b1f"], ["unknown", "bez měření", "#cfc8b8"], ["gone", "zaniklé", "#8d8a82"]];
@@ -131,8 +132,8 @@ function renderGrowth(T) {
       <div class="ins-age-r"><b>≈ ${ageMed ? Math.round(ageMed) : "—"} let</b><span>pomalý růst ${ageSlow ? Math.round(ageSlow) : "—"} · rychlý růst ${ageFast ? Math.round(ageFast) : "—"} let</span></div></div>
       <svg id="insAgeC"></svg></figure></div>` +
     (odd.length ? `<h4>Měření ke kontrole</h4><p class="note">Pokles obvodu nebo přírůstek přes 3 cm/rok. Kliknutím otevřete detail stromu.</p>
-      <table class="tbl ins-tbl"><tr><th>Strom</th><th>Lokalita</th><th class="num">První měření</th><th class="num">Poslední měření</th><th class="num">cm/rok</th></tr>
-      ${odd.map(g => `<tr data-sel="${g.t.id}"><td>${esc(g.t.invLbl)} · ${esc(g.t.short)}</td><td>${esc(g.t.area)}</td><td class="num">${Math.round(g.a.eq)} cm (${g.a.year})</td><td class="num">${Math.round(g.b.eq)} cm (${g.b.year})</td><td class="num" style="color:${g.rate < 0 ? "#b3261e" : INK}">${f1(g.rate)}</td></tr>`).join("")}</table>` : "");
+      <table class="tbl ins-tbl"><tr><th>Strom</th><th>Hustá oblast</th><th class="num">První měření</th><th class="num">Poslední měření</th><th class="num">cm/rok</th></tr>
+      ${odd.map(g => `<tr data-sel="${g.t.id}"><td>${esc(g.t.invLbl)} · ${esc(g.t.short)}</td><td>${g.t.zone && g.t.zone !== OUTSIDE ? esc(g.t.zone) : ""}</td><td class="num">${Math.round(g.a.eq)} cm (${g.a.year})</td><td class="num">${Math.round(g.b.eq)} cm (${g.b.year})</td><td class="num" style="color:${g.rate < 0 ? "#b3261e" : INK}">${f1(g.rate)}</td></tr>`).join("")}</table>` : "");
   rangeBars($("insGrowthC"), M.cls.map(c => ({ label: isFinite(c.hi) ? `${c.lo}–${c.hi}` : `${c.lo}+`, v: c.med, lo: c.q1, hi: c.q3, n: c.n, dim: c.n < 5,
     tip: `<b>obvod ${c.lo}${isFinite(c.hi) ? "–" + c.hi : "+"} cm</b><br>${c.n} stromů${c.n ? `<br>medián ${f1(c.med)} cm/rok<br>polovina stromů ${f1(c.q1)}–${f1(c.q3)}` : ""}${c.n < 5 ? "<br><i>málo dat</i>" : ""}` })),
     Math.max(2, Math.ceil(Math.max(...M.cls.map(c => c.q3 || 0)) * 2) / 2), .5, "přírůstek obvodu (cm/rok)", "obvod při prvním měření (cm)", "#4f6b2c");
@@ -184,7 +185,7 @@ function renderLocs(T) {
     `<div class="ins-ctl"><label>Oblasti s alespoň <select id="insMinN">${[2, 3, 5, 8, 10, 15].map(v => `<option${v === S.minN ? " selected" : ""}>${v}</option>`).join("")}</select> stromy</label>
       <label>Řadit <select id="insLocSort">${[["n", "dle počtu stromů"], ["old", "dle podílu starých"], ["young", "dle podílu mladých"], ["last", "nejdéle neměřené"], ["name", "dle názvu"]].map(([k, l]) => `<option value="${k}"${k === S.locSort ? " selected" : ""}>${l}</option>`).join("")}</select></label>
       ${legend(LOC_KEYS)}</div>
-    <div class="ins-scroll"><table class="tbl ins-tbl"><tr><th>Oblast</th><th class="num">Stromů</th><th>Věková skladba</th><th class="num">Mladé</th><th class="num">Staré</th><th class="num">Poškoz.</th><th class="num">Med. obvod</th><th class="num" title="Rok posledního měření">Měřeno</th><th></th></tr>
+    <div class="ins-scroll"><table class="tbl ins-tbl"><tr><th>Hustá oblast</th><th class="num">Stromů</th><th>Věková skladba</th><th class="num">Mladé</th><th class="num">Staré</th><th class="num">Poškoz.</th><th class="num">Med. obvod</th><th class="num" title="Rok posledního měření">Měřeno</th><th></th></tr>
     ${L.map(l => `<tr data-area="${esc(l.a)}" data-tip="<b>${esc(l.a)}</b><br>${LOC_KEYS.filter(k => l.parts[k]).map(k => `${CLS_LBL[k]}: ${l.parts[k]}`).join("<br>")}">
       <td>${esc(l.a)}</td><td class="num">${l.n}</td><td>${stripSVG(l.parts, l.n, LOC_KEYS)}</td><td class="num">${Math.round(l.youngP * 100)} %</td><td class="num">${Math.round(l.oldP * 100)} %</td>
       <td class="num">${l.dmg || ""}</td><td class="num">${l.med ? Math.round(l.med) + " cm" : "—"}</td><td class="num${!l.last || l.last <= NOW_Y - 5 ? " ins-stale" : ""}">${l.last || "—"}</td>

@@ -31,7 +31,7 @@ export function renderZone() {
     <div class="z-tblscroll" id="zTblWrap"><table class="tbl" id="zTrees"></table></div>`;
   $("zBack").onclick = closeZone;
   $("zMapBtn").onclick = () => app.hooks.showZoneOnMap(name);
-  renderProfile($("zProfile"), { ts, name, shape }, B, { noun: "Oblast", indOpen: true, cmp: cmpSelect("zCmp", cmpKey, { self: name }), extra: fAct ? [[`${mIn}/${ts.length}`, "odpovídá filtru"]] : [] });
+  renderProfile($("zProfile"), { ts, name, shape }, B, { noun: "Hustá oblast", indOpen: true, cmp: cmpSelect("zCmp", cmpKey, { self: name }), extra: fAct ? [[`${mIn}/${ts.length}`, "odpovídá filtru"]] : [] });
   $("zCmp").onchange = e => { cmpKey = e.target.value; cmpAuto = false; renderZone(); };
   el.querySelectorAll(".z-outline [data-sel]").forEach(c => c.addEventListener("click", () => app.hooks.select(c.dataset.sel)));
   tblTrees = ts; tblIn = inF;

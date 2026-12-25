@@ -7,6 +7,7 @@ import { denseAreas, DENS, OUTSIDE } from "../core/clusters.js";
 import { siteKey, soilRank } from "../core/site.js";
 import { ageClass, ageLimits } from "./insights.js";
 import { ripeLabel1 } from "../core/fruit.js";
+import { scoreOf } from "../core/needs.js";
 import { histogram, hbars, scatter, legendRow } from "./charts.js";
 import { savedList, treesForState } from "./filters.js";
 
@@ -90,6 +91,7 @@ export function stats(ts, shape) {
     fruitN: L_.filter(hasFruit).length, fruitW: med(L_.map(t => t.fruitW)), fruitWid: med(L_.map(t => t.fruitWidth)), fruitLen: med(L_.map(t => t.fruitLen)), sugar: med(L_.map(t => t.fruitSugar)), ripeTop: top(ripe),
     photo: pct(L_.filter(t => t.photos.length).length, L_.length), named: L_.filter(t => t.sub && /^\p{Lu}/u.test(t.sub)).length, mem: L_.filter(t => t.st.includes("památná")).length,
     frost: med(cl.map(c => c.prob)), sun: med(tr.map(r => r.sun)), slope: med(tr.map(r => r.slope)), aspTop: top(asp), soilTop: top(soils), soilQ: med(sites.map(s => soilRank(okv(s.soil)?.typ))), siteN: sites.length,
+    ...(sc => ({ scoreAvg: sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : null, scoreLow: pct(sc.filter(v => v < 50).length, sc.length) }))(L_.map(t => scoreOf(t)?.score).filter(v => v != null)),
     hab, inOrch: L_.filter(t => app.orchards.some(o => !o.archived && o.genotypes.some(g => g.tree === t.id))).length,
   };
 }
@@ -119,6 +121,8 @@ const ROWS = [
   ["Cukernatost (medián)", s => s.sugar != null ? fmt1(s.sugar) + " °Bx" : "—", "sugar", 1],
   ["Nejčastější začátek zrání", s => s.ripeTop != null ? MONTHS[s.ripeTop] + "." : "—", null],
   ["S fotkou", s => P(s.photo), "photo", 1],
+  ["Úplnost údajů (průměr, 0–100)", s => s.scoreAvg != null ? String(Math.round(s.scoreAvg)) : "—", "scoreAvg", 1],
+  ["Úplnost údajů pod 50 bodů", s => P(s.scoreLow), "scoreLow", -1],
   ["Pojmenované / památné", s => `${s.named} / ${s.mem}`, null],
   ["Ve výsadbách (genotypy)", s => String(s.inOrch), null],
   ["Pozdní mrazy (let s mrazem po 20. 4.)", s => P(s.frost), "frost", -1],
@@ -131,9 +135,10 @@ const ROWS = [
 // výrazný rozdíl: relativně ≥ 25 % (rozměry plodů ≥ 10 %, podíly ≥ 8 procentních bodů)
 function diff(a, b, k) {
   if (a[k] == null || b[k] == null) return 0;
-  const share = ["big", "young", "old", "gone", "lost", "dmg", "poly", "stale", "photo", "frost"].includes(k);
+  const share = ["big", "young", "old", "gone", "lost", "dmg", "poly", "stale", "photo", "frost", "scoreLow"].includes(k);
   const d = a[k] - b[k];
   if (share) return Math.abs(d) >= .08 ? Math.sign(d) : 0;
+  if (k === "scoreAvg") return Math.abs(d) >= 5 ? Math.sign(d) : 0;
   if (k === "lastMed") return Math.abs(d) >= 2 ? Math.sign(d) : 0;
   if (k === "fruitWid" || k === "fruitLen") return b[k] && Math.abs(d / b[k]) >= .1 ? Math.sign(d) : 0;
   return b[k] && Math.abs(d / b[k]) >= .25 ? Math.sign(d) : 0;
@@ -168,7 +173,8 @@ export function renderProfile(el, A, B, o = {}) {
       ...(area ? [[sh ? fmt1(sh.areaKm2) + " km²" : "—", "rozloha"], [sh ? Math.round(L_.length / sh.areaKm2) : "—", "stromů/km²"]] : []),
       [ob.length ? Math.round(kmed(ob.map(t => t.obv))) + " cm" : "—", "medián obvodu"], [ob.filter(t => t.obv >= 200).length, "stromů s obvodem ≥ 200 cm"],
       [al.length ? Math.min(...al.map(t => t.alt)) + "–" + Math.max(...al.map(t => t.alt)) + " m" : "—", "rozpětí nadm. výšky"],
-      [L_.length ? Math.round(y / L_.length * 100) + " %" : "—", "mladých stromů"], [ts.filter(t => t.photos.length).length, "stromů s fotografií"]]; };
+      [L_.length ? Math.round(y / L_.length * 100) + " %" : "—", "mladých stromů"], [ts.filter(t => t.photos.length).length, "stromů s fotografií"],
+      ...(sc => [[sc.length ? Math.round(sc.reduce((a, b) => a + b, 0) / sc.length) : "—", "průměrná úplnost údajů (0–100)"]])(L_.map(t => scoreOf(t)?.score).filter(v => v != null))]; };
   const kpiHtml = (vs, cs) => vs.map(([v, l], i) => `<div class="kpi"><b>${v}</b><span>${l}</span>${cs ? `<small class="kcmp">${esc(cName)}: ${cs[i][0]}</small>` : ""}</div>`).join("");
   const fk = ts => { const md = k => kmed(ts.map(t => t[k]).filter(v => v != null));
     return [[ts.filter(hasFruit).length, "stromů se změřenými plody"], [md("fruitW") != null ? fmt1(md("fruitW")) + " g" : "—", "medián hmotnosti plodu"],

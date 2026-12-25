@@ -24,7 +24,10 @@ export function buildPack(trees, catalogName) {
       zr: t.zr || null, ripe: t.ripe || null, typ: t.typ || null, poly: t.poly ?? null,
       ph: t.photos.filter(p => p.kind === "fruit").length,
       nd: needsFor(t),
+      ku: (t.rec.site && t.rec.site.key === `${t.lat},${t.lon}` && t.rec.site.kat && t.rec.site.kat.ku) || null,
     })).sort((a, b) => String(a.inv ?? "").localeCompare(String(b.inv ?? ""), "cs", { numeric: true })),
+    // názvy všech stromů (i bez GPS) – telefon podle nich navrhne volný název nového stromu
+    names: trees.filter(t => !t.archived).map(t => t.short),
   };
 }
 // stabilní id odvozené z id záznamu (pozorování, měření, fotky, nového stromu)
@@ -60,12 +63,13 @@ export const OBS = {
   weight: { label: "Hmotnost plodů", icon: "⚖️", photo: "fruit" },
   size: { label: "Rozměry plodů", icon: "📐", photo: "fruit" },
   sugar: { label: "Cukernatost", icon: "🍯", photo: "fruit" },
+  nofruit: { label: "Letos bez plodů", icon: "🍂", photo: "tree" },
   note: { label: "Poznámka", icon: "📝" },
   pos: { label: "Upřesnit polohu", icon: "📍" },
   gone: { label: "Zaniklý strom", icon: "🪦", photo: "tree" },
   mixed: { label: "Záznam", icon: "📋" },
 };
-export const OBS_ACTIONS = ["photo_tree", "photo_fruit", "photo_seed", "circ", "weight", "size", "sugar", "note", "pos", "gone"];
+export const OBS_ACTIONS = ["photo_tree", "photo_fruit", "photo_seed", "circ", "weight", "size", "sugar", "nofruit", "note", "pos", "gone"];
 // rozměry jednotlivých plodů [[šířka, délka], …] → průměry pro pozorování plodů (+ seznam pro kontrolu)
 export function sizesFrom(pairs) {
   const ok = pairs.map(([w, l]) => [w > 0 ? +w : null, l > 0 ? +l : null]).filter(([w, l]) => w != null || l != null);
@@ -96,7 +100,7 @@ export function obsValue(r) {
     case "weight": return `${n1(f.weightTotal)} g / ${f.weightN || 1} pl. = ${n1(f.weightTotal / (f.weightN || 1))} g/plod${ph}`;
     case "size": return f.sizes?.length > 1 ? `ø ${f.width != null ? n1(f.width) : "?"} × ${f.length != null ? n1(f.length) : "?"} cm z ${f.sizes.length} plodů (${sizesText(f.sizes)})${ph}`
       : `${f.width != null ? n1(f.width) : "?"} × ${f.length != null ? n1(f.length) : "?"} cm${f.sizeN > 1 ? ` (${f.sizeN} pl.)` : ""}${ph}`;
-    case "gone": return `${r.note ? `„${r.note}“` : "bez komentáře"}${ph}`;
+    case "gone": case "nofruit": return `${r.note ? `„${r.note}“` : "bez komentáře"}${ph}`;
     case "sugar": return `${n1(f.sugar)} °Bx${ph}`;
     case "note": return `„${r.note}“`;
     case "pos": return r.pos ? `± ${r.pos.acc} m${r.pos.n > 1 ? ` (z ${r.pos.n} měření)` : ""}` : "bez polohy";

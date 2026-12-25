@@ -4,7 +4,7 @@
 // takže opakované nebo souběžné zpracování nic nezdvojí. Zpracovaný soubor se přesune do prichozi/zpracovano/.
 import { app, $, esc, toast, confirmBox, plural, modal, ramp, R_OBV, OBV_MAX, NODATA, txtOn, obvStr } from "./util.js";
 import L from "leaflet";
-import { emptyTree, live, parseCirc, fruitObsFrom, PHOTO_KINDS, hav, longName, nextFreeName } from "../core/model.js";
+import { emptyTree, live, parseCirc, fruitObsFrom, treeObsFrom, PHOTO_KINDS, hav, longName, nextFreeName } from "../core/model.js";
 import { ripeLabel } from "../core/fruit.js";
 import { unzip } from "../core/zip.js";
 import { buildPack, derivedId, recordSummary, OBS, obsKind, obsValue, sizesFrom, sizesText, parseSizes, INBOX_DIR, DONE_DIR } from "../core/field.js";
@@ -195,8 +195,8 @@ const parse = buf => { const files = unzip(buf); const j = JSON.parse(new TextDe
 const treeIdOf = r => r.tree.id || derivedId(r.id, "tree", 10);
 export function isApplied(r) {
   const t = app.byId[treeIdOf(r)]; if (!t) return false;
-  const rec = t.rec, ids = new Set([...live(rec.photos).map(p => p.id), ...live(rec.fruitObs).map(o => o.id), ...live(rec.measurements).map(m => m.id)]);
-  const mine = [...r.photos.map((p, i) => derivedId(r.id, "ph" + i)), r.fruit ? derivedId(r.id, "obs") : null, r.circ ? derivedId(r.id, "m") : null].filter(Boolean);
+  const rec = t.rec, ids = new Set([...live(rec.photos).map(p => p.id), ...live(rec.fruitObs).map(o => o.id), ...live(rec.measurements).map(m => m.id), ...live(rec.obs).map(o => o.id)]);
+  const mine = [...r.photos.map((p, i) => derivedId(r.id, "ph" + i)), r.fruit ? derivedId(r.id, "obs") : null, r.circ ? derivedId(r.id, "m") : null, obsKind(r) === "nofruit" ? derivedId(r.id, "nof") : null].filter(Boolean);
   if (mine.length) return mine.every(id => ids.has(id));
   if (obsKind(r) === "pos") return !!(r.pos && rec.lat === r.pos.lat && rec.lon === r.pos.lon);
   return r.tree.new ? true : !!(r.note && (rec.note || "").includes(r.note)) || !!(r.ripe && rec.ripe && rec.ripe.src === "terén:" + r.id);
@@ -226,7 +226,8 @@ async function applyRecord(r, files) {
     if (r.circ) { const id = derivedId(r.id, "m"), pc = parseCirc(r.circ); if (pc && pc.eq && !has(rec.measurements, id)) patch.measurements = [...live(rec.measurements), { id, year: +date.slice(0, 4), text: r.circ, ...pc, author: who, source: "terén", date }]; }
     if (r.ripe) patch.ripe = { from: r.ripe.from, to: r.ripe.to, src: "terén:" + r.id };
     if (obsKind(r) === "pos" && r.pos && r.pos.lat != null) { patch.lat = r.pos.lat; patch.lon = r.pos.lon; patch.acc = r.pos.acc ?? null; }
-    if (obsKind(r) === "gone") { // strom zanikl: stav + poznámka s datem a autorem
+    if (obsKind(r) === "nofruit") { const id = derivedId(r.id, "nof"); if (!has(rec.obs, id)) patch.obs = [...live(rec.obs), treeObsFrom({ kind: "nofruit", date, author: who, note: r.note }, id)]; }
+    else if (obsKind(r) === "gone") { // strom zanikl: stav + poznámka s datem a autorem
       if (!(rec.status || []).includes("zaniklá")) patch.status = [...(rec.status || []), "zaniklá"];
       const line = `${date}${who ? " " + who : ""}: zaniklý${r.note ? " – " + r.note : ""}`; if (!(rec.note || "").includes(line)) patch.note = [rec.note, line].filter(Boolean).join(" | ");
     } else if (r.note && !r.fruit && !r.photos.length && !(rec.note || "").includes(r.note)) patch.note = [rec.note, `${date}${who ? " " + who : ""}: ${r.note}`].filter(Boolean).join(" | ");
@@ -300,7 +301,7 @@ function editFields(r) {
   else if (k === "size" || k === "mixed") out.push(inp("width", "Šířka (cm)", f.width, 70), inp("length", "Délka (cm)", f.length, 70), inp("sizeN", "Měřeno plodů", f.sizeN, 70));
   if (k === "sugar" || k === "mixed") out.push(inp("sugar", "Cukernatost (°Bx)", f.sugar, 70));
   if (k === "circ" || k === "mixed") out.push(inp("circ", "Obvod (cm)", r.circ, 140));
-  if (k === "note" || k === "mixed" || k === "gone") out.push(`<label class="in-wide">Poznámka<textarea name="note" rows="2">${esc(r.note || "")}</textarea></label>`);
+  if (k === "note" || k === "mixed" || k === "gone" || k === "nofruit") out.push(`<label class="in-wide">Poznámka<textarea name="note" rows="2">${esc(r.note || "")}</textarea></label>`);
   return out.join("");
 }
 function editedRecord(r, form) {
@@ -340,6 +341,10 @@ function compare(r, t) {
   if (k === "size") {
     if (t?.fruitWidth || t?.fruitLen) out.txt = `průměr stromu ${t.fruitWidth ? n1(t.fruitWidth) : "?"} × ${t.fruitLen ? n1(t.fruitLen) : "?"} cm`;
     if ((f.width || 0) > 6 || (f.length || 0) > 7 || (f.width != null && f.width < 0.5)) out.warn = "neobvyklý rozměr";
+  }
+  if (k === "nofruit" && t) {
+    const y = r.at.slice(0, 4), same = t.fobs.filter(o => String(o.date || "").startsWith(y)).length;
+    out.txt = `rok ${y} se u stromu započítá jako bez plodů`; if (same) out.warn = `v roce ${y} už jsou u stromu pozorování plodů (${same})`;
   }
   if (k === "pos" && r.pos && t) {
     const d = t.has ? hav(r.pos, t) * 1000 : null;
@@ -402,7 +407,7 @@ export async function renderInbox(el, force = false) {
   const row = (it, g) => {
     const r = rec.get(it.r.id), k = obsKind(r), edited = state[it.r.id]?.st === "upraveno", was = edited ? obsValue(it.r) : null, now = obsValue(r), c = compare(r, g.t);
     return `<tr data-rid="${esc(r.id)}"><td class="in-k">${OBS[k].icon} ${esc(OBS[k].label)}</td>
-      <td class="in-v"><span class="in-val${ro ? "" : " in-click"}" title="${ro ? "" : "Klikněte pro úpravu"}">${esc(now)}</span>${r.note && k !== "note" && k !== "gone" ? ` <span class="muted">„${esc(r.note)}“</span>` : ""}
+      <td class="in-v"><span class="in-val${ro ? "" : " in-click"}" title="${ro ? "" : "Klikněte pro úpravu"}">${esc(now)}</span>${r.note && k !== "note" && k !== "gone" && k !== "nofruit" ? ` <span class="muted">„${esc(r.note)}“</span>` : ""}
         ${edited && was !== now ? ` <s class="muted">${esc(was)}</s>` : ""}${edited && !ro ? ` <button class="in-link" data-revert title="Vrátit původní hodnotu z telefonu">↺ vrátit</button>` : ""}
         ${c.txt ? `<div class="in-cmp">${esc(c.txt)}</div>` : ""}${c.warn ? `<div class="in-warn">⚠ ${esc(c.warn)} – zkontrolujte</div>` : ""}</td>
       <td class="in-ph">${photoHTML(it, r)}</td><td class="in-t">${esc(shortTime(r.at))}</td>

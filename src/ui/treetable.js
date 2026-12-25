@@ -1,10 +1,18 @@
 // Tabulka stromů: sloupce, řazení kliknutím na záhlaví, kliknutí na řádek otevře detail, vykreslují se jen
 // viditelné řádky (virtualizace). Používá ji karta Tabulka i detail husté oblasti.
-import { app, esc, fmt1, fmtN, fmtGPS, obvStr } from "./util.js";
+import { app, esc, fmt1, fmtN, fmtGPS, obvStr, scoreColor } from "./util.js";
+import { scoreOf, scoreBand } from "../core/needs.js";
+import { OUTSIDE } from "../core/clusters.js";
 
-export const COLS = [["inv", "Inv. č."], ["short", "Název"], ["area", "Lokalita"], ["typ", "Typ"], ["alt", "N. m. (m)"], ["h", "Výška (m)"], ["kor", "Nasaz. koruny (m)"], ["obv", "Obvod (cm)"], ["obvYear", "Rok měř."], ["growth", "Přírůst. cm/rok"], ["zr", "Zrání"], ["st", "Kategorie"], ["ph", "Foto"], ["gps", "GPS"], ["note", "Poznámka"]];
-const DESC = ["obv", "alt", "h", "kor", "growth", "obvYear", "ph"];
-function tval(t, k) { if (k === "inv") return t.invNum ?? 1e9; if (k === "st") return t.st.join(", "); if (k === "gps") return t.lat ?? 99; if (k === "obv") return t.obv ?? -1; if (k === "ph") return t.photos.length; if (k === "zr") return t.ripe ? t.ripe.from + (t.ripe.to ?? t.ripe.from) / 100 : 1e9; return t[k] ?? (["alt", "h", "kor", "obvYear", "growth"].includes(k) ? -1e9 : ""); }
+export const COLS = [["inv", "Inv. č."], ["short", "Název"], ["zone", "Hustá oblast"], ["typ", "Typ"], ["alt", "N. m. (m)"], ["h", "Výška (m)"], ["kor", "Nasaz. koruny (m)"], ["obv", "Obvod (cm)"], ["obvYear", "Rok měř."], ["growth", "Přírůst. cm/rok"], ["zr", "Zrání"], ["st", "Kategorie"], ["ph", "Foto"], ["score", "Úplnost"], ["gps", "GPS"], ["note", "Poznámka"]];
+const DESC = ["obv", "alt", "h", "kor", "growth", "obvYear", "ph", "score"];
+// úplnost údajů: číslo s barevnou tečkou pásma, v title body, které chybí nejvíc
+export function scoreCell(t) {
+  const r = scoreOf(t); if (!r) return "";
+  const b = scoreBand(r.score), top = r.parts.filter(p => p.got < 1).sort((a, c) => c.w * (1 - c.got) - a.w * (1 - a.got)).slice(0, 4).map(p => `${p.label}: ${p.why} (−${fmt1(p.w * (1 - p.got))})`).join("\n");
+  return `<span class="sc-n" title="${esc(`Úplnost údajů ${r.score} / 100 – ${b[2]}${top ? "\n" + top : ""}`)}"><i style="background:${scoreColor(r.score)}"></i>${r.score}</span>`;
+}
+function tval(t, k) { if (k === "inv") return t.invNum ?? 1e9; if (k === "st") return t.st.join(", "); if (k === "gps") return t.lat ?? 99; if (k === "obv") return t.obv ?? -1; if (k === "ph") return t.photos.length; if (k === "score") return scoreOf(t)?.score ?? -1; if (k === "zr") return t.ripe ? t.ripe.from + (t.ripe.to ?? t.ripe.from) / 100 : 1e9; return t[k] ?? (["alt", "h", "kor", "obvYear", "growth"].includes(k) ? -1e9 : ""); }
 
 // wrap = posuvný obal, table = <table>, getTrees() = stromy k zobrazení
 // opts.sort = výchozí řazení, opts.info(n) = popisek počtu, opts.dim() = Set id stromů, které se NEzobrazí šedě (null = vše normálně)
@@ -17,8 +25,8 @@ export function treeTable(wrap, table, getTrees, opts = {}) {
     const rowH = 29, head = 30;
     const first = Math.max(0, Math.floor((wrap.scrollTop - head) / rowH) - 20), last = Math.min(arr.length, first + Math.ceil((wrap.clientHeight || 800) / rowH) + 40);
     const row = t => { const off = dim && !dim.has(t.id); return `<tr data-id="${t.id}" class="${app.sel === t.id ? "active" : ""}${off ? " ins-dim" : ""}"${off ? ' title="Neodpovídá filtru"' : ""}>
-   <td>${esc(t.invLbl)}</td><td>${esc(t.short)}${t.sub ? ` <span class="muted">${esc(t.sub)}</span>` : ""}</td><td>${esc(t.area)}</td><td title="${esc([t.hab ? t.hab.label : "", t.poly ? "polykormon / vícekmen" : ""].filter(Boolean).join(" · "))}">${esc(t.typ || "")}${t.poly ? `${t.typ ? " " : ""}<span class="muted">+P</span>` : ""}</td><td class="num">${t.altTxt ? esc(t.altTxt) : t.alt ?? ""}</td><td class="num">${t.h != null ? fmtN(t.h) : ""}</td><td class="num">${t.kor != null ? fmtN(t.kor) : ""}</td>
-   <td class="num">${t.obv ? esc(obvStr(t).replace(" cm", "")) : ""}</td><td class="num">${t.obvYear || ""}</td><td class="num">${t.growth != null ? fmt1(t.growth) : ""}</td><td title="${esc(t.rec.ripening || "")}">${esc(t.zr || "")}</td><td>${esc(t.st.join(", "))}</td><td class="num">${t.photos.length || ""}</td>
+   <td>${esc(t.invLbl)}</td><td>${esc(t.short)}${t.sub ? ` <span class="muted">${esc(t.sub)}</span>` : ""}</td><td>${t.zone && t.zone !== OUTSIDE ? esc(t.zone) : ""}</td><td title="${esc([t.hab ? t.hab.label : "", t.poly ? "polykormon / vícekmen" : ""].filter(Boolean).join(" · "))}">${esc(t.typ || "")}${t.poly ? `${t.typ ? " " : ""}<span class="muted">+P</span>` : ""}</td><td class="num">${t.altTxt ? esc(t.altTxt) : t.alt ?? ""}</td><td class="num">${t.h != null ? fmtN(t.h) : ""}</td><td class="num">${t.kor != null ? fmtN(t.kor) : ""}</td>
+   <td class="num">${t.obv ? esc(obvStr(t).replace(" cm", "")) : ""}</td><td class="num">${t.obvYear || ""}</td><td class="num">${t.growth != null ? fmt1(t.growth) : ""}</td><td title="${esc(t.rec.ripening || "")}">${esc(t.zr || "")}</td><td>${esc(t.st.join(", "))}</td><td class="num">${t.photos.length || ""}</td><td class="num">${scoreCell(t)}</td>
    <td style="font-size:12px">${t.has ? fmtGPS(t) : "—"}</td><td class="wrap" style="font-size:12px;color:var(--muted)" title="${esc(t.note || "")}">${esc(t.note || "")}</td></tr>`; };
     table.innerHTML = `<thead><tr>${COLS.map(([k, l]) => `<th data-k="${k}">${l}${sort.k === k ? (sort.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead><tbody>
     <tr style="height:${first * rowH}px"></tr>${arr.slice(first, last).map(row).join("")}<tr style="height:${(arr.length - last) * rowH}px"></tr></tbody>`;

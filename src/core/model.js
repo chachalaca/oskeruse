@@ -17,21 +17,21 @@ export const APP_MARKER = "oskeruse.json";
 export const DIRS = { tree: "stromy", orchard: "sady", photo: "foto" };
 
 // pole s identifikovanými položkami – slučují se po položkách
-const COLLECTIONS = { tree: ["measurements", "fruitObs", "photos"], orchard: [] };
+const COLLECTIONS = { tree: ["measurements", "fruitObs", "obs", "photos"], orchard: [] };
 const META = new Set(["schema", "type", "id", "_ts", "updated", "updatedBy", "created", "createdBy", "history"]);
 const HISTORY_MAX = 60;
 
 // pořadí klíčů v souboru (pro čitelnost a stabilní diffy)
 const ORDER = {
   tree: ["schema", "type", "id", "inv", "name", "short", "subname", "formerNames", "area", "place", "cultivars", "lat", "lon", "acc", "alt", "altText",
-    "height", "crown", "habitat", "poly", "ripening", "ripe", "fruit", "status", "archived", "note", "measurements", "fruitObs", "photos", "site", "legacy",
+    "height", "crown", "habitat", "poly", "ripening", "ripe", "fruit", "status", "archived", "note", "measurements", "fruitObs", "obs", "photos", "site", "legacy",
     "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
   orchard: ["schema", "type", "id", "name", "place", "lat", "lon", "altRange", "note", "genotypes", "rows", "layout", "site",
     "archived", "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
 };
 
 export const STATUS = [
-  ["pojmenovaná", "pojmenovaná"], ["památná", "památná"], ["mladá", "mladý strom / výsadba"],
+  ["památná", "památná"], ["mladá", "mladý strom / výsadba"],
   ["poškozená", "poškozená"], ["zaniklá", "zaniklá"], ["nenalezena", "nenalezena"],
 ];
 export const PHOTO_KINDS = { tree: "Strom", fruit: "Plody", seed: "Semena" };
@@ -66,7 +66,7 @@ export function nextFreeName(short, area, allShorts) {
 export function emptyTree(id = newId()) {
   return { schema: SCHEMA, type: "tree", id, inv: null, name: "", short: "", subname: null, formerNames: [], area: "", place: null, cultivars: [],
     lat: null, lon: null, acc: null, alt: null, altText: null, height: null, crown: null, habitat: null, poly: null, ripening: null, ripe: null, fruit: null,
-    status: [], archived: false, note: null, measurements: [], fruitObs: [], photos: [], site: null, _ts: {}, history: [] };
+    status: [], archived: false, note: null, measurements: [], fruitObs: [], obs: [], photos: [], site: null, _ts: {}, history: [] };
 }
 export function emptyOrchard(id = newId()) {
   return { schema: SCHEMA, type: "orchard", id, name: "", place: null, lat: null, lon: null, altRange: null, note: null,
@@ -277,6 +277,19 @@ export function parseRecord(text, path) {
 }
 // převod starších verzí formátu (zatím jen jedna verze)
 function upgrade(r) { return r; }
+
+/* ---------------- další pozorování stromu ---------------- */
+// Položka kolekce obs: { id, kind, date ("2026-09-20", jen rok "2025" nebo null = neznámé), value, author, note }
+//   kind: "height" = výška stromu (m), "crown" = nasazení koruny (m), "nofruit" = v daném roce bez plodů (value null)
+// Výška a nasazení koruny dřív byly pevná pole stromu (height, crown) – čtou se jako pozorování bez data.
+export const TREE_OBS = { height: { label: "Výška stromu", unit: "m" }, crown: { label: "Nasazení koruny", unit: "m" }, nofruit: { label: "Bez plodů", unit: "" } };
+export function treeObsFrom({ kind, date, value, author, note }, id = newId(8)) {
+  if (!TREE_OBS[kind]) return null;
+  const v = value === "" || value == null ? null : +String(value).replace(",", ".");
+  if (kind === "height" && !(v > 0 && v < 60)) return null;
+  if (kind === "crown" && !(v >= 0 && v < 60)) return null; // 0 = koruna od země
+  return { id, kind, date: date ? String(date) : null, value: kind === "nofruit" ? null : v, author: author || null, note: note || null };
+}
 
 /* ---------------- pozorování plodů ---------------- */
 // Položka kolekce fruitObs: { id, date ("2026-09-20" nebo jen rok "2025"), author, weight (průměr g/plod),

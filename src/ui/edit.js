@@ -35,8 +35,6 @@ export function openTreeForm(t, preset = {}) {
           <span class="hintline" id="tfGpsInfo"></span></label>
         <label>Přesnost GPS (± m)<input name="acc" inputmode="decimal" value="${esc(r.acc ?? "")}"></label>
         <label>Nadmořská výška (m)<input name="alt" inputmode="decimal" value="${esc(r.altText || (r.alt ?? ""))}"></label>
-        <label>Výška stromu (m)<input name="height" inputmode="decimal" value="${esc(r.height ?? "")}"></label>
-        <label>Nasazení koruny (m)<input name="crown" inputmode="decimal" value="${esc(r.crown ?? "")}"></label>
         <label title="${esc(HABITAT_ABOUT)}">Typ stanoviště<input name="habitat" id="tfHabIn" list="tfHab" value="${esc(r.habitat ?? "")}" placeholder="S / L / E / LV"><datalist id="tfHab">${HABITATS.map(h => `<option value="${h}" label="${esc(parseHabitat(h).label)}">`).join("")}</datalist><span class="muted" id="tfHabLbl" style="font-size:11.5px">${esc(parseHabitat(r.habitat)?.label || "S solitéra · L lesní · E ekoton · V výstavek")}</span></label>
         <label class="chk" title="Polykormon (více kmenů z jednoho kořenového systému) nebo vícekmen"><input type="checkbox" name="poly" id="tfPoly"${r.poly ?? parseHabitat(r.habitat)?.poly ? " checked" : ""}> polykormon / vícekmen</label>
         <label title="Začátek a konec zrání po třetinách měsíce (zač. / pol. / kon.)">Zrání od – do<span class="rng"><select name="ripeFrom"><option value="">—</option>${ripeOptions().map(([i, l]) => `<option value="${i}"${r.ripe?.from === i ? " selected" : ""}>${l}</option>`).join("")}</select><select name="ripeTo"><option value="">—</option>${ripeOptions().map(([i, l]) => `<option value="${i}"${(r.ripe?.to ?? r.ripe?.from) === i ? " selected" : ""}>${l}</option>`).join("")}</select></span></label>
@@ -64,7 +62,7 @@ export function openTreeForm(t, preset = {}) {
       cultivars: [],
       lat: g ? g.lat : null, lon: g ? g.lon : null, acc: num(fd.get("acc")),
       alt: altN != null ? Math.round(altN) : (altRaw && /\d/.test(altRaw) ? parseInt(altRaw) : null), altText: altN == null && altRaw ? altRaw : null,
-      height: num(fd.get("height")), crown: num(fd.get("crown")), habitat: parseHabitat(str(fd.get("habitat")))?.clean ?? null, poly: fd.get("poly") ? true : ((r.poly ?? (parseHabitat(r.habitat)?.poly ? true : null)) === true ? false : (r.poly ?? null)), ripening: str(fd.get("ripening")), ripe: (() => { const a = fd.get("ripeFrom"), b = fd.get("ripeTo"); if (a || b) { const x = +(a || b), y = +(b || a); return { from: Math.min(x, y), to: Math.max(x, y), src: "formulář" }; } const p = parseRipe(str(fd.get("ripening"))); return p ? { ...p, src: "pole zrání" } : null; })(),
+      habitat: parseHabitat(str(fd.get("habitat")))?.clean ?? null, poly: fd.get("poly") ? true : ((r.poly ?? (parseHabitat(r.habitat)?.poly ? true : null)) === true ? false : (r.poly ?? null)), ripening: str(fd.get("ripening")), ripe: (() => { const a = fd.get("ripeFrom"), b = fd.get("ripeTo"); if (a || b) { const x = +(a || b), y = +(b || a); return { from: Math.min(x, y), to: Math.max(x, y), src: "formulář" }; } const p = parseRipe(str(fd.get("ripening"))); return p ? { ...p, src: "pole zrání" } : null; })(),
       fruit: normFruit({ shape: str(fd.get("fp_shape")), seeds: str(fd.get("fp_seeds")), taste: str(fd.get("fp_taste")), colour: fd.getAll("fp_colour"), nice: !!fd.get("fp_nice") }),
       status: fd.getAll("status"), note: str(fd.get("note")),
       _gpsBad: !!String(fd.get("gps") || "").trim() && !g,

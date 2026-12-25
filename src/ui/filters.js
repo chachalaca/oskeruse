@@ -7,6 +7,7 @@ import { ripeOptions, ripeLabel1, FRUIT_PROPS } from "../core/fruit.js";
 import { ageClass } from "./insights.js";
 import { norm } from "./search.js";
 import { hav } from "../core/model.js";
+import { scoreOf } from "../core/needs.js";
 
 // stav: q = hledání, c = { klíč: hodnota }; hodnota: multi {in:[…], not}, range {min, max, not}, bool true/false, near {inv, km}, days {n}
 export const FS = { q: "", c: {} };
@@ -38,7 +39,7 @@ const C = [
   ["growth", "Přírůstek obvodu", "Strom", "range", t => t.growth, "cm/rok"],
   ["typ", "Typ stanoviště", "Strom", "multi", t => [t.tg || "", ...(t.hab && t.hab.letters.includes("V") ? ["LV"] : [])], [...TYP_GROUPS.filter(([k]) => k !== "V").map(([k, l]) => [k, l]), ["LV", "LV – lesní výstavek"]], "Výstavek (V) jen jako lesní výstavek LV"],
   ["poly", "Polykormon / vícekmen", "Strom", "bool", t => t.poly === true],
-  ["status", "Kategorie", "Strom", "multi", t => t.st, [["pojmenovaná", "pojmenované"], ["památná", "památné"], ["mladá", "mladé (výsadba)"], ["poškozená", "poškozené"], ["zaniklá", "zaniklé"], ["nenalezena", "nenalezené"]]],
+  ["status", "Kategorie", "Strom", "multi", t => t.st, [["památná", "památné"], ["mladá", "mladé (výsadba)"], ["poškozená", "poškozené"], ["zaniklá", "zaniklé"], ["nenalezena", "nenalezené"]]],
   ["sub", "Má doplňující název", "Strom", "bool", t => !!t.sub],
   ["archived", "Vyřazené z evidence", "Strom", "bool", t => t.archived, null, "Bez filtru se vyřazené nezobrazují"],
   ["ripe", "Doba zrání", "Plody", "ripe", t => t.ripe],
@@ -62,6 +63,7 @@ const C = [
   ["bpej", "Klimatický region (BPEJ)", "Stanoviště", "multi", t => ok(site(t)?.bpej)?.krTxt, ts => opts(ts, t => ok(site(t)?.bpej)?.krTxt)],
   ["geo", "Hornina", "Stanoviště", "multi", t => ok(site(t)?.geo)?.typ, ts => opts(ts, t => ok(site(t)?.geo)?.typ)],
   // pozorování podle druhu: počty a rok posledního záznamu (0 = nikdy / bez data)
+  ["score", "Úplnost údajů (0–100)", "Pozorování", "range", t => scoreOf(t)?.score ?? null, "", "jak blízko má strom ke standardům katalogu (poloha, obvod, fotky, plody …); zaniklé se nehodnotí"],
   ["lastAny", "Poslední pozorování čehokoli (rok)", "Pozorování", "range", t => Math.max(0, t.lastYear || 0, ...t.fobs.map(o => yr(o.date)), ...t.photos.map(p => yr(p.date))) || null, "", "měření, plody i fotky (s datem)"],
   ["nmeas", "Počet měření obvodu", "Pozorování", "range", t => t.meas.length, ""],
   ["last", "Naposledy měřen obvod (rok)", "Pozorování", "range", t => t.lastYear || null, "", "neměřené stromy najdete filtrem Počet měření obvodu = 0"],
