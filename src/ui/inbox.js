@@ -198,6 +198,7 @@ export function isApplied(r) {
   const rec = t.rec, ids = new Set([...live(rec.photos).map(p => p.id), ...live(rec.fruitObs).map(o => o.id), ...live(rec.measurements).map(m => m.id)]);
   const mine = [...r.photos.map((p, i) => derivedId(r.id, "ph" + i)), r.fruit ? derivedId(r.id, "obs") : null, r.circ ? derivedId(r.id, "m") : null].filter(Boolean);
   if (mine.length) return mine.every(id => ids.has(id));
+  if (obsKind(r) === "pos") return !!(r.pos && rec.lat === r.pos.lat && rec.lon === r.pos.lon);
   return r.tree.new ? true : !!(r.note && (rec.note || "").includes(r.note)) || !!(r.ripe && rec.ripe && rec.ripe.src === "terén:" + r.id);
 }
 async function applyRecord(r, files) {
@@ -224,6 +225,7 @@ async function applyRecord(r, files) {
       const o = fruitObsFrom({ ...r.fruit, date, author: who, note: r.note, photo: firstFruit ? firstFruit.id : null }, id); if (o) patch.fruitObs = [...live(rec.fruitObs), o]; } }
     if (r.circ) { const id = derivedId(r.id, "m"), pc = parseCirc(r.circ); if (pc && pc.eq && !has(rec.measurements, id)) patch.measurements = [...live(rec.measurements), { id, year: +date.slice(0, 4), text: r.circ, ...pc, author: who, source: "terén", date }]; }
     if (r.ripe) patch.ripe = { from: r.ripe.from, to: r.ripe.to, src: "terén:" + r.id };
+    if (obsKind(r) === "pos" && r.pos && r.pos.lat != null) { patch.lat = r.pos.lat; patch.lon = r.pos.lon; patch.acc = r.pos.acc ?? null; }
     if (obsKind(r) === "gone") { // strom zanikl: stav + poznámka s datem a autorem
       if (!(rec.status || []).includes("zaniklá")) patch.status = [...(rec.status || []), "zaniklá"];
       const line = `${date}${who ? " " + who : ""}: zaniklý${r.note ? " – " + r.note : ""}`; if (!(rec.note || "").includes(line)) patch.note = [rec.note, line].filter(Boolean).join(" | ");
@@ -338,6 +340,11 @@ function compare(r, t) {
   if (k === "size") {
     if (t?.fruitWidth || t?.fruitLen) out.txt = `průměr stromu ${t.fruitWidth ? n1(t.fruitWidth) : "?"} × ${t.fruitLen ? n1(t.fruitLen) : "?"} cm`;
     if ((f.width || 0) > 6 || (f.length || 0) > 7 || (f.width != null && f.width < 0.5)) out.warn = "neobvyklý rozměr";
+  }
+  if (k === "pos" && r.pos && t) {
+    const d = t.has ? hav(r.pos, t) * 1000 : null;
+    out.txt = d != null ? `posun ${distTxt(d)} · dosud ${t.acc != null ? "± " + t.acc + " m" : "přesnost neuvedena"}` : "strom zatím nemá polohu";
+    if (d != null && d > 200) out.warn = "velký posun – opravdu stejný strom?"; else if (r.pos.acc > 10) out.warn = "nízká přesnost upřesnění";
   }
   if (k === "sugar" && f.sugar != null) {
     if (t?.fruitSugar) { out.txt = `průměr stromu ${n1(t.fruitSugar)} °Bx`; if (Math.abs(f.sugar - t.fruitSugar) > 8) out.warn = "velký rozdíl proti průměru"; }

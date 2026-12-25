@@ -272,3 +272,46 @@ test("vlastnosti plodů jako pole stromu (návrh z poznámky, normalizace)", asy
   assert.equal(normFruit({ shape: "čtvercový", colour: ["modrý"], nice: false }), null);
   assert.deepEqual(normFruit({ colour: ["žlutý", "modrý"], nice: true }), { shape: null, colour: ["žlutý"], nice: true, seeds: null, taste: null });
 });
+
+test("potřeby sběru podle standardů katalogu", async () => {
+  const { needsFor, activeNeeds, inSeason, topPri, badgeFor } = await import("../src/core/needs.js");
+  const NOW = new Date("2026-09-20");
+  const T = (o = {}) => ({ archived: false, st: [], has: true, lat: 50.5, lon: 14, acc: 3, poly: false, typ: "S", ripe: { from: 27, to: 29 },
+    fp: { shape: "hruškovitý", colour: ["žlutý"], seeds: "běžně (2–4)", taste: "dobrá" }, rec: { note: "plodí", ripening: null },
+    meas: [{ year: 2024, eq: 150, stems: [150], text: "150" }],
+    fobs: [2022, 2023, 2024].map(y => ({ date: `${y}-09-10`, weight: 10, weightN: 10, width: 2, length: 2, sizeN: 10 })),
+    photos: [{ kind: "tree", date: "2025-05-01" }, { kind: "fruit", date: "2025-09-01" }, { kind: "seed", date: "2024-09-01" }], ...o });
+  const c = t => needsFor(t, NOW).map(n => `${n[0]}${n[1]}`);
+  assert.deepEqual(c(T()), [], "strom podle standardů nemá potřeby");
+  assert.deepEqual(c(T({ st: ["zaniklá"] })), []); assert.deepEqual(c(T({ archived: true })), []);
+  assert.deepEqual(c(T({ st: ["nenalezena"] })), ["exist1"]);
+  assert.ok(c(T({ meas: [] })).includes("circ1"));
+  assert.ok(c(T({ meas: [{ year: 2019, eq: 150, stems: [150], text: "150" }] })).includes("circ2"), "obvod starší 5 let");
+  assert.ok(c(T({ meas: [{ year: 2016, eq: 200, stems: [200], text: "200" }, { year: 2024, eq: 150, stems: [150], text: "150" }] })).includes("circ1"), "pokles obvodu = nevěrohodné");
+  assert.ok(c(T({ meas: [{ year: 2024, eq: 150, stems: [150], text: "cca 150", approx: true }] })).includes("circ2"));
+  assert.ok(c(T({ poly: true })).includes("circ2"), "vícekmen jedním číslem");
+  // poloha podle přesnosti a fotky daleko od polohy
+  assert.ok(c(T({ acc: 40 })).includes("pos1")); assert.ok(c(T({ acc: 15 })).includes("pos2")); assert.ok(!c(T({ acc: null })).some(x => x.startsWith("pos")), "neuvedená přesnost bez potřeby"); assert.ok(c(T({ acc: 8 })).includes("pos3"));
+  assert.ok(c(T({ photos: [{ kind: "tree", date: "2025-05-01", gps: { lat: 50.502, lon: 14 } }, ...T().photos.slice(1)] })).includes("pos1"));
+  // fotka stromu: žádná vysoká, >10 let střední, 5–10 let nízká; s chybějícím typem stanoviště
+  const noPh = needsFor(T({ typ: null, photos: T().photos.slice(1) }), NOW).find(n => n[0] === "ptree");
+  assert.equal(noPh[1], 1); assert.deepEqual(noPh[3], ["typ"]);
+  assert.ok(c(T({ photos: [{ kind: "tree", date: "2014-05-01" }, ...T().photos.slice(1)] })).includes("ptree2"));
+  assert.ok(c(T({ photos: [{ kind: "tree", date: "2019-05-01" }, ...T().photos.slice(1)] })).includes("ptree3"));
+  // plody: počet různých let s měřením (cíl 3), letos aspoň 10 plodů
+  assert.ok(c(T({ fobs: [] })).includes("wt2"), "nikdy nevážené = střední"); assert.ok(c(T({ fobs: T().fobs.slice(0, 1) })).includes("wt2")); assert.ok(c(T({ fobs: T().fobs.slice(0, 2) })).includes("sz3"));
+  assert.ok(c(T({ fobs: [...T().fobs, { date: "2026-09-01", weight: 9, weightN: 4 }] })).includes("wt3"), "letos jen 4 plody");
+  assert.ok(!c(T({ st: ["mladá"], fobs: [] })).includes("wt2"), "mladý strom bez plodů");
+  // sezóna: zrání IX. → od kon. VIII. do zač. X.; bez doby zrání 20. 8. – 31. 10.
+  assert.equal(inSeason({ from: 27, to: 29 }, new Date("2026-08-25")), true); assert.equal(inSeason({ from: 27, to: 29 }, new Date("2026-10-15")), false);
+  assert.equal(inSeason(null, new Date("2026-10-30")), true); assert.equal(inSeason(null, new Date("2026-07-01")), false);
+  // telefon: mimo sezónu bez potřeb plodů, splněné pozorováním z telefonu zmizí, „existence“ splní cokoli
+  const nd = needsFor(T({ fobs: [], meas: [], st: [] }), NOW);
+  assert.ok(activeNeeds(nd, { from: 27, to: 29 }, new Set(), new Date("2026-06-01")).every(n => !["wt", "sz"].includes(n[0])));
+  assert.ok(!activeNeeds(nd, { from: 27, to: 29 }, new Set(["circ"]), NOW).some(n => n[0] === "circ"));
+  const ex = needsFor(T({ st: ["nenalezena"] }), NOW);
+  assert.equal(activeNeeds(ex, null, new Set(["photo_tree"]), NOW).length, 0);
+  assert.equal(topPri(activeNeeds(nd, { from: 27, to: 29 }, new Set(), NOW)), 1);
+  const b = badgeFor(needsFor(T({ typ: null, poly: null, photos: T().photos.slice(1) }), NOW), "photo_tree");
+  assert.equal(b.p, 1); assert.deepEqual(b.miss, ["typ stanoviště", "vícekmen (ano / ne)"]);
+});
