@@ -5,6 +5,7 @@ import { OUTSIDE } from "../core/clusters.js";
 import { siteKey, soilRank } from "../core/site.js";
 import { ripeOptions, ripeLabel1, FRUIT_PROPS } from "../core/fruit.js";
 import { ageClass } from "./insights.js";
+import { norm } from "./search.js";
 import { hav } from "../core/model.js";
 
 // stav: q = hledání, c = { klíč: hodnota }; hodnota: multi {in:[…], not}, range {min, max, not}, bool true/false, near {inv, km}, days {n}
@@ -29,7 +30,7 @@ const C = [
   ["gps", "Má GPS", "Kde", "bool", t => t.has],
   ["acc", "Přesnost GPS", "Kde", "range", t => t.acc, "m", "± metrů"],
   ["view", "Jen v zobrazené části mapy", "Kde", "bool", t => { const b = app.hooks.mapBounds?.(); return !!(b && t.has && b.contains([t.lat, t.lon])); }, null, "Mění se s posunem mapy"],
-  ["near", "Blízko stromu", "Kde", "near", null, null, "Inv. č. stromu a vzdálenost v km"],
+  ["near", "Blízko stromu", "Kde", "near", null, null, "Strom z katalogu (inv. č. nebo název, jen stromy s GPS) a vzdálenost v km"],
   ["obv", "Obvod kmene", "Strom", "range", t => t.obv, "cm"],
   ["h", "Výška stromu", "Strom", "range", t => t.h, "m"],
   ["kor", "Nasazení koruny", "Strom", "range", t => t.kor, "m"],
@@ -125,7 +126,7 @@ function describe(k) {
   if (kind === "range") { const u = c[5] ? " " + c[5] : ""; const r = v.min != null && v.max != null ? `${nf(v.min)}–${nf(v.max)}${u}` : v.min != null ? `≥ ${nf(v.min)}${u}` : `≤ ${nf(v.max)}${u}`; return `${c[1]}${v.not ? " mimo" : ""} ${r}`; }
   if (kind === "ripe") return `Zrání${v.not ? " mimo" : ""} ${v.min != null ? ripeLabel1(v.min) : "…"} – ${v.max != null ? ripeLabel1(v.max) : "…"}`;
   if (kind === "bool") return v ? c[1] : `${c[1]}: ne`;
-  if (kind === "near") return `Do ${nf(v.km)} km od stromu ${v.inv}`;
+  if (kind === "near") { const o = nearTree(v.inv); return `Do ${nf(v.km)} km od stromu ${v.inv}${o ? " " + o.short : ""}`; }
   if (kind === "days") return `${c[1]} ${v.n} dní`;
   return c[1];
 }
@@ -168,10 +169,18 @@ export function openFilters(apply) {
     const row = e.target.closest("[data-crit]"); if (!row) return; const k = row.dataset.crit, c = BY[k];
     const num = x => x.value.trim() === "" ? null : +x.value.replace(",", ".");
     if ((c[3] === "range" || c[3] === "ripe") && e.target.type === "range") { const r = drSync(row); clearTimeout(drT); drT = setTimeout(() => set(k, { ...val(k), ...r }), 90); }
-    if (c[3] === "near") { const [a, b] = row.querySelectorAll("input[type=text]"); set(k, { inv: a.value.trim(), km: num(b) }); }
+    if (c[3] === "near") { if (e.target.matches(".ninv")) nearDraw(row, nearSug(e.target.value)); nearSync(row, k, set); }
     if (c[3] === "days") { set(k, { n: num(row.querySelector("input[type=text]")) }); }
-    if (e.target.matches(".fsearch")) { const q = e.target.value.toLowerCase(); row.querySelectorAll(".fopt").forEach(o => o.hidden = q && !o.textContent.toLowerCase().includes(q)); }
+    if (e.target.matches(".fsearch")) { const q = norm(e.target.value.trim()); row.querySelectorAll(".fopt").forEach(o => o.hidden = !!q && !norm(o.textContent).includes(q)); }
   });
+  el.addEventListener("mousedown", e => { const it = e.target.closest(".nsug [data-inv]"); if (!it) return; e.preventDefault();
+    const row = it.closest("[data-crit]"); row.querySelector(".ninv").value = it.dataset.inv; nearDraw(row, []); nearSync(row, row.dataset.crit, set); row.querySelector(".nkm").focus(); });
+  el.addEventListener("keydown", e => { if (!e.target.matches(".ninv")) return; const row = e.target.closest("[data-crit]"), items = [...row.querySelectorAll(".nsug [data-inv]")]; if (!items.length) return;
+    let i = items.findIndex(x => x.classList.contains("on"));
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); i = e.key === "ArrowDown" ? (i + 1) % items.length : (i - 1 + items.length) % items.length; items.forEach((x, j) => x.classList.toggle("on", j === i)); }
+    else if (e.key === "Enter") { e.preventDefault(); const it = items[Math.max(0, i)]; e.target.value = it.dataset.inv; nearDraw(row, []); nearSync(row, row.dataset.crit, set); row.querySelector(".nkm").focus(); }
+    else if (e.key === "Escape") { e.stopPropagation(); nearDraw(row, []); } });
+  el.addEventListener("focusout", e => { if (e.target.matches?.(".ninv")) setTimeout(() => nearDraw(e.target.closest("[data-crit]"), []), 150); });
   el.addEventListener("click", e => {
     const b = e.target.closest("[data-clr]"); if (!b) return; const k = b.dataset.clr; delete FS.c[k];
     const row = el.querySelector(`[data-crit="${k}"]`); row.outerHTML = critHtml(BY[k], app.trees); const nr = el.querySelector(`[data-crit="${k}"]`); if (nr.querySelector(".dr")) drSync(nr); apply(); refreshDlg();
@@ -180,6 +189,24 @@ export function openFilters(apply) {
   el.querySelector("#fdCancel").onclick = () => { setState(snap); apply(); m.close(); };
   refreshDlg();
 }
+// „Blízko stromu“: jen existující strom s GPS; našeptávač podle inv. č. i názvu
+const nearTree = inv => inv ? app.trees.find(x => String(x.inv) === String(inv).trim() && x.has) : null;
+function nearSug(q) {
+  const n = norm(q.trim()); if (!n) return [];
+  return app.trees.filter(t => t.has && t.inv != null && (String(t.inv).startsWith(n) || t.searchN.includes(n)))
+    .sort((a, b) => (String(b.inv) === n) - (String(a.inv) === n) || String(b.inv).startsWith(n) - String(a.inv).startsWith(n) || (a.invNum ?? 1e9) - (b.invNum ?? 1e9)).slice(0, 8);
+}
+function nearSync(row, k, set) {
+  const a = row.querySelector(".ninv"), b = row.querySelector(".nkm"), o = nearTree(a.value), km = b.value.trim() === "" ? null : +b.value.replace(",", ".");
+  a.classList.toggle("bad", !!a.value.trim() && !o); a.title = a.value.trim() && !o ? "Strom s tímto inv. č. v katalogu není (nebo nemá GPS) – vyberte z nabídky" : "";
+  row.querySelector(".nsel").innerHTML = o ? `${esc(o.invLbl)} · ${esc(o.short)}${o.sub ? ` <i>${esc(o.sub)}</i>` : ""}` : a.value.trim() ? `<span class="bad">neexistuje – vyberte z nabídky</span>` : "";
+  set(k, { inv: o ? String(o.inv) : "", km });
+}
+function nearDraw(row, list, idx = -1) {
+  const box = row.querySelector(".nsug"); box.hidden = !list.length;
+  box.innerHTML = list.map((t, i) => `<div class="ns${i === idx ? " on" : ""}" data-inv="${esc(String(t.inv))}"><b>${esc(t.invLbl)}</b> ${esc(t.short)}${t.sub ? ` <i>${esc(t.sub)}</i>` : ""}</div>`).join("");
+}
+
 // dvojitý posuvník: rozsah z dat, krok 1 / 2 / 5 × 10^n (celá čísla aspoň 1), krajní poloha = bez omezení
 const NB = 24;
 function bounds(c, all) {
@@ -223,7 +250,9 @@ function critHtml(c, all) {
       <input type="range" min="0" max="${n}" step="1" value="${v.min != null ? ix(v.min) : 0}" aria-label="${esc(label)} od"><input type="range" min="0" max="${n}" step="1" value="${v.max != null ? ix(v.max) : n}" aria-label="${esc(label)} do"></div>
       <div class="dr-v"><span></span><span></span><span></span></div>`; }
   if (kind === "bool") { const cur = FS.c[k]; bd = `<span class="seg">${[["1", "ano"], ["0", "ne"]].map(([x, l]) => `<label><input type="radio" name="b-${k}" value="${x}"${(x === "1" && cur === true) || (x === "0" && cur === false) ? " checked" : ""}> ${l}</label>`).join("")}</span>`; }
-  if (kind === "near") bd = `<span class="rng"><input type="text" placeholder="inv. č." value="${esc(v.inv || "")}"><input type="text" inputmode="decimal" placeholder="km" value="${v.km ?? ""}"></span>`;
+  if (kind === "near") { const o = nearTree(v.inv);
+    bd = `<span class="rng"><span class="nq"><input type="text" class="ninv" placeholder="inv. č. nebo název" autocomplete="off" value="${esc(v.inv || "")}"><div class="nsug" hidden></div></span><input type="text" class="nkm" inputmode="decimal" placeholder="km" value="${v.km ?? ""}"> <span class="muted">km</span></span>
+      <div class="nsel">${o ? `${esc(o.invLbl)} · ${esc(o.short)}${o.sub ? ` <i>${esc(o.sub)}</i>` : ""}` : ""}</div>`; }
   if (kind === "days") bd = `<span class="rng"><input type="text" inputmode="numeric" placeholder="počet" value="${v.n ?? ""}"></span> <span class="muted">dní</span>`;
   return `<div class="fc${on ? " on" : ""}" data-crit="${k}">${head}<div class="fc-b">${bd}</div></div>`;
 }

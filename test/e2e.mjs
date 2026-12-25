@@ -287,6 +287,28 @@ if (on("filtry")) {
   await page.click('.fdlg [data-crit=zone] .fopt input'); await new Promise(r => setTimeout(r, 300));
   const c1 = await cnt();
   const clr1 = await page.$eval("#fdClear", e => e.disabled);
+  { // hledání ve volbách (hustá oblast, místo) – bez ohledu na diakritiku
+    const res = {};
+    for (const k of ["zone", "place"]) {
+      const first = await page.$eval(`.fdlg [data-crit=${k}] .fopt`, e => e.textContent.replace(/\d+$/, "").trim());
+      const q = first.normalize("NFD").replace(/[\u0300-\u036f]/g, "").slice(0, 4).toLowerCase();
+      await page.type(`.fdlg [data-crit=${k}] .fsearch`, q); await new Promise(r => setTimeout(r, 200));
+      res[k] = await page.$eval(`.fdlg [data-crit=${k}]`, (r) => ({ all: r.querySelectorAll(".fopt").length, vis: [...r.querySelectorAll(".fopt")].filter(o => o.offsetParent).length }));
+      res[k].q = q; await page.$eval(`.fdlg [data-crit=${k}] .fsearch`, e => { e.value = ""; e.dispatchEvent(new Event("input", { bubbles: true })); });
+    }
+    check("filtry: hledání ve volbách hustá oblast a místo", ["zone", "place"].every(k => res[k].vis > 0 && res[k].vis < res[k].all), JSON.stringify(res)); }
+  { // Blízko stromu: našeptávač podle názvu i inv. č., neexistující číslo se nepoužije
+    const ex = await page.evaluate(() => { const t = window.oskeruse.trees.find(t => t.has && t.invNum > 20 && t.short.length > 6); return { inv: String(t.inv), q: t.short.slice(0, 5) }; });
+    await page.$eval(".fdlg [data-crit=near]", e => e.scrollIntoView({ block: "center" }));
+    await page.type(".fdlg [data-crit=near] .ninv", "99999"); await page.type(".fdlg [data-crit=near] .nkm", "2"); await new Promise(r => setTimeout(r, 300));
+    const bad = await page.evaluate(() => ({ cls: document.querySelector(".fdlg [data-crit=near] .ninv").classList.contains("bad"), on: document.querySelector(".fdlg [data-crit=near]").classList.contains("on"), msg: document.querySelector(".fdlg [data-crit=near] .nsel").textContent }));
+    await page.$eval(".fdlg [data-crit=near] .ninv", e => { e.value = ""; }); await page.type(".fdlg [data-crit=near] .ninv", ex.q); await new Promise(r => setTimeout(r, 300));
+    const sug = await page.$$eval(".fdlg [data-crit=near] .nsug [data-inv]", a => a.length);
+    await page.screenshot({ path: path.join(SHOTS, "10c-filtry-blizko.png") });
+    await page.keyboard.press("Enter"); await new Promise(r => setTimeout(r, 300));
+    const ok = await page.evaluate(() => ({ on: document.querySelector(".fdlg [data-crit=near]").classList.contains("on"), val: document.querySelector(".fdlg [data-crit=near] .ninv").value, sel: document.querySelector(".fdlg [data-crit=near] .nsel").textContent, n: window.oskeruse.hooks.filteredTrees().length }));
+    await page.click(".fdlg [data-crit=near] .fc-x"); await new Promise(r => setTimeout(r, 300));
+    check("filtry: Blízko stromu – našeptávač, neexistující inv. č. se nepoužije", bad.cls && !bad.on && /neexistuje/.test(bad.msg) && sug > 0 && ok.on && /^\d+$/.test(ok.val) && ok.sel.length > 3 && ok.n > 0, JSON.stringify({ bad, sug, ok, ex })); }
   { await page.click('.fdlg [data-crit=gps] input[value="1"]'); await new Promise(r => setTimeout(r, 300));
     const on = await page.$eval(".fdlg [data-crit=gps]", e => e.classList.contains("on"));
     await page.click(".fdlg [data-crit=gps] .fc-x"); await new Promise(r => setTimeout(r, 300));

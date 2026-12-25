@@ -593,6 +593,14 @@ table.tbl tr.gone td{background:#faf3ef}
 .fc-not{font-size:11.5px;color:var(--muted);display:inline-flex;align-items:center;gap:3px}
 .fc-x{border:0;background:none;cursor:pointer;color:var(--muted);padding:0 2px}
 .fc-b .rng{display:inline-flex;gap:6px}
+.fc-b .nq{position:relative;display:inline-block}
+.fc-b .nq input{width:150px}
+.fc-b input.bad{border-color:#c0392b;background:#fdf1ef}
+.nsel{font-size:12px;margin-top:4px;min-height:15px}.nsel .bad{color:#a23b1b}
+.nsug{position:absolute;left:0;top:calc(100% + 2px);z-index:20;min-width:260px;max-height:240px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.14);padding:3px;font-size:12.5px}
+.nsug .ns{padding:4px 8px;border-radius:5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nsug .ns:hover,.nsug .ns.on{background:#f4e2d6}
+.nsug .ns i{color:var(--muted)}
 .dr{position:relative;height:36px;margin:2px 7px 0}
 .dr-h{position:absolute;left:0;width:100%;top:0;height:18px;display:block}
 .dr-h rect{fill:#e2d9c6}.dr.act .dr-h rect.in{fill:#c79a7f}.dr:not(.act) .dr-h rect{fill:#d9cfba}
@@ -616,6 +624,7 @@ table.tbl tr.gone td{background:#faf3ef}
 .fopt{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .fopt i{font-style:normal;color:var(--muted);font-size:11px}
 .fopt.zero{opacity:.45}
+.fopt[hidden]{display:none}
 .fsearch{width:100%;margin-bottom:4px;font-size:12px}
 .seg{display:inline-flex;gap:10px;font-size:12px}
 .seg label{display:inline-flex;align-items:center;gap:3px}
