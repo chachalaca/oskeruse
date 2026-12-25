@@ -39,6 +39,7 @@
     <div class="filters">
       <div class="ftools"><button class="btn" id="fOpen" title="Nastavit filtry">⚙︎ Filtry</button><select id="fSaved" title="Osobní uložené filtry"></select></div>
       <div class="fchips2" id="fChips" hidden></div>
+      <div class="fscope" id="fScope" hidden></div>
       <div class="fcount"><span id="fCount"></span><button class="btn reset" id="fReset" data-reset>✕ Zrušit filtry</button></div>
     </div>
     <ul id="list"></ul>
@@ -46,11 +47,12 @@
 
   <main>
     <div class="tabs">
-      <button class="tab on" data-v="vMap">Mapa</button>
-      <button class="tab" data-v="vLoc">Oblasti</button>
-      <button class="tab" data-v="vOver">Přehled a grafy</button>
+      <button class="tab on" data-v="vMap" data-f>Mapa<span class="tbadge"></span></button>
+      <button class="tab" data-v="vLoc" data-f>Oblasti<span class="tbadge"></span></button>
+      <button class="tab" data-v="vOver" data-f>Přehled a grafy<span class="tbadge"></span></button>
+      <button class="tab" data-v="vTbl" data-f>Tabulka<span class="tbadge"></span></button>
+      <span class="tabsep" title="Karty vlevo zobrazují stromy podle filtru v postranním panelu, karty vpravo pracují s celým katalogem"></span>
       <button class="tab" data-v="vIns">Poznatky</button>
-      <button class="tab" data-v="vTbl">Tabulka</button>
       <button class="tab" data-v="vOrch">Sady</button>
       <button class="tab" data-v="vField">Z terénu <span class="badge" id="fieldBadge"></span></button>
       <button class="tab" data-v="vCheck">Kontrola dat <span class="badge" id="checkBadge"></span></button>
@@ -84,11 +86,12 @@
       </div>
       <div id="map"></div>
       <div class="legend" id="legend"></div>
+      <div class="zonehl" id="zoneHlBar" hidden></div>
       <div class="pickbar" id="pickBar">Klikněte do mapy na místo stromu <button class="btn" id="pickCancel">Zrušit</button></div>
     </div>
 
     <div class="view" id="vLoc">
-      <div class="toolbar">
+      <div class="toolbar" id="locBar">
         <label>Řadit
           <select id="locSort">
             <option value="n">dle počtu stromů</option><option value="name">dle názvu</option><option value="obv">dle největšího stromu</option>
@@ -102,29 +105,7 @@
     <div class="view" id="vOver">
       <div class="scrollv" id="overWrap">
         <h3>Souhrn</h3>
-        <p class="note" id="overNote"></p>
-        <div class="over-cmp" id="overCmp" hidden></div>
-        <div class="kpis" id="kpis"></div>
-        <div class="charts">
-          <figure><h3>Obvod kmene</h3><p class="note">Počet stromů podle posledního změřeného obvodu (u vícekmenů ekvivalentní obvod), třídy po 25 cm.</p><svg id="cObv"></svg></figure>
-          <figure><h3>Nadmořská výška</h3><p class="note">Počet stromů podle nadmořské výšky, třídy po 25 m.</p><svg id="cAlt"></svg></figure>
-          <figure><h3>Nadmořská výška × obvod</h3><p class="note">Každý bod je strom, barva = typ stanoviště. Kliknutím otevřete detail.</p><svg id="cScat"></svg></figure>
-          <figure><h3>Nejmohutnější stromy</h3><p class="note">15 stromů s největším obvodem kmene.</p><svg id="cTop"></svg></figure>
-          <figure><h3>Největší husté oblasti</h3><p class="note">Oblasti s nejvíce evidovanými stromy. Kliknutím oblast vyfiltrujete.</p><svg id="cLoc"></svg></figure>
-          <figure><h3>Věková skladba</h3><p class="note">Podle posledního obvodu (hranice nastavíte v Poznatcích).</p><svg id="cAge"></svg></figure>
-          <figure><h3>Typ stanoviště</h3><p class="note">Hlavní typ podle metodiky Z. Špíška.</p><svg id="cHab"></svg></figure>
-          <figure><h3>Přírůstek obvodu</h3><p class="note">Stromy měřené opakovaně (odstup ≥ 3 roky): průměrný roční přírůstek obvodu vs. obvod při posledním měření.</p><svg id="cGrow"></svg></figure>
-        </div>
-        <h3>Plody</h3>
-        <p class="note">Průměr za strom ze všech pozorování plodů (vážený počtem plodů). Najetím myší na sloupec zobrazíte počet a příklady stromů.</p>
-        <div class="kpis" id="fruitKpis"></div>
-        <div class="charts">
-          <figure><h3>Šířka plodu</h3><svg id="cFwid"></svg></figure>
-          <figure><h3>Délka plodu</h3><svg id="cFlen"></svg></figure>
-          <figure><h3>Hmotnost plodu</h3><svg id="cFw"></svg></figure>
-          <figure><h3>Cukernatost</h3><svg id="cFsug"></svg></figure>
-          <figure><h3>Začátek zrání</h3><p class="note">Po třetinách měsíce (zač. / pol. / kon.).</p><svg id="cFripe"></svg></figure>
-        </div>
+        <div id="overProfile"></div>
       </div>
     </div>
 

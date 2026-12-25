@@ -295,6 +295,14 @@ if (on("filtry")) {
   await page.click(".modal .mfoot .btn.primary"); await new Promise(r => setTimeout(r, 300));
   const c5 = await cnt(), hash = await page.evaluate(() => location.hash), chipTxt = await page.$eval("#fChips .achip", e => e.textContent);
   check("filtry: štítek aktivního filtru a filtr v adrese", c5 > 0 && c5 < total && /Hmotnost plodu/.test(chipTxt) && /f=/.test(hash), `${c5} · ${chipTxt.trim()} · ${hash.slice(0, 40)}`);
+  // karty řízené filtrem: odznak s počtem; na Sadech je filtr potlačený s vysvětlením
+  const scope = async () => page.evaluate(() => ({ badges: [...document.querySelectorAll(".tab[data-f] .tbadge")].filter(b => b.offsetParent).map(b => +b.textContent),
+    other: [...document.querySelectorAll(".tab:not([data-f]) .tbadge")].length, off: document.querySelector(".filters").classList.contains("foff"), note: document.querySelector("#fScope").hidden ? "" : document.querySelector("#fScope").textContent }));
+  const s1 = await scope(); await page.click('.tab[data-v="vOrch"]'); await new Promise(r => setTimeout(r, 300));
+  const s2 = await scope(); await page.screenshot({ path: path.join(SHOTS, "10c-filtry-karty.png") });
+  await page.click('.tab[data-v="vMap"]'); await new Promise(r => setTimeout(r, 300));
+  const s3 = await scope();
+  check("filtry: odznak na kartách řízených filtrem, jinde filtr potlačený s poznámkou", s1.badges.length === 4 && s1.badges.every(n => n === c5) && !s1.off && !s1.other && s2.off && /Sady.*celým katalogem/.test(s2.note) && !s3.off && !s3.note, JSON.stringify({ s1, s2, s3 }));
   // uložit, zrušit, znovu použít
   await page.select("#fSaved", "save"); await page.waitForSelector("#sf [name=name]"); await page.type("#sf [name=name]", "Test velké plody"); await page.click("#sfOk"); await new Promise(r => setTimeout(r, 300));
   await page.click("#fReset"); await new Promise(r => setTimeout(r, 300));
@@ -321,7 +329,7 @@ if (on("filtry")) {
   await page.evaluate(() => window.oskeruse.hooks.setFilter("obv", { min: 200 })); await page.click('.tab[data-v="vLoc"]'); await new Promise(r => setTimeout(r, 400));
   const lc = await page.evaluate(() => ({ cards: document.querySelectorAll("#locGrid .loc").length, zones: +document.getElementById("sLoc").textContent, none: document.querySelectorAll("#locGrid .loc.none").length, frac: [...document.querySelectorAll("#locGrid .loc h5 span")].every(s => /^\d+\/\d+$/.test(s.textContent)) }));
   await shot("08d-oblasti-filtr");
-  await page.click("#locGrid .loc"); await page.waitForSelector("#zoneView:not([hidden]) #zTrees tr[data-sel]"); await new Promise(r => setTimeout(r, 800)); await shot("08e-oblast-filtr");
+  await page.click("#locGrid .loc"); await page.waitForSelector("#zoneView:not([hidden]) #zTrees tr[data-id]"); await new Promise(r => setTimeout(r, 800)); await shot("08e-oblast-filtr");
   const zd = await page.evaluate(() => ({ cmp: document.getElementById("zCmp").value, hdr: document.querySelector(".z-tbl th:nth-child(3)").textContent, kpi: [...document.querySelectorAll("#zoneView .kpi span")].some(s => s.textContent === "odpovídá filtru"), dim: document.querySelectorAll("#zTrees tr.ins-dim[title]").length }));
   await page.click("#zBack"); await page.click("#fReset"); await new Promise(r => setTimeout(r, 300));
   const lc2 = await page.evaluate(() => ({ none: document.querySelectorAll("#locGrid .loc.none").length, frac: [...document.querySelectorAll("#locGrid .loc h5 span")].some(s => s.textContent.includes("/")) }));
@@ -329,14 +337,14 @@ if (on("filtry")) {
   await page.click('.tab[data-v="vMap"]');
   // Přehled: srovnání s katalogem a s uloženým filtrem
   await page.click('.tab[data-v="vOver"]'); await new Promise(r => setTimeout(r, 400));
-  const ov0 = await page.$eval("#overCmp", e => e.hidden);
+  const ov0 = !(await page.$("#overProfile .over-cmp"));
   await page.evaluate(() => window.oskeruse.hooks.setFilter("obv", { min: 200 })); await new Promise(r => setTimeout(r, 500));
-  const ov = await page.evaluate(() => ({ shown: !document.getElementById("overCmp").hidden, kc: document.querySelectorAll("#kpis .kcmp").length, dash: document.querySelectorAll('#cObv path[stroke-dasharray]').length, pctAxis: /%/.test(document.getElementById("cObv").textContent), faint: document.querySelectorAll("#cScat circle[fill='#cfc8b8']").length, opts: document.querySelectorAll("#overCmpSel option").length }));
-  const savedName = await page.$eval("#overCmpSel", e => e.options[1]?.value); await page.select("#overCmpSel", savedName); await new Promise(r => setTimeout(r, 500));
-  const kc2 = await page.$eval("#kpis .kcmp", e => e.textContent);
+  const ov = await page.evaluate(() => ({ shown: !!document.querySelector("#overProfile .over-cmp"), kc: document.querySelectorAll("#overProfile .p-kpis .kcmp").length, dash: document.querySelectorAll('#overProfile svg[data-c=obv] path[stroke-dasharray]').length, pctAxis: /%/.test(document.querySelector("#overProfile svg[data-c=obv]").textContent), faint: document.querySelectorAll("#overProfile svg[data-c=scat] circle[fill='#cfc8b8']").length, opts: document.querySelectorAll("#overCmpSel option").length, zopts: document.querySelectorAll("#overCmpSel option[value^='z:']").length, find: document.querySelectorAll("#overProfile .p-find li").length, ind: document.querySelectorAll("#overProfile .z-tbl tr").length }));
+  const savedKey = await page.$eval("#overCmpSel", e => [...e.options].find(o => o.value.startsWith("s:"))?.value), savedName = savedKey.slice(2); await page.select("#overCmpSel", savedKey); await new Promise(r => setTimeout(r, 500));
+  const kc2 = await page.$eval("#overProfile .p-kpis .kcmp", e => e.textContent);
   await page.setViewport({ width: 1440, height: 1800 }); await shot("09c-prehled-srovnani"); await page.setViewport({ width: 1440, height: 960 });
   await page.click("#fReset"); await new Promise(r => setTimeout(r, 300));
-  check("přehled: srovnání s katalogem / uloženým filtrem (ukazatele, histogramy %, šedé body)", ov0 && ov.shown && ov.kc === 8 && ov.dash > 5 && ov.pctAxis && ov.faint > 100 && ov.opts > 2 && kc2.startsWith(savedName) && await page.$eval("#overCmp", e => e.hidden), JSON.stringify({ ...ov, kc2 }));
+  check("přehled: srovnání s katalogem / uloženým filtrem / oblastí (čísla, zjištění, ukazatele, histogramy %, šedé body)", ov0 && ov.shown && ov.kc === 7 && ov.dash > 5 && ov.pctAxis && ov.faint > 100 && ov.opts > 2 && ov.zopts > 10 && ov.find > 0 && ov.ind > 20 && kc2.startsWith(savedName) && !(await page.$("#overProfile .over-cmp")), JSON.stringify({ ...ov, kc2 }));
   await page.click('.tab[data-v="vMap"]');
 }
 }
@@ -350,18 +358,34 @@ await page.click('.tab[data-v="vLoc"]'); await new Promise(r => setTimeout(r, 40
 { const o = await page.evaluate(() => ({ cards: document.querySelectorAll("#locGrid .loc").length, out: !!document.querySelector("#locGrid .loc.out"), stat: +document.getElementById("sLoc").textContent, opts: 0 }));
   check("oblasti: karty hustých oblastí + mimo oblasti, filtr a počet v hlavičce", o.out && o.cards === o.stat + 1 && o.stat > 10, JSON.stringify(o)); }
 { // detail oblasti: mapa s obrysem a stromy, ukazatele, srovnání s jinou oblastí
-  await page.click("#locGrid .loc"); await page.waitForSelector("#zoneView:not([hidden]) #zTrees tr[data-sel]", { timeout: 10000 });
+  await page.click("#locGrid .loc"); await page.waitForSelector("#zoneView:not([hidden]) #zTrees tr[data-id]", { timeout: 10000 });
   await new Promise(r => setTimeout(r, 1200)); await page.setViewport({ width: 1440, height: 2600 }); await new Promise(r => setTimeout(r, 500)); await shot("08c-oblast-detail");
-  const z = await page.evaluate(() => ({ trees: document.querySelectorAll("#zTrees tr[data-sel]").length, rows: document.querySelectorAll(".z-tbl tr").length, poly: document.querySelectorAll("#zMap .leaflet-overlay-pane canvas, #zMap path").length, find: document.querySelectorAll("#zFind li").length, charts: [...document.querySelectorAll(".z-chart")].every(s => s.children.length), fruit: ["zFwid", "zFlen", "zFw", "zFsug", "zFripe"].every(id => document.getElementById(id)?.children.length) }));
-  const opt = await page.$eval("#zCmp", e => e.options[1].value); await page.select("#zCmp", opt); await new Promise(r => setTimeout(r, 800));
-  const hdr = await page.$eval(".z-tbl tr th:nth-child(3)", e => e.textContent);
+  const z = await page.evaluate(() => ({ trees: document.querySelectorAll("#zTrees tr[data-id]").length, cols: document.querySelectorAll("#zTrees th").length, rows: document.querySelectorAll("#zoneView .z-tbl tr").length, poly: document.querySelectorAll(".z-outline path").length, dots: document.querySelectorAll(".z-outline circle").length, find: document.querySelectorAll("#zoneView .p-find li").length, charts: [...document.querySelectorAll("#zProfile .charts svg")].every(s => s.children.length), n: document.querySelectorAll("#zProfile .charts svg").length, fruit: ["fwid", "flen", "fw", "fsug", "fripe", "scat", "grow", "top"].every(k => document.querySelector(`#zProfile svg[data-c=${k}]`)?.children.length), leaflet: !!document.querySelector("#zoneView .leaflet-container"), bar: !!document.getElementById("locBar").offsetParent }));
+  const opt = await page.$eval("#zCmp", e => [...e.options].find(o => o.value.startsWith("z:")).value); await page.select("#zCmp", opt); await new Promise(r => setTimeout(r, 800));
+  const hdr = await page.$eval("#zoneView .z-tbl tr th:nth-child(3)", e => e.textContent);
+  // „Na mapě“: zvýraznění oblasti na hlavní mapě, lišta s odkazem zpět na detail
+  const zName = await page.$eval("#zoneView h2", e => e.textContent);
+  await page.click("#zMapBtn"); await new Promise(r => setTimeout(r, 900)); await shot("08f-oblast-na-mape");
+  const hlb = await page.evaluate(() => ({ tab: window.oskeruse.tab, bar: !document.getElementById("zoneHlBar").hidden, txt: document.getElementById("zoneHlBar").textContent }));
+  await page.click("#zoneHlOpen"); await new Promise(r => setTimeout(r, 600));
+  const back = await page.evaluate(() => ({ tab: window.oskeruse.tab, open: !document.getElementById("zoneView").hidden }));
+  await page.click('.tab[data-v="vMap"]'); await page.click("#zoneHlOff"); await new Promise(r => setTimeout(r, 300));
+  const hlOff = await page.$eval("#zoneHlBar", e => e.hidden);
+  check("oblasti: „Na mapě“ zvýrazní oblast na hlavní mapě, lišta vede zpět na detail", hlb.tab === "vMap" && hlb.bar && hlb.txt.includes(zName) && back.tab === "vLoc" && back.open && hlOff, JSON.stringify({ hlb, back, hlOff }));
+  await page.click('.tab[data-v="vLoc"]'); await new Promise(r => setTimeout(r, 300));
   await page.setViewport({ width: 1440, height: 960 });
   await page.click("#zBack"); await new Promise(r => setTimeout(r, 300));
-  check("oblasti: detail – mapa, ukazatele, grafy, stromy, srovnání s jinou oblastí", z.trees > 20 && z.rows > 20 && z.poly > 0 && z.find > 0 && z.charts && z.fruit && hdr === opt && await page.$eval("#zoneView", e => e.hidden), JSON.stringify({ ...z, hdr })); }
+  check("oblasti: detail – náhled obrysu, ukazatele, grafy jako v Přehledu, tabulka jako Tabulka, srovnání s jinou oblastí", z.trees > 20 && z.cols === 15 && z.rows > 20 && z.poly > 0 && z.dots > 20 && z.find > 0 && z.charts && z.n >= 12 && z.fruit && !z.leaflet && !z.bar && hdr === opt.slice(2) && await page.$eval("#zoneView", e => e.hidden) && await page.$eval("#locBar", e => !!e.offsetParent), JSON.stringify({ ...z, hdr })); }
 await page.click('.tab[data-v="vOver"]'); await new Promise(r => setTimeout(r, 400)); await shot("09-prehled");
-{ const o = await page.evaluate(() => ({ fruit: ["cFwid", "cFlen", "cFw", "cFsug", "cFripe"].map(id => document.querySelectorAll(`#${id} path`).length), age: document.querySelectorAll("#cAge path").length, hab: document.querySelectorAll("#cHab path").length, k: document.querySelectorAll("#fruitKpis .kpi").length }));
-  await page.setViewport({ width: 1440, height: 2800 }); await page.$eval("#fruitKpis", e => e.scrollIntoView()); await new Promise(r => setTimeout(r, 300)); await shot("09-prehled-plody"); await page.setViewport({ width: 1440, height: 960 });
+{ const o = await page.evaluate(() => ({ fruit: ["fwid", "flen", "fw", "fsug", "fripe"].map(k => document.querySelectorAll(`#overProfile svg[data-c=${k}] path`).length), age: document.querySelectorAll("#overProfile svg[data-c=age] path").length, hab: document.querySelectorAll("#overProfile svg[data-c=hab] path").length, k: document.querySelectorAll("#overProfile .p-fruit .kpi").length }));
+  await page.setViewport({ width: 1440, height: 2800 }); await page.$eval("#overProfile .p-fruit", e => e.scrollIntoView()); await new Promise(r => setTimeout(r, 300)); await shot("09-prehled-plody"); await page.setViewport({ width: 1440, height: 960 });
   check("přehled: plody (šířka, délka, hmotnost, cukr, zrání), věková skladba, typ stanoviště", o.fruit.every(n => n > 2) && o.age >= 4 && o.hab >= 3 && o.k === 5, JSON.stringify(o)); }
+{ // graf největších oblastí v Přehledu otevře detail oblasti
+  const zn = await page.$eval("#overProfile svg[data-c=zones] g[data-area]", e => e.dataset.area);
+  await page.$eval("#overProfile svg[data-c=zones] g[data-area]", e => e.scrollIntoView()); await page.click("#overProfile svg[data-c=zones] g[data-area]"); await new Promise(r => setTimeout(r, 600));
+  const r = await page.evaluate(() => ({ tab: window.oskeruse.tab, open: !document.getElementById("zoneView").hidden, h: document.querySelector("#zoneView h2")?.textContent }));
+  await page.click("#zBack");
+  check("přehled: klik na oblast v grafu otevře její detail", r.tab === "vLoc" && r.open && r.h === zn, JSON.stringify({ zn, ...r })); }
 await page.evaluate(() => { const b = document.getElementById("fReset"); if (!b.disabled) b.click(); });
 await page.click('.tab[data-v="vIns"]'); await new Promise(r => setTimeout(r, 400));
 check("poznatky: oddíly sbalené a prázdné", await page.evaluate(() => [...document.querySelectorAll("#vIns details.ins-sec")].every(d => !d.open) && !document.querySelector("#insGrowth").children.length));
