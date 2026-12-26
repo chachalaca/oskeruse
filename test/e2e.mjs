@@ -127,6 +127,15 @@ const ONLY = (process.env.E2E_ONLY || "").split(",").map(s => s.trim()).filter(B
 const SECS = ["cache", "detail", "sady", "strom", "filtry", "poznatky", "kontrola", "teren"];
 for (const s of ONLY) if (!SECS.includes(s)) { console.error(`Neznámá sekce ${s}, možnosti: ${SECS.join(", ")}`); process.exit(2); }
 const on = s => !ONLY.length || ONLY.includes(s);
+// přidání pozorování v detailu stromu: záložka Měření → tlačítko druhu → formulář → uložit (detail se překreslí)
+async function addObs(kind, fields = {}) {
+  await page.click('#detail [data-dtab="m"]'); await page.click(`#detail [data-oadd="${kind}"]`); await page.waitForSelector(`#oForm[data-k="${kind}"]`);
+  for (const [n, v] of Object.entries(fields)) await page.$eval(`#oForm [name=${n}]`, (e, v) => { e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); }, v);
+  const live = await page.$eval("#oLive", e => e.textContent);
+  await page.click("#oForm button.primary"); await page.waitForFunction(() => !document.querySelector("#oForm"), { timeout: 10000 }).catch(() => {});
+  return live;
+}
+const tlText = () => page.$eval("#detail .tl", e => e.textContent).catch(() => "");
 if (on("cache")) {
 // 3) opětovné načtení z mezipaměti
 t0 = Date.now();
@@ -149,6 +158,13 @@ const ohnivka = (await Promise.all((await fs.readdir(path.join(DATA, "stromy")))
 const nExp = ohnivka.photos.filter(p => !p.deleted).length;
 check("fotky v detailu", nImgs === nExp, `${nImgs} z ${nExp} náhledů`);
 await new Promise(r => setTimeout(r, 1200)); await shot("02-detail");
+{ // hlavička se souhrnem a záložky detailu (Přehled · Měření · Fotky · Místo), vždy jedna viditelná
+  await page.click('#detail [data-dtab="p"]');
+  const d = await page.evaluate(() => ({ tabs: [...document.querySelectorAll("#detail [data-dtab]")].map(b => b.textContent.trim()), vis: [...document.querySelectorAll("#detail [data-pane]")].filter(p => !p.hidden).map(p => p.dataset.pane), facts: [...document.querySelectorAll("#detail .dfacts")].map(e => e.textContent).join(" | "), strip: document.querySelectorAll("#detail .dstrip button[data-ph]").length }));
+  await page.click('#detail [data-dtab="f"]'); const f = await page.evaluate(() => [...document.querySelectorAll("#detail [data-pane]")].filter(p => !p.hidden).map(p => p.dataset.pane).join());
+  await page.click('#detail .dstrip .more').catch(() => {}); await page.click('#detail [data-dtab="s"]'); await new Promise(r => setTimeout(r, 300)); await shot("02c-detail-misto");
+  await page.click('#detail [data-dtab="p"]');
+  check("detail: souhrn v hlavičce a záložky", d.tabs.length === 4 && /^Přehled/.test(d.tabs[0]) && /^Fotky\s*15/.test(d.tabs[2]) && d.vis.join() === "p" && f === "f" && /m n\. m\./.test(d.facts) && /obvod/.test(d.facts) && d.strip >= 3, JSON.stringify({ ...d, f })); }
 { // úplnost údajů: kroužek v hlavičce a sekce „Co doplnit“ se stejným číslem
   const sc = await page.evaluate(() => ({ ring: document.querySelector("#detail .sc-ring text")?.textContent, sec: document.querySelector("#dScore .sc-head b")?.textContent, rows: document.querySelectorAll("#dScore .sc-tbl tr").length, ok: !!document.querySelector("#dScore")?.textContent.includes("Splněno") }));
   await page.click("#detail .sc-ring"); await new Promise(r => setTimeout(r, 700)); await shot("02b-detail-uplnost");
@@ -157,35 +173,57 @@ await page.evaluate(() => document.querySelector("#detail .gal button").click())
 await new Promise(r => setTimeout(r, 300)); await shot("03-lightbox");
 await page.keyboard.press("Escape");
 
+{ // „Co doplnit“ → formulář: „přidat měření“ přepne na Měření a otevře formulář obvodu; nabídka ⋯ u řádku
+  const fx = await page.$('#dScore [data-fix="add:circ"], #dScore [data-fix="add:weight"], #dScore [data-fix="add:size"]'), fk = fx && await fx.evaluate(e => e.dataset.fix);
+  if (fx) { await fx.click(); await new Promise(r => setTimeout(r, 500)); }
+  const st = await page.evaluate(() => ({ pane: [...document.querySelectorAll("#detail [data-pane]")].filter(p => !p.hidden).map(p => p.dataset.pane).join(), open: document.querySelector("#oForm")?.dataset.k || "" }));
+  await page.click("#detail [data-pane='m'] .rm-btn"); const menu = await page.$eval("#detail .rmenu.open .rm-list", e => getComputedStyle(e).display + " " + e.textContent.trim()).catch(() => "");
+  await page.click("#detail [data-pane='m'] h4");
+  const closed = !(await page.$("#detail .rmenu.open"));
+  await page.click("#oForm .of-x").catch(() => {}); await page.click('#detail [data-dtab="p"]');
+  check("Co doplnit vede do formuláře, nabídka ⋯ (Upravit / Smazat)", !!fx && st.pane === "m" && st.open === fk.slice(4) && /^flex/.test(menu) && /Upravit/.test(menu) && /Smazat/.test(menu) && closed, JSON.stringify({ fk, ...st, menu, closed }));
+}
+
+{ // „Co doplnit“ → úprava stromu s označeným příslušným polem (ne inv. č.)
+  const lk = await page.$('#dScore [data-fix^="edit:"]'), want = lk && (await lk.evaluate(e => e.dataset.fix)).slice(5);
+  if (lk) { await lk.click(); await page.waitForSelector("#tf"); await new Promise(r => setTimeout(r, 300)); }
+  const got = lk ? await page.evaluate(() => document.activeElement?.name || "") : "";
+  if (lk) { await page.keyboard.press("Escape"); await new Promise(r => setTimeout(r, 200)); }
+  check("Co doplnit: úprava otevře formulář s označeným polem", !!lk && got === want, JSON.stringify({ want, got })); }
 // 5) přidání měření → zápis do souboru
 const selId = await page.evaluate(() => decodeURIComponent((location.hash.match(/strom=([^&]+)/) || [])[1] || ""));
-await page.$eval("#measForm", f => f.closest("details").open = true);
-await page.$eval("#measForm [name=text]", e => e.value = "119; 40+30, výmladky 12");
-await page.click("#measForm button");
-await page.waitForFunction(() => [...document.querySelectorAll("#detail .meas td.num")].some(td => td.textContent.includes("119; 40+30")), { timeout: 10000 });
+await page.click('#detail [data-dtab="m"]');
+const circLive = await addObs("circ", { text: "119; 40+30, výmladky 12" });
+await page.waitForFunction(() => document.querySelector("#detail .tl")?.textContent.includes("119; 40+30"), { timeout: 10000 }).catch(() => {});
+check("měření: živá kontrola proti předchozímu měření", /než \d{4}|ekvivalentní obvod/.test(circLive), circLive);
 const disk = await page.evaluate(async id => JSON.parse(await (await (await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getDirectoryHandle("stromy")).getFileHandle(id + ".json")).getFile()).text()), selId);
 check("měření uloženo do souboru", disk.measurements.some(m => m.author === "Testér" && JSON.stringify(m.members) === "[[119],[40,30]]" && JSON.stringify(m.stems) === "[119]" && m.eq === 119 && JSON.stringify(m.sprouts) === "[12]") && disk.updatedBy === "Testér");
 
 // 5b) další pozorování: výška stromu a rok bez plodů → kolekce obs v souboru, výška v kartě Strom s rokem
 {
   const Y = new Date().getFullYear();
-  await page.$eval("#tobsForm", f => f.closest("details").open = true);
-  await page.select("#tobsForm [name=kind]", "height"); await page.$eval("#tobsForm [name=value]", e => e.value = "14,5"); await page.click("#tobsForm button");
+  await addObs("height", { value: "14,5" });
   await page.waitForFunction(() => /Výška stromu\s*14,5 m/.test([...document.querySelectorAll("#detail .kv")].map(e => e.textContent).join(" ")), { timeout: 10000 }).catch(() => {});
-  await page.$eval("#tobsForm", f => f.closest("details").open = true);
-  await page.select("#tobsForm [name=kind]", "nofruit"); await page.click("#tobsForm button");
-  await page.waitForFunction(() => [...document.querySelectorAll("#detail .meas td")].some(td => /^Bez plodů/.test(td.textContent.trim())), { timeout: 10000 }).catch(() => {});
+  await addObs("nofruit");
+  await page.waitForFunction(() => /Bez plodů/.test(document.querySelector("#detail .tl")?.textContent || ""), { timeout: 10000 }).catch(() => {});
   const d = await page.evaluate(async id => JSON.parse(await (await (await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getDirectoryHandle("stromy")).getFileHandle(id + ".json")).getFile()).text()), selId);
   const kv = await page.$$eval("#detail .kv", a => a.map(e => e.textContent).join(" "));
   check("další pozorování: výška a rok bez plodů uloženy, výška s rokem v kartě", d.obs?.some(o => o.kind === "height" && o.value === 14.5 && o.date === String(Y)) && d.obs?.some(o => o.kind === "nofruit" && o.date === String(Y) && o.value === null) && kv.includes(`14,5 m (${Y})`), JSON.stringify(d.obs));
   // úprava pozorování: ✎ otevře vyplněný formulář, uložení nahradí položku (stejné id)
   const hid = d.obs.find(o => o.kind === "height" && o.value === 14.5).id, nH = d.obs.filter(o => o.kind === "height").length;
-  await page.evaluate(id => { const b = document.querySelector(`#detail [data-ed="o"][data-id="${id}"]`); b.style.visibility = "visible"; b.click(); }, hid);
-  const pre = await page.$eval("#tobsForm [name=value]", e => e.value);
-  await page.$eval("#tobsForm [name=value]", e => e.value = "15"); await page.click("#tobsForm button.primary");
+  await page.click('#detail [data-dtab="m"]');
+  await page.evaluate(id => document.querySelector(`#detail [data-oed^="o:${id}:"]`).click(), hid); await page.waitForSelector("#oForm[data-edit]");
+  const pre = await page.$eval("#oForm [name=value]", e => e.value);
+  const preA = await page.$eval("#oForm [name=author]", e => e.value), origA = d.obs.find(o => o.id === hid).author || "";
+  const noA = d.obs.find(o => o.kind === "height" && !o.author); let noAval = null;
+  if (noA) { await page.click("#oForm .of-x"); await page.evaluate(id => document.querySelector(`#detail [data-oed^="o:${id}:"]`).click(), noA.id); await page.waitForSelector("#oForm[data-edit]");
+    noAval = await page.$eval("#oForm [name=author]", e => e.value); await page.click("#oForm .of-x");
+    await page.evaluate(id => document.querySelector(`#detail [data-oed^="o:${id}:"]`).click(), hid); await page.waitForSelector("#oForm[data-edit]"); }
+  check("úprava pozorování bez autora: pole autora zůstane prázdné (ne přihlášený uživatel)", !noA || noAval === "", JSON.stringify({ noA: !!noA, noAval }));
+  await page.$eval("#oForm [name=value]", e => e.value = "15"); await page.click("#oForm button.primary");
   await page.waitForFunction(() => /Výška stromu\s*15 m/.test([...document.querySelectorAll("#detail .kv")].map(e => e.textContent).join(" ")), { timeout: 10000 }).catch(() => {});
   const d2 = await page.evaluate(async id => JSON.parse(await (await (await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getDirectoryHandle("stromy")).getFileHandle(id + ".json")).getFile()).text()), selId);
-  check("úprava pozorování: formulář vyplněný, položka nahrazena", pre === "14,5" && d2.obs.filter(o => o.kind === "height").length === nH && d2.obs.find(o => o.id === hid)?.value === 15, JSON.stringify({ pre, obs: d2.obs }));
+  check("úprava pozorování: formulář vyplněný, položka nahrazena, autor původní", pre === "14,5" && preA === origA && (d2.obs.find(o => o.id === hid)?.author || "") === origA && d2.obs.filter(o => o.kind === "height").length === nH && d2.obs.find(o => o.id === hid)?.value === 15, JSON.stringify({ pre, obs: d2.obs }));
 }
 
 // 6) změna zvenku (jako ze Syncthingu) → aplikace ji načte
@@ -541,20 +579,46 @@ await page.click("#fReset");
 if (on("kontrola")) {
 // pozorování plodů: přidání přes formulář v detailu stromu
 await page.type("#q", "V dolíku"); await new Promise(r => setTimeout(r, 400)); await page.keyboard.press("Escape");
-await page.click("#list li[data-id]"); await page.waitForSelector("#fobsForm", { timeout: 10000 });
-check("formuláře pro přidání jsou sbalené", await page.$$eval("details.addf", d => d.length >= 2 && d.every(x => !x.open)));
-const fobs0 = await page.$$eval("#fobsForm", f => f[0].closest("section").querySelectorAll("tr").length);
-await page.$eval("#fobsForm", f => f.closest("details").open = true);
-await page.$eval("#fobsForm [name=weightTotal]", e => e.value = "123"); await page.$eval("#fobsForm [name=weightN]", e => e.value = "10");
-await page.$eval("#fobsForm [name=sugar]", e => e.value = "19.5"); await page.$eval("#fobsForm [name=width]", e => e.value = "2.5"); await page.$eval("#fobsForm [name=length]", e => e.value = "2.9");
-await page.click("#fobsForm button"); await page.waitForFunction(n => document.querySelector("#fobsForm")?.closest("section").querySelectorAll("tr").length === n + 1, { timeout: 10000 }, fobs0).catch(() => {});
-const fobsTxt = await page.$eval("#fobsForm", f => f.closest("section").textContent);
-check("pozorování plodů přidáno", fobsTxt.includes("12,3 g") && fobsTxt.includes("2,5 × 2,9 cm") && fobsTxt.includes("19,5 °Bx"), `${fobs0} → ${fobsTxt.length} znaků`);
+await page.click("#list li[data-id]"); await page.waitForSelector('#detail [data-dtab="m"]', { timeout: 10000 }); await page.click('#detail [data-dtab="m"]');
+check("Měření: tlačítka pro jednotlivé druhy, formulář zavřený", await page.$$eval("#detail [data-oadd]", a => a.map(b => b.dataset.oadd).join()) === "circ,height,crown,weight,size,sugar,nofruit" && !(await page.$("#oForm")));
+const fobs0 = await page.$$eval("#detail .tl tr[data-k]", a => a.length);
+const wLive = await addObs("weight", { weightTotal: "123", weightN: "10" });
+await addObs("sugar", { sugar: "19,5" });
+{ // rozměry: na začátku jeden řádek, psaním do posledního přibude další
+  await page.click('#detail [data-oadd="size"]'); await page.waitForSelector('#oForm[data-k="size"]');
+  const r0 = await page.$$eval("#oForm .osz", a => a.length); await page.type("#oForm .osz:last-child [name=w]", "2,4");
+  const r1 = await page.$$eval("#oForm .osz", a => a.length); await page.click("#oForm .of-x");
+  check("rozměry plodů: jeden řádek, další přibude sám", r0 === 1 && r1 === 2, `${r0} → ${r1}`); }
+const sLive = await addObs("size", { paste: "2,4×2,8; 2,6×3" });
+await page.waitForFunction(n => document.querySelectorAll("#detail .tl tr[data-k]").length === n + 3, { timeout: 10000 }, fobs0).catch(() => {});
+const fobsTxt = await tlText(), fobs1 = await page.$$eval("#detail .tl tr[data-k]", a => a.length);
+check("pozorování plodů přidána samostatně (hmotnost, cukernatost, rozměry), živý výpočet", fobs1 === fobs0 + 3 && fobsTxt.includes("12,3 g") && fobsTxt.includes("2,5 × 2,9 cm") && fobsTxt.includes("19,5 °Bx") && /12,3 g\/plod/.test(wLive) && /z 2 plodů/.test(sLive), JSON.stringify({ fobs0, fobs1, wLive, sLive }));
+{ // pozorování s fotkou a poznámkou (jako v telefonu): obvod + fotka stromu → fotka u stromu, v časové ose poznámka a odkaz
+  const { execFileSync } = await import("node:child_process"), img = path.join(await fs.mkdtemp(path.join((await import("node:os")).tmpdir(), "osk-obs-")), "strom.jpg");
+  execFileSync("magick", ["-size", "320x240", "gradient:green-yellow", img]);
+  const ph0 = await page.$$eval("#detail [data-dtab=f] span", a => +(a[0]?.textContent || 0));
+  await page.click('#detail [data-dtab="m"]'); await page.click('#detail [data-oadd="circ"]'); await page.waitForSelector('#oForm[data-k="circ"]');
+  await page.$eval("#oForm [name=text]", e => e.value = "230"); await page.$eval("#oForm [name=note]", e => e.value = "měřeno nad kořenovým náběhem");
+  await (await page.$("#oForm [name=photo]")).uploadFile(img);
+  await page.click("#oForm button.primary"); await page.waitForFunction(() => !document.querySelector("#oForm"), { timeout: 15000 }).catch(() => {});
+  const ph1 = await page.$$eval("#detail [data-dtab=f] span", a => +(a[0]?.textContent || 0));
+  const row = await page.$$eval("#detail .tl tr[data-k=circ]", rs => rs.map(r => r.textContent).find(x => x.includes("230")) || "");
+  check("pozorování s fotkou a poznámkou: fotka u stromu, v ose poznámka a odkaz", ph1 === ph0 + 1 && /kořenovým náběhem/.test(row) && /foto/.test(row), JSON.stringify({ ph0, ph1, row: row.replace(/\s+/g, " ").slice(0, 120) })); }
+{ // filtr časové osy podle druhu
+  await page.click('#detail [data-ofilt="fruit"]'); const kinds = await page.$$eval("#detail .tl tr[data-k]", a => [...new Set(a.map(r => r.dataset.k))]);
+  await page.click('#detail [data-ofilt="all"]');
+  check("časová osa: filtr Plody ukáže jen plody", kinds.length > 0 && kinds.every(k => ["weight", "size", "sugar", "fruit"].includes(k)), kinds.join()); }
 await shot("10a-plody-pozorovani");
 check("detail: porovnání let", await page.$$eval("#detail .yrs svg circle", a => a.length) >= 2 && /mediánem|mediánu/.test(await page.$eval("#detail", d => d.querySelector(".yrs")?.textContent || "")));
 check("plody v kostce v detailu", await page.$eval("#detail", d => !!d.querySelector(".fcard") && /Změřeno/.test(d.querySelector(".fcard").textContent) && d.querySelectorAll(".fcard .fstrip button").length > 0));
 await page.$eval("#q", e => { e.value = ""; e.dispatchEvent(new Event("input")); });
 await page.click('.tab[data-v="vCheck"]'); await page.waitForSelector("#reviewWrap .rv-item", { timeout: 10000 }).catch(() => {}); await new Promise(r => setTimeout(r, 800)); await shot("10-kontrola");
+{ // odkaz na strom v Kontrole dat otevře jen detail vpravo, záložka a mapa zůstanou
+  const ids = await page.$$eval("#checkWrap a[data-id]", a => a.slice(0, 3).map(x => x.dataset.id));
+  const res = [];
+  for (const id of ids) { await page.evaluate(id => document.querySelector(`#checkWrap a[data-id="${id}"]`).click(), id); await new Promise(r => setTimeout(r, 300));
+    res.push(await page.evaluate(id => ({ tab: document.querySelector(".tab.on")?.dataset.v, sel: window.oskeruse.sel === id || location.hash.includes(id) }), id)); }
+  check("Kontrola dat: odkaz na strom otevře jen detail (mapa se neotevře)", ids.length > 0 && res.every(r => r.tab === "vCheck" && r.sel), JSON.stringify(res)); }
 const rv0 = await page.$$eval("#reviewWrap .rv-item:not(.resolved)", a => a.length);
 check("ke kontrole: položky z importů", rv0 > 50, rv0 + " položek");
 const pc0 = await page.$$eval("#polyWrap [data-poly][data-v='1']", a => a.length);

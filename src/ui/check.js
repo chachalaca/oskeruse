@@ -41,7 +41,7 @@ export function renderCheck() {
     <h3>Soubory fotografií</h3><div id="phCheck">${photoReport ? photoReport : `<button class="btn" id="phCheckBtn">Zkontrolovat soubory fotek</button> <span class="muted" style="font-size:12.5px">porovná záznamy fotek se soubory ve složce <code>foto/</code></span>`}</div>
   </div>`;
   renderReview($("reviewWrap")); renderPoly($("polyWrap"));
-  [...$("checkWrap").querySelectorAll("a[data-id]")].filter(a => !a.closest("#reviewWrap, #polyWrap")).forEach(a => a.addEventListener("click", () => app.hooks.select(a.dataset.id, { fly: true })));
+  [...$("checkWrap").querySelectorAll("a[data-id]")].filter(a => !a.closest("#reviewWrap, #polyWrap")).forEach(a => a.addEventListener("click", () => app.hooks.select(a.dataset.id, { fly: false })));
   $("phCheckBtn")?.addEventListener("click", async () => {
     $("phCheck").textContent = "Kontroluji…";
     const files = new Set(await R.listPhotoFiles());
@@ -70,7 +70,7 @@ function renderPoly(el) {
   if (!C.length) { el.innerHTML = `<p class="ok">✓ U všech vícekmenů je znak vyplněný.</p>`; return; }
   el.innerHTML = `<p class="muted" style="font-size:12.5px;margin:0 0 6px">Stromy s vícekmenným měřením nebo zmínkou v poznámce, u kterých není vyplněno, zda jde o polykormon / vícekmen (samostatný znak vedle typu stanoviště). „Ne“ znamená, že se vícekmen počítat nemá (např. jde o srostlé stromy nebo se kmen dělí výš).</p>
     <ul class="poly-list">${C.map(({ t, why }) => `<li><a data-id="${t.id}">${esc(t.invLbl)} · ${esc(t.short)}</a> <span class="muted">${esc(why.join(" · "))}</span>${ro ? "" : ` <button class="btn sm" data-poly="${t.id}" data-v="1">ano</button> <button class="btn sm" data-poly="${t.id}" data-v="0">ne</button>`}</li>`).join("")}</ul>`;
-  el.querySelectorAll("a[data-id]").forEach(a => a.addEventListener("click", () => app.hooks.select(a.dataset.id, { fly: true })));
+  el.querySelectorAll("a[data-id]").forEach(a => a.addEventListener("click", () => app.hooks.select(a.dataset.id, { fly: false })));
   el.querySelectorAll("[data-poly]").forEach(b => b.addEventListener("click", async () => {
     b.disabled = true; await app.hooks.saveTree(b.dataset.poly, () => ({ poly: b.dataset.v === "1" }), b.dataset.v === "1" ? "Označeno jako polykormon / vícekmen." : "Označeno: není vícekmen."); renderCheck();
   }));

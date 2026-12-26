@@ -223,10 +223,10 @@ async function applyRecord(r, files) {
     const ph = newPhotos.filter(p => !has(rec.photos, p.id)); if (ph.length) patch.photos = [...live(rec.photos), ...ph];
     if (r.fruit) { const id = derivedId(r.id, "obs"); if (!has(rec.fruitObs, id)) { const firstFruit = newPhotos.find(p => p.kind === "fruit");
       const o = fruitObsFrom({ ...r.fruit, date, author: who, note: r.note, photo: firstFruit ? firstFruit.id : null }, id); if (o) patch.fruitObs = [...live(rec.fruitObs), o]; } }
-    if (r.circ) { const id = derivedId(r.id, "m"), pc = parseCirc(r.circ); if (pc && pc.eq && !has(rec.measurements, id)) patch.measurements = [...live(rec.measurements), { id, year: +date.slice(0, 4), text: r.circ, ...pc, author: who, source: "terén", date }]; }
+    if (r.circ) { const id = derivedId(r.id, "m"), pc = parseCirc(r.circ); if (pc && pc.eq && !has(rec.measurements, id)) patch.measurements = [...live(rec.measurements), { id, year: +date.slice(0, 4), text: r.circ, ...pc, author: who, source: "terén", date, ...(newPhotos[0] ? { photo: newPhotos[0].id } : {}) }]; }
     if (r.ripe) patch.ripe = { from: r.ripe.from, to: r.ripe.to, src: "terén:" + r.id };
     if (obsKind(r) === "pos" && r.pos && r.pos.lat != null) { patch.lat = r.pos.lat; patch.lon = r.pos.lon; patch.acc = r.pos.acc ?? null; }
-    if (obsKind(r) === "nofruit") { const id = derivedId(r.id, "nof"); if (!has(rec.obs, id)) patch.obs = [...live(rec.obs), treeObsFrom({ kind: "nofruit", date, author: who, note: r.note }, id)]; }
+    if (obsKind(r) === "nofruit") { const id = derivedId(r.id, "nof"); if (!has(rec.obs, id)) patch.obs = [...live(rec.obs), treeObsFrom({ kind: "nofruit", date, author: who, note: r.note, photo: newPhotos[0]?.id }, id)]; }
     else if (obsKind(r) === "gone") { // strom zanikl: stav + poznámka s datem a autorem
       if (!(rec.status || []).includes("zaniklá")) patch.status = [...(rec.status || []), "zaniklá"];
       const line = `${date}${who ? " " + who : ""}: zaniklý${r.note ? " – " + r.note : ""}`; if (!(rec.note || "").includes(line)) patch.note = [rec.note, line].filter(Boolean).join(" | ");

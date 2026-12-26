@@ -279,16 +279,16 @@ export function parseRecord(text, path) {
 function upgrade(r) { return r; }
 
 /* ---------------- další pozorování stromu ---------------- */
-// Položka kolekce obs: { id, kind, date ("2026-09-20", jen rok "2025" nebo null = neznámé), value, author, note }
+// Položka kolekce obs: { id, kind, date ("2026-09-20", jen rok "2025" nebo null = neznámé), value, author, note, photo? (id fotky) }
 //   kind: "height" = výška stromu (m), "crown" = nasazení koruny (m), "nofruit" = v daném roce bez plodů (value null)
 // Výška a nasazení koruny dřív byly pevná pole stromu (height, crown) – čtou se jako pozorování bez data.
 export const TREE_OBS = { height: { label: "Výška stromu", unit: "m" }, crown: { label: "Nasazení koruny", unit: "m" }, nofruit: { label: "Bez plodů", unit: "" } };
-export function treeObsFrom({ kind, date, value, author, note }, id = newId(8)) {
+export function treeObsFrom({ kind, date, value, author, note, photo }, id = newId(8)) {
   if (!TREE_OBS[kind]) return null;
   const v = value === "" || value == null ? null : +String(value).replace(",", ".");
   if (kind === "height" && !(v > 0 && v < 60)) return null;
   if (kind === "crown" && !(v >= 0 && v < 60)) return null; // 0 = koruna od země
-  return { id, kind, date: date ? String(date) : null, value: kind === "nofruit" ? null : v, author: author || null, note: note || null };
+  return { id, kind, date: date ? String(date) : null, value: kind === "nofruit" ? null : v, author: author || null, note: note || null, ...(photo ? { photo } : {}) };
 }
 
 /* ---------------- pozorování plodů ---------------- */

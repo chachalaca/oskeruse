@@ -45,22 +45,28 @@ export function bindPhotoSection(el, t) {
 }
 
 /* ---------- zpracování nových fotek ---------- */
-export async function addPhotos(treeId, files, kind) {
-  if (!files.length) return;
-  const prog = $("phProg"); const added = []; const failed = [];
+// zpracuje a zapíše soubory fotek do složky stromu → záznamy fotek (do stromu je uloží volající); meta = caption, author, date
+export async function storePhotos(treeId, files, kind, meta = {}, onProg) {
+  const added = [], failed = [];
   for (const [i, f] of files.entries()) {
-    if (prog) prog.textContent = `Zpracovávám ${i + 1} z ${files.length}…`;
+    onProg && onProg(`Zpracovávám ${i + 1} z ${files.length}…`);
     try {
       const pr = await processImage(f);
       const id = newId(8), file = `foto/${treeId}/${id}.webp`, thumb = `foto/${treeId}/${id}.t.webp`;
       await app.repo.writePhoto(treeId, `${id}.webp`, pr.display.blob);
       await app.repo.writePhoto(treeId, `${id}.t.webp`, pr.thumb.blob);
-      added.push({ id, kind, file, thumb, caption: null, date: pr.exif.date || null, w: pr.display.w, h: pr.display.h, author: app.user || null, gps: pr.exif.gps || null, original: f.name });
+      added.push({ id, kind, file, thumb, caption: meta.caption || null, date: pr.exif.date || meta.date || null, w: pr.display.w, h: pr.display.h, author: meta.author ?? app.user ?? null, gps: pr.exif.gps || null, original: f.name });
     } catch (e) { console.error(e); failed.push(`${f.name}: ${e.message}`); }
   }
-  if (added.length) await app.hooks.saveTree(treeId, r => ({ photos: [...live(r.photos), ...added] }), `Přidáno ${count(added.length)}.`);
+  onProg && onProg("");
   if (failed.length) toast("Některé fotky se nepodařilo zpracovat:<br>" + failed.map(esc).join("<br>"), "err");
-  if (prog) prog.textContent = "";
+  return added;
+}
+export async function addPhotos(treeId, files, kind) {
+  if (!files.length) return;
+  const prog = $("phProg");
+  const added = await storePhotos(treeId, files, kind, {}, t => { if (prog) prog.textContent = t; });
+  if (added.length) await app.hooks.saveTree(treeId, r => ({ photos: [...live(r.photos), ...added] }), `Přidáno ${count(added.length)}.`);
 }
 // jpegFallback: v telefonu (Safari neumí uložit WebP) se použije JPEG – na počítači se pak převede na WebP
 export async function processImage(file, { jpegFallback = false } = {}) {

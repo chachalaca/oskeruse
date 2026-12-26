@@ -12,7 +12,8 @@ function nextInv() {
   return String((n.length ? Math.max(...n) : 0) + 1);
 }
 
-export function openTreeForm(t, preset = {}) {
+// focus = název pole, které se má po otevření označit (odkazy „Co doplnit“), jinak první pole
+export function openTreeForm(t, preset = {}, focus = null) {
   const isNew = !t;
   const r = t ? t.rec : { ...emptyTree(), inv: nextInv(), ...preset };
   const areas = [...new Set(app.trees.map(x => x.rec.area).filter(Boolean))].sort((a, b) => a.localeCompare(b, "cs"));
@@ -51,6 +52,11 @@ export function openTreeForm(t, preset = {}) {
     <div class="mfoot">${isNew ? "" : `<button class="btn danger${canGone ? "" : " left"}" id="tfArch">${r.archived ? "Vrátit do evidence" : "Vyřadit z evidence"}</button>${canGone ? `<button class="btn left" id="dGone" title="Označit strom jako zaniklý (s komentářem a fotkou)">🪦 Zaniklý…</button>` : ""}<button class="btn danger" id="tfDel" title="Smazat strom natrvalo i s fotkami">Smazat strom…</button>`}
       <button class="btn" data-close>Zrušit</button><button class="btn primary" id="tfSave">${isNew ? "Založit strom" : "Uložit"}</button></div>`, { wide: true });
   const f = m.el.querySelector("#tf");
+  if (focus) setTimeout(() => { // po výchozím označení prvního pole (modal) – pole z odkazu, posunout k němu a krátce zvýraznit
+    const el = f.querySelector(`[name="${focus}"]`); if (!el) return;
+    el.scrollIntoView({ block: "center" }); el.focus();
+    const lab = el.closest("label, fieldset"); if (lab) { lab.classList.add("tf-flash"); setTimeout(() => lab.classList.remove("tf-flash"), 1600); }
+  }, 80);
   const read = () => {
     const fd = new FormData(f);
     const g = parseCoords(fd.get("gps"));

@@ -688,3 +688,80 @@ table.tbl tr.gone td{background:#faf3ef}
 .sc-n{white-space:nowrap}.sc-n i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:0}
 .del.ed{font-size:12px;margin-right:2px;color:var(--muted)}
 .meas td:last-child{white-space:nowrap}
+/* detail stromu: souhrn v hlavičce, poznámka, záložky */
+.detail .hd{border-bottom:0;padding-bottom:4px;align-items:center}
+.dsum{padding:0 20px 10px}
+.dfacts{font-size:12.5px;color:var(--ink);margin-top:3px;line-height:1.4}
+.dfacts a{color:var(--accent)}
+.dnote{margin:0 20px 10px;padding:7px 10px;background:#f7f2e6;border-radius:7px;font-size:12.5px;cursor:pointer;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
+.dnote.open{display:block;-webkit-line-clamp:unset}
+.dnote.warn{background:#fbe9d6;border-left:3px solid #f08c1a}
+.dtabs{position:sticky;top:0;z-index:5;display:flex;gap:2px;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+.dtabs button{flex:1;border:0;background:none;padding:9px 4px 8px;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;border-bottom:2.5px solid transparent;white-space:nowrap}
+.dtabs button.on{color:var(--ink);font-weight:600;border-bottom-color:var(--accent)}
+.dtabs button span{font-size:11px;font-weight:600;color:var(--muted);background:#efe9dc;border-radius:8px;padding:0 5px;margin-left:2px}
+.dstrip{display:flex;gap:6px}
+.dstrip.none{display:block;font-size:12.5px}.dstrip.none a{color:var(--accent)}
+.dstrip button{border:0;padding:0;background:#eee8da;cursor:pointer;border-radius:6px;overflow:hidden}
+.dstrip img{width:100%;height:100%;object-fit:cover;display:block}
+.dstrip .hero{flex:1.6;aspect-ratio:4/3;min-width:0}
+.dstrip .thumbs{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start}
+.dstrip .thumbs button{aspect-ratio:1}
+.dstrip .thumbs .more{background:#f2ece0;color:var(--accent);font:inherit;font-size:12px;font-weight:600;aspect-ratio:auto;padding:6px 2px;grid-column:1/-1}
+.dstrip:not(:has(.hero)) .thumbs{grid-template-columns:repeat(4,1fr)}
+/* nabídka ⋯ u řádků pozorování */
+.rmenu{position:relative;display:inline-block}
+.rm-btn{border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px;line-height:1;padding:2px 6px;border-radius:5px}
+.rm-btn:hover,.rmenu.open .rm-btn{background:#efe9dc;color:var(--ink)}
+.rm-list{display:none;position:absolute;right:0;top:100%;z-index:6;background:#fff;border:1px solid var(--line);border-radius:7px;box-shadow:0 4px 14px rgba(0,0,0,.12);padding:4px;flex-direction:column;min-width:110px}
+.rmenu.open .rm-list{display:flex}
+.meas td .rm-list .del{visibility:visible;text-align:left;padding:5px 8px;border-radius:5px;font-size:12.5px;color:var(--ink)}
+.meas td .rm-list .del:hover{background:#f4efe4}
+.meas td .rm-list .del:not(.ed){color:#a23b1b}
+.sc-fix{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:2px;font-size:12px}
+.sc-fix a{color:var(--accent);text-decoration:none;font-weight:600}.sc-fix a:hover{text-decoration:underline}
+.sc-field{color:var(--muted);font-size:11.5px}
+.dropzone.flash{outline:2px solid var(--accent);outline-offset:2px;transition:outline .3s}
+#dScore,.detail section{scroll-margin-top:44px}
+.sc-fix a,.sc-field{white-space:nowrap}
+/* záložka Měření: tlačítka druhů, formulář, časová osa */
+.oadd{padding-bottom:10px}
+.oa-row{display:flex;gap:6px;align-items:flex-start}
+.oa-bs{flex:1;display:flex;flex-wrap:wrap;gap:5px}
+.oa-rows{display:flex;flex-direction:column;gap:5px}
+.oa-rows.hint{animation:oahint 1.6s}
+.oa-g{width:44px;flex-shrink:0;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);padding-top:6px}
+.oa b{color:var(--accent);margin-right:1px}.oa.on b{color:#fff}
+.oa.oa-link{border-style:dashed;color:var(--muted)}
+@keyframes oahint{0%,60%{background:#fbf0d9}100%{background:transparent}}
+.oa{position:relative;border:1px solid var(--line);background:#fff;border-radius:16px;padding:4px 8px;font:inherit;font-size:12.5px;cursor:pointer;white-space:nowrap}
+.oa:hover{border-color:var(--accent)}
+.oa.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.oa-dot{position:absolute;top:-2px;right:-2px;width:8px;height:8px;border-radius:50%;border:1.5px solid #fff}
+.oa.p1 .oa-dot{background:#d63a2f}.oa.p2 .oa-dot{background:#f08c1a}.oa.p3 .oa-dot{background:#e8c31a}
+.oform{margin-top:8px;padding:10px;background:#f7f2e6;border-radius:8px;flex-wrap:wrap}
+.of-h{display:flex;align-items:center;gap:6px;flex-basis:100%;font-size:13px}
+.of-x{margin-left:auto;border:0;background:none;cursor:pointer;color:var(--muted);font-size:14px}
+.of-live{flex-basis:100%;font-size:12px;min-height:0}
+.of-live.warn{color:#a23b1b}
+.of-b{flex-basis:100%;display:flex;gap:6px}
+.osizes{flex-basis:100%;display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:12.5px}
+.osizes #oszRows{display:contents;counter-reset:osz}
+.osz{counter-increment:osz;white-space:nowrap}.osz::before{content:counter(osz) ".";color:var(--muted);font-size:11.5px;margin-right:3px}
+.osz input{width:52px}
+.tl-f{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.tl-f button{border:1px solid var(--line);background:#fff;border-radius:12px;padding:2px 9px;font:inherit;font-size:12px;cursor:pointer;color:var(--muted)}
+.tl-f button.on{background:#efe9dc;color:var(--ink);border-color:#d8cfbd}
+.tl-f button span{font-weight:600}
+.tl{width:100%}
+.tl tr.tl-y td{font-weight:700;font-size:12px;color:var(--muted);padding-top:8px;border-top:0}
+.tl td.tl-k{width:22px;text-align:center;vertical-align:top;padding-top:4px}
+.tl .tl-l{color:var(--muted);font-size:12px}
+.tl .tl-m{font-size:11.5px}
+.tl .tl-m a{color:var(--accent)}
+.tl tr[data-g] td.tl-k{position:relative;padding-left:12px}
+.tl tr[data-g] td.tl-k::before{content:"";position:absolute;left:0;top:5px;bottom:5px;width:3px;border-radius:2px;background:var(--gc)}
+.tl tr[data-g="tree"]{--gc:#4f6b2c}.tl tr[data-g="fruit"]{--gc:#d9822b}
+.oa-row:nth-child(1) .oa-g{color:#4f6b2c}.oa-row:nth-child(2) .oa-g{color:#b5651d}
+.tf-flash{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px;transition:outline-color .4s}
+.of-ph{flex-basis:100%;font-size:12.5px}.of-ph input{font-size:12px;margin-left:6px}.of-ph .muted{display:block;font-size:11.5px}

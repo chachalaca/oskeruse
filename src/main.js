@@ -169,7 +169,7 @@ function openSettings() {
 window.oskeruse = app; // pro ladění z konzole
 async function main() {
   initCatalog(); initLightbox(); initOrchards(); initCheck(); initInsights();
-  app.hooks.editTree = t => openTreeForm(t); app.hooks.markGone = t => markGone(t);
+  app.hooks.editTree = (t, focus) => openTreeForm(t, {}, focus); app.hooks.markGone = t => markGone(t);
   $("newTree").addEventListener("click", () => openTreeForm(null));
   $("settingsBtn").addEventListener("click", openSettings);
   $("syncSt").addEventListener("click", () => rescan());

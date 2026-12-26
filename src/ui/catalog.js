@@ -1,8 +1,9 @@
 import L from "leaflet";
 import { app, $, esc, fmt1, fmtN, plural, txtOn, ramp, R_OBV, R_ALT, R_YEAR, OBV_MAX, NODATA, TYP_GROUPS, TYP_COL, CATS, fmtGPS, obvStr, svgEl, toast, confirmBox } from "./util.js";
-import { scoreOf, scoreBand } from "../core/needs.js";
+import { scoreOf, scoreBand, existDoubt } from "../core/needs.js";
+import { measPane, bindMeasPane } from "./observations.js";
 import { scoreColor, R_SCORE } from "./util.js";
-import { hav, live, newId, parseCirc, circText, STATUS, fruitObsFrom, treeObsFrom, TREE_OBS, parseHabitat, HABITAT_ABOUT } from "../core/model.js";
+import { hav, live, circText, STATUS, parseHabitat, HABITAT_ABOUT } from "../core/model.js";
 import { SITE_PARTS, CLIM_Y, HOR_AZ, siteKey, fetchSite } from "../core/site.js";
 import { photoSection, bindPhotoSection, openLightbox } from "./photos.js";
 import { fruitTraits, TRAITS, ripeLabel, PROP_TRAITS } from "../core/fruit.js";
@@ -427,16 +428,8 @@ function renderSiteBlocks(t) {
 }
 
 /* ======================= DETAIL ======================= */
-function sparkMeas(ms) {
-  const pts = ms.filter(m => m.eq && m.year); if (pts.length < 2) return "";
-  const W = 300, H = 70, l = 18, r = 54, t = 10, b = 16, y0 = Math.min(...pts.map(p => p.year)), y1 = Math.max(...pts.map(p => p.year)), v0 = Math.min(...pts.map(p => p.eq)), v1 = Math.max(...pts.map(p => p.eq));
-  const X = y => l + (y - y0) / Math.max(1, y1 - y0) * (W - l - r), Y = v => t + (1 - (v - v0) / Math.max(1, v1 - v0)) * (H - t - b);
-  return `<svg width="100%" viewBox="0 0 ${W} ${H}" style="max-width:${W}px;margin-top:6px"><polyline points="${pts.map(p => X(p.year) + "," + Y(p.eq)).join(" ")}" fill="none" stroke="#8a3b1f" stroke-width="2"/>
-    ${pts.map(p => `<circle cx="${X(p.year)}" cy="${Y(p.eq)}" r="4" fill="#8a3b1f" stroke="#fffdf8" stroke-width="1.5"/><text x="${X(p.year)}" y="${H - 3}" text-anchor="middle" font-size="10" fill="#6f6a5e">${p.year}</text>`).join("")}
-    <text x="${X(y1) + 8}" y="${Y(pts[pts.length - 1].eq) + 4}" font-size="11" font-weight="600" fill="#2b2a25">${Math.round(pts[pts.length - 1].eq)} cm</text></svg>`;
-}
 const ST_LBL = Object.fromEntries(STATUS);
-const srcLbl = m => m.source === "Kripner" ? "měření Kripner" : m.source === "poznámka" ? "z poznámky" : m.source === "starší" ? "starší měření" : m.source ? esc(m.source) : "";
+let dTab = (() => { try { return localStorage.getItem("osk-dtab") || "p"; } catch { return "p"; } })(); // záložka detailu (pamatuje se)
 export function renderDetail() {
   const el = $("detail");
   if (miniMap) { miniMap.remove(); miniMap = null; miniBase = null; }
@@ -447,17 +440,29 @@ export function renderDetail() {
   const same = (AREAS[t.zone] || []).length;
   const inOrch = app.orchards.filter(o => !o.archived).map(o => ({ o, pos: o.rows.flatMap(r => r.positions.map((p, i) => ({ code: r.id + i, ...p }))).filter(p => p.tree === t.id), g: o.genotypes.find(g => g.tree === t.id) })).filter(x => x.pos.length || x.g);
   const ro = app.readOnly;
+  // hlavička se souhrnem (vždy vidět), pod ní záložky Přehled · Měření · Fotky · Místo (lepí se nahoru)
+  const zoneLink = t.zone && t.zone !== OUTSIDE ? `<a href="#" data-area="${esc(t.zone)}">${esc(t.zone)}</a> <span class="muted">(${plural(same, "strom", "stromy", "stromů")})</span>` : `<span class="muted">${OUTSIDE}</span>`;
+  const facts1 = [t.typ ? `<span title="${esc(t.hab?.full || "")}">${esc(t.typ)}</span>` : "", t.alt != null ? `${esc(String(t.altTxt || t.alt))} m n. m.` : "", zoneLink].filter(Boolean).join(" · ");
+  const facts2 = [t.obv ? `obvod <b>${esc(obvStr(t))}</b>${t.obvYear ? ` <span class="muted">(${t.obvYear})</span>` : ""}` : `<span class="muted">obvod neměřen</span>`, t.zr ? `zrání ${esc(t.zr)}` : "", t.photos.length ? `${t.photos.length} foto` : ""].filter(Boolean).join(" · ");
+  const doubt = existDoubt(t), nMeas = t.meas.length + t.fobs.length + t.tobs.length + (t.rec.height != null) + (t.rec.crown != null);
+  const tabs = [["p", "Přehled", ""], ["m", "Měření", nMeas], ["f", "Fotky", t.photos.length], ...(t.has ? [["s", "Místo", ""]] : [])];
+  if (!tabs.some(x => x[0] === dTab)) dTab = "p";
+  const pane = (k, html) => `<div class="dpane" data-pane="${k}"${dTab === k ? "" : " hidden"}>${html}</div>`;
+  const tPh = t.photos.filter(x => x.kind !== "fruit" && x.kind !== "seed"), hero = tPh[tPh.length - 1], rest = t.photos.filter(x => x !== hero).slice(-4).reverse();
+  const strip = t.photos.length ? `<section class="dstrip">${hero ? `<button class="hero" data-ph="${hero.id}"><img data-photo="${esc(hero.file)}" alt="strom" loading="lazy"></button>` : ""}
+      <div class="thumbs">${rest.map(x => `<button data-ph="${x.id}"><img data-photo="${esc(x.thumb || x.file)}" alt="" loading="lazy"></button>`).join("")}<button class="more" data-goto="f">${t.photos.length > rest.length + (hero ? 1 : 0) ? `všech ${t.photos.length} →` : "Fotky →"}</button></div></section>`
+    : `<section class="dstrip none"><span class="muted">Zatím žádné fotografie.</span> ${ro ? "" : `<a href="#" data-goto="f">Přidat fotky →</a>`}</section>`;
   el.innerHTML = `
    <div class="hd"><span class="dot" style="background:${c};color:${txtOn(c)}">${esc(t.invLbl)}</span>
-     <div style="flex:1;min-width:0"><h2>${esc(t.short)}</h2>${t.sub ? `<div class="full sub">${esc(t.sub)}</div>` : ""}
-       <div class="chips" style="margin-top:7px">${t.archived ? `<span class="chip st-zaniklá">vyřazený z evidence</span>` : ""}${t.st.map(s => `<span class="chip st-${s}">${ST_LBL[s] || esc(s)}</span>`).join("")}</div>
-       ${ro ? "" : `<div class="hd-actions"><button class="btn sm" id="dEdit">✎ Upravit</button></div>`}</div>
+     <div style="flex:1;min-width:0"><h2>${esc(t.short)}</h2>${t.sub ? `<div class="full sub">${esc(t.sub)}</div>` : ""}</div>
      ${scoreRing(t)}<button class="btn" id="dClose" title="Zavřít">✕</button></div>
-   ${photoSection(t)}
-   ${fruitCard(t)}
+   <div class="dsum"><div class="dfacts">${facts1}</div><div class="dfacts">${facts2}</div>
+     ${t.archived || t.st.length ? `<div class="chips" style="margin-top:6px">${t.archived ? `<span class="chip st-zaniklá">vyřazený z evidence</span>` : ""}${t.st.map(s => `<span class="chip st-${s}">${ST_LBL[s] || esc(s)}</span>`).join("")}</div>` : ""}
+     <div class="hd-actions">${ro ? "" : `<button class="btn sm" id="dEdit">✎ Upravit</button>`}${t.has ? `<button class="btn sm" id="dOnMap">Na mapě</button>` : ""}</div></div>
+   ${t.note ? `<div class="note dnote${doubt ? " warn" : ""}" title="Kliknutím zobrazíte celou poznámku">${doubt ? "⚠ " : ""}${esc(t.note)}</div>` : ""}
+   <nav class="dtabs">${tabs.map(([k, l, n]) => `<button data-dtab="${k}" class="${dTab === k ? "on" : ""}">${l}${n ? ` <span>${n}</span>` : ""}</button>`).join("")}</nav>
+   ${pane("p", `${strip}
    <section><h4>Strom</h4><dl class="kv">
-     <dt>Inv. č.</dt><dd>${esc(t.invLbl)}</dd>
-     <dt>Hustá oblast</dt><dd>${t.zone && t.zone !== OUTSIDE ? `<a href="#" data-area="${esc(t.zone)}" style="color:var(--accent)">${esc(t.zone)}</a> <span class="muted">(${plural(same, "strom", "stromy", "stromů")})</span>` : `<span class="muted">${OUTSIDE}</span>`}</dd>
      <dt>GPS</dt><dd>${t.has ? `<span class="copy" title="Kliknutím zkopírujete" data-copy="${t.lat}, ${t.lon}">${fmtGPS(t)}</span>${t.acc ? ` <span class="muted">(± ${t.acc} m)</span>` : ""}` : `<span class="muted">neuvedeno</span>`}</dd>
      <dt>Nadm. výška</dt><dd>${t.alt != null ? (t.altTxt || t.alt) + " m n. m." : "—"}</dd>
      ${t.h != null ? `<dt>Výška stromu</dt><dd>${fmtN(t.h)} m${t.hYear ? ` <span class="muted">(${t.hYear})</span>` : ""}</dd>` : ""}${t.kor != null ? `<dt>Nasazení koruny</dt><dd>${fmtN(t.kor)} m${t.korYear ? ` <span class="muted">(${t.korYear})</span>` : ""}</dd>` : ""}
@@ -465,30 +470,34 @@ export function renderDetail() {
    </dl>
    ${t.alt != null ? `<div class="altbar" title="Nadmořská výška stromu v rozpětí katalogu"><div class="mk" style="left:${f(t.alt)}"></div>${[lo, (lo + hi) / 2, hi].map(a => `<span class="ax" style="left:${f(a)}">${a}</span>`).join("")}</div><div style="height:16px"></div>` : ""}
    </section>
-   <section><h4>Obvod kmene</h4>${t.meas.length ? `<table class="meas">${t.meas.map(m => `<tr><td>${m.year || "?"}</td><td class="num">${esc(circText(m))} cm</td><td class="muted">${m.members ? `${m.members.length} stromů, největší ekv. ${m.eq} cm · ` : (m.stems || []).length > 1 ? `ekv. ${m.eq} cm · ` : ""}${srcLbl(m)}${m.author ? " · " + esc(m.author) : ""}</td><td>${ro ? "" : `<button class="del ed" data-ed="m" data-id="${m.id}" title="Upravit">✎</button><button class="del" data-mdel="${m.id}" title="Smazat měření">✕</button>`}</td></tr>`).join("")}</table>
-     ${sparkMeas(t.meas)}${t.growth != null ? `<div style="font-size:12.5px;margin-top:4px">Průměrný přírůstek <b>${fmt1(t.growth)} cm/rok</b></div>` : ""}
-     <div style="font-size:11.5px;color:var(--muted);margin-top:4px">U vícekmenů je ekvivalentní obvod √(součet čtverců obvodů kmenů).</div>` : `<span class="muted">neměřeno</span>`}
-     ${ro ? "" : `<details class="addf"><summary>+ Přidat měření obvodu</summary><form class="inline-form" id="measForm"><label>Rok<input name="year" type="number" min="1900" max="2100" value="${new Date().getFullYear()}" required></label>
-       <label>Obvod (cm)<input name="text" class="w" placeholder="170 · 105+97 · do 20 · 33; 66; 72+20 · 190, výmladky 29+37" title="+ kmeny jednoho stromu; středník odděluje stromy skupiny; „výmladky“ = kořenové výmladky; „do“ = horní mez; „cca“ = odhad" required></label><label>Měřil<input name="author" class="w" value="${esc(app.user)}"></label><button class="btn sm primary">Uložit měření</button></form></details>`}</section>
-   ${fruitObsSection(t, ro)}
-   ${treeObsSection(t, ro)}
+   ${fruitCard(t)}
    ${scoreSection(t)}
-   ${t.note ? `<section><h4>Poznámka</h4><div class="note">${esc(t.note)}</div></section>` : ""}
    ${inOrch.length ? `<section class="orch-detail-sec"><h4>Ve výsadbách</h4>${inOrch.map(x => `<div style="margin-bottom:6px"><a href="#" data-orch="${x.o.id}" style="color:var(--accent);font-weight:600">${esc(x.o.name)}</a>
       <div class="chips" style="margin-top:4px">${x.pos.map(p => `<span class="chip">${p.code}</span>`).join("") || `<span class="muted">genotyp bez pozice v plánu</span>`}</div></div>`).join("")}</section>` : ""}
-   ${t.has ? `<section><h4>Terén stanoviště (DMR 5G)</h4><div id="blkTerr"></div></section>
+   ${t.has ? `<section><h4>Poloha</h4><div id="mini"></div>
+     <div class="links"><a href="https://mapy.cz/turisticka?x=${t.lon}&y=${t.lat}&z=17&source=coor&id=${t.lon}%2C${t.lat}" target="_blank" rel="noopener">Mapy.com ↗</a>
+     <a href="https://www.google.com/maps/search/?api=1&query=${t.lat},${t.lon}" target="_blank" rel="noopener">Google Maps ↗</a>
+     <a href="https://www.google.com/maps/dir/?api=1&destination=${t.lat},${t.lon}" target="_blank" rel="noopener">Navigovat ↗</a></div></section>
+   <section><h4>Nejbližší evidované stromy</h4><ul class="near">${near.map(({ o, d }) => `<li data-id="${o.id}"><span>${esc(o.invLbl)} · ${esc(o.short)}</span><span>${d < 1 ? Math.round(d * 1000) + " m" : fmt1(d) + " km"}</span></li>`).join("")}</ul></section>` : ""}`)}
+   ${pane("m", measPane(t, ro))}
+   ${pane("f", photoSection(t))}
+   ${t.has ? pane("s", `<section><h4>Terén stanoviště (DMR 5G)</h4><div id="blkTerr"></div></section>
    <section><h4>Horizont a zastínění</h4><div id="blkHor"></div></section>
    <section><h4>Půda a geologie</h4><div id="blkSoil"></div></section>
    <section><h4>Klima (reanalýza ERA5, ${CLIM_Y[0]}–${CLIM_Y[1]})</h4><div id="blkClim"></div></section>
-   <section><h4>Katastr</h4><div id="blkKat"></div><div class="hint" id="siteInfo"></div><button class="btn" id="siteRetry" style="display:none;margin-top:10px">Načíst chybějící údaje znovu</button></section>
-   <section><h4>Nejbližší evidované stromy</h4><ul class="near">${near.map(({ o, d }) => `<li data-id="${o.id}"><span>${esc(o.invLbl)} · ${esc(o.short)}</span><span>${d < 1 ? Math.round(d * 1000) + " m" : fmt1(d) + " km"}</span></li>`).join("")}</ul></section>
-   <section><h4>Poloha</h4><div id="mini"></div>
-     <div class="links"><a href="https://mapy.cz/turisticka?x=${t.lon}&y=${t.lat}&z=17&source=coor&id=${t.lon}%2C${t.lat}" target="_blank" rel="noopener">Mapy.com ↗</a>
-     <a href="https://www.google.com/maps/search/?api=1&query=${t.lat},${t.lon}" target="_blank" rel="noopener">Google Maps ↗</a>
-     <a href="https://www.google.com/maps/dir/?api=1&destination=${t.lat},${t.lon}" target="_blank" rel="noopener">Navigovat ↗</a></div></section>` : ""}
+   <section><h4>Katastr</h4><div id="blkKat"></div><div class="hint" id="siteInfo"></div><button class="btn" id="siteRetry" style="display:none;margin-top:10px">Načíst chybějící údaje znovu</button></section>`) : ""}
    <div class="edited">${t.rec.updated ? `Naposledy upraveno ${new Date(t.rec.updated).toLocaleString("cs-CZ")}${t.rec.updatedBy ? " · " + esc(t.rec.updatedBy) : ""}` : ""}${t.rec.history && t.rec.history.length > 1 ? ` · <a href="#" id="histBtn" style="color:var(--accent)">historie změn</a>` : ""}<div id="hist"></div></div>`;
   el.querySelector("#dClose").onclick = () => select(null);
-  el.querySelector(".sc-ring")?.addEventListener("click", e => { e.preventDefault(); el.querySelector("#dScore")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
+  const goTab = k => { dTab = k; try { localStorage.setItem("osk-dtab", k); } catch {}
+    el.querySelectorAll("[data-dtab]").forEach(b => b.classList.toggle("on", b.dataset.dtab === k));
+    el.querySelectorAll("[data-pane]").forEach(p => p.hidden = p.dataset.pane !== k);
+    if (k === "p" && miniMap) setTimeout(() => miniMap && miniMap.invalidateSize(), 30);
+    const nav = el.querySelector(".dtabs"); if (el.scrollTop > nav.offsetTop) el.scrollTop = nav.offsetTop; };
+  el.querySelectorAll("[data-dtab]").forEach(b => b.addEventListener("click", () => goTab(b.dataset.dtab)));
+  el.querySelectorAll("[data-goto]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); goTab(b.dataset.goto); }));
+  el.querySelector(".dnote")?.addEventListener("click", e => e.currentTarget.classList.toggle("open"));
+  el.querySelector("#dOnMap")?.addEventListener("click", () => { showTab("vMap"); select(t.id, { fly: true }); });
+  el.querySelector(".sc-ring")?.addEventListener("click", e => { e.preventDefault(); goTab("p"); el.querySelector("#dScore")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
   el.querySelector("#dEdit")?.addEventListener("click", () => app.hooks.editTree(t));
   el.querySelectorAll(".near li").forEach(li => li.addEventListener("click", () => select(li.dataset.id, { fly: true })));
   el.querySelectorAll("[data-area]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); app.zoneSel = a.dataset.area; showTab("vLoc"); $("locScroll").scrollTop = 0; }));
@@ -499,56 +508,20 @@ export function renderDetail() {
     e.preventDefault(); const FL = { site: "stanoviště", measurements: "měření", fruitObs: "pozorování plodů", obs: "výška, koruna, plodnost", photos: "fotky", lat: "GPS", lon: "GPS", short: "název", subname: "doplňující název", formerNames: "dřívější názvy", name: "dlouhý název", inv: "inv. č.", alt: "nadm. výška", height: "výška", crown: "koruna", habitat: "typ", ripening: "zrání", status: "kategorie", note: "poznámka", cultivars: "kultivar", area: "lokalita", archived: "vyřazení" };
     $("hist").innerHTML = `<ul style="margin:6px 0 0;padding-left:16px">${[...t.rec.history].reverse().slice(0, 30).map(h => `<li>${new Date(h.at).toLocaleString("cs-CZ")} · ${esc(h.by || "?")}: ${[...new Set(h.fields.map(f => FL[f] || f))].join(", ")}</li>`).join("")}</ul>`;
   });
-  el.querySelectorAll("[data-mdel]").forEach(b => b.addEventListener("click", async () => {
-    if (!await confirmBox("Smazat toto měření?", "Smazat", true)) return;
-    await saveTree(t.id, r => ({ measurements: live(r.measurements).filter(m => m.id !== b.dataset.mdel) }), "Měření smazáno.");
-  }));
-  el.querySelector("#measForm")?.addEventListener("submit", async e => {
-    e.preventDefault(); const fd = new FormData(e.target); const text = String(fd.get("text")).trim(); const pc = parseCirc(text);
-    if (!pc || !pc.eq) { toast("Obvod se nepodařilo přečíst – zadejte číslo v cm, u vícekmenů např. 105+97.", "err"); return; }
-    const ed = e.target.dataset.edit, old = ed && t.meas.find(x => x.id === ed);
-    const m = { ...(old || { source: null, date: new Date().toISOString().slice(0, 10) }), id: old ? old.id : newId(8), year: +fd.get("year") || null, text, stems: undefined, members: undefined, sprouts: undefined, approx: undefined, bound: undefined, ...pc, author: String(fd.get("author") || "").trim() || null };
-    Object.keys(m).forEach(k => m[k] === undefined && delete m[k]);
-    await saveTree(t.id, r => ({ measurements: old ? live(r.measurements).map(x => x.id === old.id ? m : x) : [...live(r.measurements), m] }), old ? "Měření upraveno." : "Měření přidáno.");
-  });
-  el.querySelectorAll("[data-fodel]").forEach(b => b.addEventListener("click", async () => {
-    if (!await confirmBox("Smazat toto pozorování plodů?", "Smazat", true)) return;
-    await saveTree(t.id, r => ({ fruitObs: live(r.fruitObs).filter(o => o.id !== b.dataset.fodel) }), "Pozorování smazáno.");
-  }));
   el.querySelectorAll("[data-fophoto]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); openLightbox(t.id, a.dataset.fophoto); }));
-  el.querySelector("#fobsForm")?.addEventListener("submit", async e => {
-    e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
-    const ed = e.target.dataset.edit, old = ed && t.fobs.find(x => x.id === ed);
-    const o = fruitObsFrom({ ...fd, date: fd.date || old?.date || null, sizeN: old && (fd.width || fd.length) ? old.sizeN : null, photo: old?.photo, author: String(fd.author || "").trim(), note: String(fd.note || "").trim() }, old ? old.id : undefined);
-    if (!o) { toast("Zadejte hmotnost, rozměry nebo cukernatost plodů.", "err"); return; }
-    await saveTree(t.id, r => ({ fruitObs: old ? live(r.fruitObs).map(x => x.id === old.id ? o : x) : [...live(r.fruitObs), o] }), old ? "Pozorování plodů upraveno." : "Pozorování plodů přidáno.");
-  });
-  el.querySelectorAll("[data-todel]").forEach(b => b.addEventListener("click", async () => {
-    if (!await confirmBox("Smazat toto pozorování?", "Smazat", true)) return;
-    const id = b.dataset.todel;
-    await saveTree(t.id, r => id === "legacy-height" ? { height: null } : id === "legacy-crown" ? { crown: null } : { obs: live(r.obs).filter(o => o.id !== id) }, "Pozorování smazáno.");
-  }));
-  el.querySelector("#tobsForm [name=kind]")?.addEventListener("change", e => { const v = e.target.closest("form").querySelector("[name=value]"); v.disabled = e.target.value === "nofruit"; v.closest("label").style.opacity = v.disabled ? .4 : 1; });
-  el.querySelector("#tobsForm")?.addEventListener("submit", async e => {
-    e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
-    const ed = e.target.dataset.edit, legacy = ed && ed.startsWith("legacy-"), old = ed && !legacy && t.tobs.find(x => x.id === ed);
-    const o = treeObsFrom({ ...fd, date: fd.year || null, author: String(fd.author || "").trim(), note: String(fd.note || "").trim() }, old ? old.id : undefined);
-    if (!o) { toast("Zadejte hodnotu v metrech.", "err"); return; }
-    // úprava starší pevné hodnoty: vznikne pozorování, pevné pole se vyprázdní
-    await saveTree(t.id, r => ({ obs: old ? live(r.obs).map(x => x.id === old.id ? o : x) : [...live(r.obs), o], ...(legacy ? { [ed.slice(7)]: null } : {}) }), ed ? "Pozorování upraveno." : "Pozorování přidáno.");
-  });
-  // úprava pozorování: otevře formulář pro přidání vyplněný hodnotami, uložení nahradí položku (stejné id)
-  el.querySelectorAll("[data-ed]").forEach(b => b.addEventListener("click", () => {
-    const k = b.dataset.ed, id = b.dataset.id, form = el.querySelector(k === "m" ? "#measForm" : k === "f" ? "#fobsForm" : "#tobsForm"); if (!form) return;
-    const set = (n, v) => { const i = form.querySelector(`[name=${n}]`); if (i) { i.value = v ?? ""; i.dispatchEvent(new Event("change")); } };
-    if (k === "m") { const m = t.meas.find(x => x.id === id); set("year", m.year); set("text", m.text || circText(m)); set("author", m.author); }
-    if (k === "f") { const o = t.fobs.find(x => x.id === id); set("date", /^\d{4}-\d{2}-\d{2}$/.test(o.date || "") ? o.date : ""); set("weightTotal", o.weightTotal); set("weightN", o.weightN); set("width", o.width); set("length", o.length); set("sugar", o.sugar); set("author", o.author); set("note", o.note); }
-    if (k === "o") { const o = id.startsWith("legacy-") ? { kind: id.slice(7), value: t.rec[id.slice(7)], date: null } : t.tobs.find(x => x.id === id);
-      set("kind", o.kind); set("year", String(o.date || "").slice(0, 4)); set("value", o.value != null ? String(o.value).replace(".", ",") : ""); set("author", o.author); set("note", o.note); }
-    form.dataset.edit = id; const d = form.closest("details"); d.open = true;
-    d.querySelector("summary").textContent = "✎ Úprava pozorování"; form.querySelector("button.primary").textContent = "Uložit změny";
-    if (!form.querySelector(".ed-cancel")) { const c = document.createElement("button"); c.type = "button"; c.className = "btn sm ed-cancel"; c.textContent = "Zrušit"; c.onclick = () => renderDetail(); form.appendChild(c); }
-    d.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  // nabídka ⋯ u řádku pozorování (Upravit / Smazat) – vždy vidět, funguje i na dotykovém displeji
+  el.querySelectorAll(".rm-btn").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); const m = b.parentElement, was = m.classList.contains("open");
+    el.querySelectorAll(".rmenu.open").forEach(x => x.classList.remove("open")); if (!was) m.classList.add("open"); }));
+  el.addEventListener("click", e => { if (!e.target.closest(".rmenu")) el.querySelectorAll(".rmenu.open").forEach(x => x.classList.remove("open")); });
+  el.querySelectorAll(".rm-list button").forEach(b => b.addEventListener("click", () => b.closest(".rmenu").classList.remove("open")));
+  const obsUI = bindMeasPane(el, t, { goTab, rerender: renderDetail });
+  // „Co doplnit“ → příslušný formulář nebo záložka
+  el.querySelectorAll("[data-fix]").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault(); const k = a.dataset.fix;
+    if (k === "edit" || k.startsWith("edit:")) return app.hooks.editTree(t, k.slice(5) || null);
+    if (k === "site") { goTab("s"); return ensureSite(t, true); }
+    if (k.startsWith("ph:")) { goTab("f"); const kind = el.querySelector("#phKind"); if (kind) kind.value = k.slice(3); el.querySelector("#phDrop")?.scrollIntoView({ block: "center" }); el.querySelector("#phDrop")?.classList.add("flash"); setTimeout(() => el.querySelector("#phDrop")?.classList.remove("flash"), 1500); return; }
+    if (k.startsWith("add:")) { goTab("m"); obsUI.open(k.slice(4)); }
   }));
   bindPhotoSection(el, t);
   if (t.has) {
@@ -570,13 +543,29 @@ function scoreRing(t) {
   return `<a href="#" class="sc-ring" title="Úplnost údajů ${r.score} / 100 – ${b[2]}. Kliknutím zobrazíte, co doplnit."><svg viewBox="0 0 36 36" width="40" height="40"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="4"/>
     <circle cx="18" cy="18" r="15" fill="none" stroke="${scoreColor(r.score)}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(C * r.score / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 18 18)"/><text x="18" y="22.5" text-anchor="middle">${r.score}</text></svg></a>`;
 }
+// „Co doplnit“: odkaz rovnou na formulář, kde se mezera doplní; 📱 = sbírá se v terénu (telefon)
+const FIX = {
+  pos: [["edit:gps", "upravit GPS"]], exist: [], circ: [["add:circ", "přidat měření"]], ptree: [["ph:tree", "přidat fotku"]],
+  wt: [["add:weight", "přidat vážení"]], sz: [["add:size", "přidat rozměry"]], pfruit: [["ph:fruit", "přidat fotku"]],
+  props: [["edit:fp_shape", "doplnit tvar a zbarvení"]], seeds: [["ph:seed", "fotka semen"], ["edit:fp_seeds", "množství semen"]], taste: [["edit:fp_taste", "doplnit chuť"]],
+  ripe: [["edit:ripeFrom", "doplnit dobu zrání"]], yield: [["add:nofruit", "zapsat rok bez plodů"], ["edit:note", "poznámka"]],
+};
+const FIELD = new Set(["pos", "exist"]); // jen v terénu (upřesnění polohy, ověření existence)
+function fixLinks(t, p) {
+  let acts = FIX[p.k] || [];
+  if (p.k === "site") acts = [...(!t.typ || t.poly == null ? [[!t.typ ? "edit:habitat" : "edit:poly", "doplnit typ / vícekmen"]] : []), ...(/půda/.test(p.why) ? [["site", "zjistit půdu"]] : [])];
+  if (p.k === "seeds" && t.fp.seeds) acts = acts.filter(a => !a[0].startsWith("edit"));
+  const links = app.readOnly ? [] : acts.map(([a, l]) => `<a href="#" data-fix="${a}">${l} →</a>`);
+  if (FIELD.has(p.k)) links.push(`<span class="sc-field" title="Jen v terénu – aplikací v telefonu">📱 ověřit v terénu</span>`);
+  return links.length ? `<div class="sc-fix">${links.join("")}</div>` : "";
+}
 function scoreSection(t) {
   const r = scoreOf(t); if (!r) return "";
   const b = scoreBand(r.score), lost = p => p.w * (1 - p.got), miss = r.parts.filter(p => p.got < 1).sort((a, c) => lost(c) - lost(a)), okP = r.parts.filter(p => p.got >= 1);
   const pts = v => (Math.round(v * 10) / 10).toString().replace(".", ",");
   return `<section id="dScore"><h4>Úplnost údajů</h4>
     <div class="sc-head"><b style="color:${scoreColor(r.score)}">${r.score}</b> / 100 <span class="muted">– ${b[2]}${t.st.includes("nenalezena") ? " (nenalezený strom: nejvýš 30)" : ""}</span></div>
-    ${miss.length ? `<table class="sc-tbl"><tr><th>Co doplnit</th><th></th><th class="num">body</th></tr>${miss.map(p => `<tr><td>${esc(p.label)}</td><td class="muted">${esc(p.why)}</td><td class="num">−${pts(lost(p))}<span class="sc-bar"><i style="width:${(p.got * 100).toFixed(0)}%"></i></span></td></tr>`).join("")}</table>` : `<div class="muted">Strom splňuje všechny standardy katalogu.</div>`}
+    ${miss.length ? `<table class="sc-tbl"><tr><th>Co doplnit</th><th></th><th class="num">body</th></tr>${miss.map(p => `<tr><td>${esc(p.label)}</td><td><span class="muted">${esc(p.why)}</span>${fixLinks(t, p)}</td><td class="num">−${pts(lost(p))}<span class="sc-bar"><i style="width:${(p.got * 100).toFixed(0)}%"></i></span></td></tr>`).join("")}</table>` : `<div class="muted">Strom splňuje všechny standardy katalogu.</div>`}
     ${okP.length ? `<div class="muted" style="font-size:12px;margin-top:4px">Splněno: ${okP.map(p => esc(p.label)).join(", ")}</div>` : ""}
     <div class="muted" style="font-size:11.5px;margin-top:4px">Body podle standardů katalogu (poloha ± 5 m, obvod každých 5 let, fotka stromu ne starší 5 let, plody ze 3 let po 10 kusech …)${r.parts.some(p => p.k === "wt") ? "" : "; plody se u tohoto stromu nehodnotí"}.</div></section>`;
 }
@@ -598,59 +587,6 @@ function fruitCard(t) {
    </dl>${ph.length ? `<div class="fstrip">${strip}${ph.length > 8 ? `<span class="muted">+${ph.length - 8}</span>` : ""}</div>` : `<div class="muted" style="font-size:12px;margin-top:4px">Bez fotky plodů.</div>`}</section>`;
 }
 // porovnání let: průměr za rok (vážený počtem plodů) proti mediánu katalogu – je strom trvale velký, nebo měl dobrý rok?
-const catMed = {};
-function catalogMedian(k) {
-  const key = k + "|" + app.trees.length; if (catMed[key] != null) return catMed[key];
-  const v = app.trees.filter(t => !t.archived).map(t => t[k === "width" ? "fruitWidth" : "fruitW"]).filter(x => x != null).sort((a, b) => a - b);
-  return (catMed[key] = v.length ? v[Math.floor(v.length / 2)] : null);
-}
-function yearsChart(t, k, unit, label) {
-  const by = {};
-  t.fobs.forEach(o => { const y = /^\d{4}/.test(String(o.date || "")) ? +String(o.date).slice(0, 4) : null; const v = o[k], n = (k === "weight" ? o.weightN : o.sizeN) || 1; if (y == null || v == null) return; (by[y] ||= { s: 0, n: 0 }); by[y].s += v * n; by[y].n += n; });
-  const Y = Object.keys(by).map(Number).sort((a, b) => a - b); if (Y.length < 2) return "";
-  const vals = Y.map(y => by[y].s / by[y].n), med = catalogMedian(k), lo = Math.min(...vals, med ?? Infinity) * .9, hi = Math.max(...vals, med ?? 0) * 1.08;
-  const W = 300, H = 96, l = 24, r = 24, tp = 16, b = 20, X = i => l + (Y.length === 1 ? (W - l - r) / 2 : i * (W - l - r) / (Y.length - 1)), Yv = v => tp + (1 - (v - lo) / (hi - lo)) * (H - tp - b);
-  const verdict = med == null ? "" : vals.every(v => v >= med) ? "trvale nad mediánem katalogu" : vals.every(v => v < med) ? "trvale pod mediánem katalogu" : "kolísá kolem mediánu katalogu";
-  const fmt = v => v.toFixed(1).replace(".", ",");
-  return `<div class="yrs"><div class="muted" style="font-size:12px">${label} po letech – <b>${verdict}</b></div><svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px">
-    ${med != null ? `<line x1="${l}" x2="${W - r}" y1="${Yv(med)}" y2="${Yv(med)}" stroke="#b9b2a2" stroke-dasharray="4 3"/><text x="${l}" y="${Yv(med) + 12}" text-anchor="start" font-size="10" fill="#8a8478">medián katalogu ${fmt(med)} ${unit}</text>` : ""}
-    <polyline points="${vals.map((v, i) => `${X(i)},${Yv(v)}`).join(" ")}" fill="none" stroke="#8a3b1f" stroke-width="1.5"/>
-    ${vals.map((v, i) => `<circle cx="${X(i)}" cy="${Yv(v)}" r="4" fill="#8a3b1f"/><text x="${X(i)}" y="${Yv(v) - 7}" text-anchor="middle" font-size="10.5" fill="#2b2a25">${fmt(v)}</text><text x="${X(i)}" y="${H - 5}" text-anchor="middle" font-size="10.5" fill="#6f6a5e">${Y[i]}</text>`).join("")}
-  </svg></div>`;
-}
-// hmotnost a rozměry plodů – pozorování s datem, autorem a odkazem na fotku
-const fmtD = d => !d ? "?" : /^\d{4}$/.test(d) ? d : new Date(d).toLocaleDateString("cs-CZ");
-function fruitObsSection(t, ro) {
-  if (!t.fobs.length && ro) return "";
-  const sum = [t.fruitW != null ? `průměrný plod <b>${fmt1(t.fruitW)} g</b>` : "", t.fruitWidth != null ? `<b>${fmt1(t.fruitWidth)}${t.fruitLen != null ? ` × ${fmt1(t.fruitLen)}` : ""} cm</b> (šířka${t.fruitLen != null ? " × délka" : ""})` : "", t.fruitSugar != null ? `cukernatost <b>${fmt1(t.fruitSugar)} °Bx</b>` : ""].filter(Boolean).join(" · ");
-  return `<section><h4>Plody – hmotnost a rozměry</h4>
-   ${t.fobs.length ? `${t.fobs.length > 1 && sum ? `<div style="font-size:12.5px;margin-bottom:4px">Ze všech pozorování: ${sum}</div>` : ""}${yearsChart(t, "width", "cm", "Šířka plodu")}${yearsChart(t, "weight", "g", "Hmotnost plodu")}<table class="meas fobs">${t.fobs.map(o => `<tr><td style="white-space:nowrap">${fmtD(o.date)}</td>
-     <td><div class="fobs-v">${[
-       o.weight != null ? `<span><b>${fmt1(o.weight)} g</b>${o.weightN > 1 ? ` <span class="muted">(${fmtN(o.weightTotal)} g / ${o.weightN} pl.)</span>` : ""}</span>` : "",
-       o.width != null || o.length != null ? `<span><b>${o.width != null ? fmt1(o.width) : "?"} × ${o.length != null ? fmt1(o.length) : "?"} cm</b>${o.sizeN > 1 ? ` <span class="muted">(${o.sizeN} pl.)</span>` : ""}</span>` : "",
-       o.sugar != null ? `<span>cukr <b>${fmtN(o.sugar)} °Bx</b></span>` : ""].filter(Boolean).join("")}</div>
-       <div class="muted" style="font-size:11.5px">${[o.author ? esc(o.author) : "", o.note ? esc(o.note) : "", o.photo && t.photos.some(p => p.id === o.photo) ? `<a href="#" data-fophoto="${o.photo}" style="color:var(--accent)">foto</a>` : ""].filter(Boolean).join(" · ")}</div></td>
-     <td>${ro ? "" : `<button class="del ed" data-ed="f" data-id="${o.id}" title="Upravit">✎</button><button class="del" data-fodel="${o.id}" title="Smazat pozorování">✕</button>`}</td></tr>`).join("")}</table>` : `<span class="muted">zatím bez pozorování</span>`}
-   ${ro ? "" : `<details class="addf"><summary>+ Přidat pozorování plodů</summary><form class="inline-form" id="fobsForm"><label>Datum<input name="date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label>
-     <label>Hmotnost (g)<input name="weightTotal" type="number" step="0.1" min="0" style="width:70px" placeholder="celkem"></label><label>Počet plodů<input name="weightN" type="number" min="1" value="10" style="width:56px"></label>
-     <label>Šířka (cm)<input name="width" type="number" step="0.1" min="0" style="width:60px"></label><label>Délka (cm)<input name="length" type="number" step="0.1" min="0" style="width:60px"></label><label>Cukernatost (°Bx)<input name="sugar" type="number" step="0.1" min="0" max="49" style="width:60px"></label>
-     <label>Autor<input name="author" class="w" value="${esc(app.user)}"></label><label>Poznámka<input name="note" class="w"></label><button class="btn sm primary">Uložit pozorování</button></form></details>`}</section>`;
-}
-// další pozorování: výška stromu, nasazení koruny, rok bez plodů (starší pevné hodnoty jako pozorování bez data)
-function treeObsSection(t, ro) {
-  const legacy = [t.rec.height != null && { id: "legacy-height", kind: "height", value: t.rec.height, date: null, legacy: true }, t.rec.crown != null && { id: "legacy-crown", kind: "crown", value: t.rec.crown, date: null, legacy: true }].filter(Boolean);
-  const all = [...legacy, ...t.tobs];
-  if (!all.length && ro) return "";
-  return `<section><h4>Výška, koruna a plodnost</h4>
-   ${all.length ? `<table class="meas">${all.map(o => `<tr><td style="white-space:nowrap">${o.date ? esc(String(o.date).slice(0, 10)) : `<span class="muted">bez data</span>`}</td>
-     <td>${esc(TREE_OBS[o.kind].label)}${o.value != null ? ` <b>${fmtN(o.value)} m</b>` : ""}<div class="muted" style="font-size:11.5px">${[o.legacy ? "pevná hodnota z dřívější evidence" : "", o.author ? esc(o.author) : "", o.note ? esc(o.note) : ""].filter(Boolean).join(" · ")}</div></td>
-     <td>${ro ? "" : `<button class="del ed" data-ed="o" data-id="${o.id}" title="Upravit">✎</button><button class="del" data-todel="${o.id}" title="Smazat pozorování">✕</button>`}</td></tr>`).join("")}</table>` : `<span class="muted">zatím bez pozorování</span>`}
-   ${ro ? "" : `<details class="addf"><summary>+ Přidat pozorování</summary><form class="inline-form" id="tobsForm">
-     <label>Co<select name="kind">${Object.entries(TREE_OBS).map(([k, d]) => `<option value="${k}">${d.label}${k === "nofruit" ? " (v daném roce)" : ""}</option>`).join("")}</select></label>
-     <label>Rok<input name="year" type="number" min="1900" max="2100" value="${new Date().getFullYear()}" style="width:70px"></label>
-     <label>Hodnota (m)<input name="value" inputmode="decimal" style="width:60px"></label>
-     <label>Autor<input name="author" class="w" value="${esc(app.user)}"></label><label>Poznámka<input name="note" class="w"></label><button class="btn sm primary">Uložit pozorování</button></form></details>`}</section>`;
-}
 export async function saveTree(id, patchFn, msg) {
   try {
     await app.repo.update("tree", id, patchFn, app.user);

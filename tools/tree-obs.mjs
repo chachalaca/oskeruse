@@ -18,7 +18,6 @@ const repo = new Repo(new NodeDir(CATALOG));
 if (!(await repo.readMarker())) { console.error(`${CATALOG} není složka katalogu.`); process.exit(1); }
 await repo.scan();
 
-const NOTE = "převedeno z pevné hodnoty";
 // rok u zmínky o neplodnosti: ze stejné části poznámky (oddělené , ; . |), např. „v roce 2022 jen malé zaschlé plody“
 function noFruitClause(note) {
   const cl = String(note || "").split(/[,;.|]/).map(x => x.trim()).find(x => fruitTraits(x, null).yield.includes("neplodí / bez plodů"));
@@ -30,12 +29,12 @@ for (const rec of repo.list("tree")) {
   const obs = live(rec.obs), add = [], patch = {}, why = [];
   // pevné pole se vyprázdní jen tehdy, když z něj vzniklo platné pozorování
   for (const [k, f, l] of [["height", "height", "výška"], ["crown", "crown", "koruna"]]) if (rec[f] != null) {
-    const o = treeObsFrom({ kind: k, value: rec[f], note: NOTE });
+    const o = treeObsFrom({ kind: k, value: rec[f] });
     if (o) { add.push(o); patch[f] = null; why.push(`${l} ${rec[f]} m`); } else console.warn(`  ${rec.inv ?? "?"} ${rec.short}: ${l} „${rec[f]}“ neplatná, pole zůstává`);
   }
   if (!obs.some(o => o.kind === "nofruit") && fruitTraits(rec.note, rec.ripening).yield.includes("neplodí / bez plodů")) {
     const { cl, y } = noFruitClause(rec.note);
-    add.push(treeObsFrom({ kind: "nofruit", date: y, note: "z poznámky" })); why.push(`bez plodů ${y || "(bez data)"}: „${cl}“`);
+    add.push(treeObsFrom({ kind: "nofruit", date: y })); why.push(`bez plodů ${y || "(bez data)"}: „${cl}“`);
   }
   if ((rec.status || []).includes("pojmenovaná")) { patch.status = rec.status.filter(s => s !== "pojmenovaná"); why.push("− pojmenovaná"); }
   if (add.length) patch.obs = [...obs, ...add];
