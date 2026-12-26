@@ -150,6 +150,11 @@ const MARK = /\[osk1:(\d+):(\w+):([\w-]+)\]/, MARK_G = /\s*\[osk1:[^\]]*\]/g, PM
 export const proxyRef = desc => (PMARK.exec(desc || "") || [])[1] || null;
 export function packRef(desc) { const m = MARK.exec(desc || ""); return m ? { msg: +m[1], hash: m[2], file: m[3] } : null; }
 
+// Za jak dlouho po úpravě katalogu poslat balíček: po 15 s klidu, při nepřetržitých úpravách nejpozději 2 minuty od první
+// neodeslané. Po otevření katalogu minuta, ať se nejdřív načtou změny ze složky.
+export const PACK_WAIT = { first: 60000, quiet: 15000, max: 120000 };
+export const packDelay = (first, since, now) => first ? PACK_WAIT.first : Math.max(0, Math.min(PACK_WAIT.quiet, since + PACK_WAIT.max - now));
+
 /* ---------- nastavení: najít skupiny, kam byl bot přidán ---------- */
 export async function findGroups(token) {
   const tg = new Tg({ token });

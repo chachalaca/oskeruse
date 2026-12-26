@@ -42,10 +42,10 @@ export async function startField() {
   if (inv) { history.replaceState(null, "", location.pathname + location.search); try { useCfg(parseInvite(decodeURIComponent(inv[1]))); } catch (e) { toast(esc(e.message), "err"); } }
   if (!startField.bound) {
     startField.bound = true;
-    const kick = () => { syncPack(); syncNow(); };
+    const kick = () => { syncPack(false, 10000); syncNow(); };
     addEventListener("online", kick);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") kick(); });
-    setInterval(() => syncNow(), 60000);
+    setInterval(() => { if (document.visibilityState === "visible") syncPack(); syncNow(); }, 60000);
   }
   if (navigator.geolocation && !watch) watch = navigator.geolocation.watchPosition(p => {
     GPS = { lat: p.coords.latitude, lon: p.coords.longitude, acc: Math.round(p.coords.accuracy) };
@@ -188,8 +188,10 @@ const visN = () => (PACK?.trees || []).filter(onList).length;
 const visOn = () => view.vis && visN() > 0;
 // seznam je hotový nebo vyprázdněný → zpět na všechny stromy, ať se příští seznam nezapne sám; true = právě teď prázdný
 function visEmpty() { if (!PACK || visN()) return false; if (view.vis) { view.vis = false; kv.set(K.vis, false); } return true; }
-const findHTML = () => `<input type="search" id="fdQ" placeholder="Hledat inv. č. nebo název…" value="${esc(view.q)}">
-      ${visN() ? `<div class="fd-seg" role="group" aria-label="Které stromy zobrazit">${[["fdVisOff", "Všechny stromy", !visOn()], ["fdVis", `📌 K návštěvě ${visN()}`, visOn()]].map(([id, l, on]) => `<button id="${id}" class="${on ? "on" : ""}" aria-pressed="${on}">${l}</button>`).join("")}</div>` : ""}`;
+const findHTML = () => `<input type="search" id="fdQ" placeholder="Hledat inv. č. nebo název…" value="${esc(view.q)}"><div id="fdSeg">${segHTML()}</div>`;
+const segHTML = () => visN() ? `<div class="fd-seg" role="group" aria-label="Které stromy zobrazit">${[["fdVisOff", "Všechny stromy", !visOn()], ["fdVis", `📌 K návštěvě ${visN()}`, visOn()]].map(([id, l, on]) => `<button id="${id}" class="${on ? "on" : ""}" aria-pressed="${on}">${l}</button>`).join("")}</div>` : "";
+function bindSeg() { for (const b of ["fdVis", "fdVisOff"]) $(b)?.addEventListener("click", () => { view.vis = b === "fdVis"; kv.set(K.vis, view.vis); render(); }); }
+function drawSeg() { const el = $("fdSeg"), h = segHTML(); if (el && el.innerHTML !== h) { el.innerHTML = h; bindSeg(); } }
 // štítek stromu vybraného k návštěvě; poznámka a co chybí jsou až v detailu (když jsou vidět jen stromy ze seznamu, je zbytečný)
 const visHTML = t => onList(t) && !visOn() ? `<span class="fd-vn">📌 K návštěvě</span>` : "";
 function treeItems() {
@@ -231,7 +233,7 @@ function renderPage(gpsOnly) {
   $("fdPackSync")?.addEventListener("click", () => syncPack(true));
   $("fdNew")?.addEventListener("click", () => go({ s: "new" }));
   $("fdQ")?.addEventListener("input", e => { view.q = e.target.value; if (view.page === "map") drawTrees(true); else renderPage(true); });
-  for (const b of ["fdVis", "fdVisOff"]) $(b)?.addEventListener("click", () => { view.vis = b === "fdVis"; kv.set(K.vis, view.vis); render(); });
+  bindSeg();
   if (view.page === "map" && (PACK || allTrees().length)) initMap();
   if (view.page === "sync") bindSync();
   bindList();
@@ -542,13 +544,22 @@ function renderNew() {
 
 /* ---------- tým: seznam stromů a odesílání ---------- */
 const tgClient = () => new Tg(TG, { onMigrate: c => kv.set(K.tg, c), onProxy: c => kv.set(K.tg, c) });
+// nový seznam se ukáže bez překreslení toho, co má uživatel rozdělané: formulář zůstane, hledání i mapa také
+function showPack(old) {
+  if (view.s === "tree") { const was = old?.trees.find(t => t.id === view.tree), now = PACK.trees.find(t => t.id === view.tree); if (JSON.stringify(was) !== JSON.stringify(now)) render(); return; }
+  if (view.s !== "page") return;
+  if (!old || view.page === "sync") return render();
+  visEmpty(); drawSeg();
+  if (view.page === "list") gpsTick(); else if (!document.querySelector("#fdMap .leaflet-popup")) drawTrees(false); // otevřené okénko nezavírat
+}
 let packBusy = false, packChecked = 0, TG_BAD = null, syncing = false, syncErr = null;
 // chyba, kterou neopraví čekání na signál (neplatný token, bot odebrán, jiný klíč) → nabídnout nový QR kód
 const fatal = e => !e.offline && (e.code === 401 || e.code === 403 || /skupina nenalezena|rozšifrovat|neplatný|chybí adresa/.test(e.message));
 // seznam stromů z týmu: stáhne se jen, když se na počítači změnil (otisk v popisu skupiny); samo nejvýš jednou
-// za 15 minut, tlačítkem Aktualizovat hned
-async function syncPack(manual = false) {
-  if (!loggedIn() || packBusy || (!manual && Date.now() - packChecked < 15 * 60000)) return;
+// za minutu (otevřená aplikace) nebo za 10 s (návrat do aplikace, signál), tlačítkem Aktualizovat hned. Dotaz je malý, celý
+// seznam se stahuje jen po změně.
+async function syncPack(manual = false, gap = 55000) {
+  if (!loggedIn() || packBusy || (!manual && Date.now() - packChecked < gap)) return;
   packBusy = true;
   try {
     const r = await tgClient().fetchPack(PACK?.tgHash || null); packChecked = Date.now();
@@ -556,9 +567,9 @@ async function syncPack(manual = false) {
     if (!r) { if (manual || !PACK) toast("Tým zatím nemá seznam stromů – stačí na počítači otevřít katalog (pošle se do minuty).", "err"); }
     else if (r.pack) {
       if (r.pack.app !== "oskeruse-balicek" || !Array.isArray(r.pack.trees)) throw new Error("neplatný balíček");
-      PACK = { ...r.pack, tgHash: r.hash, fetched: new Date().toISOString() }; await kv.set(K.pack, PACK);
+      const old = PACK; PACK = { ...r.pack, tgHash: r.hash, fetched: new Date().toISOString() }; await kv.set(K.pack, PACK);
       if (manual) toast(`Seznam stromů aktualizován: ${PACK.trees.length} stromů.`);
-      if (!(view.s === "page" && view.page === "map")) render();
+      showPack(old);
     } else {
       PACK = { ...PACK, fetched: new Date().toISOString() }; await kv.set(K.pack, PACK);
       if (manual) { toast("Seznam stromů je aktuální."); render(); }

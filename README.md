@@ -61,7 +61,7 @@ Na počítači k tomu slouží záložka **Z terénu**.
    (na iPhonu má aplikace z plochy oddělená data od Safari). Tam **📷 Vyfotit QR kód** z počítače (záložka
    Z terénu → Připojit telefon). Kód jde poslat i zprávou a vložit. Na počítači adresa `teren/` jen upozorní,
    že je pro telefon; stará adresa `?teren` přesměruje.
-   Telefon si pak sám stahuje balíček stromů (když se katalog změní, je ve skupině do minuty).
+   Telefon si pak sám stahuje balíček stromů (po změně katalogu je ve skupině obvykle do půl minuty).
 3. **Přihlášení:** vyfocení QR kódu – kód je osobní, nese i jméno (na počítači se zadá v průvodci, předvyplní se jméno z katalogu). Vpravo nahoře je jméno a **Odhlásit** –
    odhlášení z telefonu smaže připojení, jméno, seznam stromů i neodeslané záznamy (předtím upozorní).
 4. Stránky **Stromy** (nejbližší podle GPS, hledání, nahoře **+ Nový strom**; bez lokalit), **Mapa** a **Synchronizace** (kdy se
@@ -74,8 +74,8 @@ Na počítači k tomu slouží záložka **Z terénu**.
    zpřesňuje (vážený průměr měření), a rovnou se k němu dají přidávat údaje.
 5. Každé pozorování se **odešle hned po uložení**; bez signálu čeká v telefonu a odešle se samo, jakmile to půjde.
    Počítač s otevřeným katalogem je každé 2 minuty vybere do `prichozi/` (nebo hned tlačítkem Aktualizovat). Seznam
-   stromů se do skupiny pošle po 10 minutách bez úprav katalogu, telefony ho samy kontrolují jednou za 15 minut
-   (tlačítka Aktualizovat vždy hned) – přes proxy se stahuje jen nová verze, takže limit Cloudflare je daleko.
+   stromů se do skupiny pošle 15 s po poslední úpravě katalogu (při stálých úpravách do 2 minut, při odchodu z katalogu
+   hned), otevřený telefon ho kontroluje každou minutu a po návratu do aplikace hned (tlačítka Aktualizovat vždy hned) – přes proxy se stahuje jen nová verze, takže limit Cloudflare je daleko.
 6. Na počítači: záložka **Z terénu** – karta pro každý strom (číslo v kolečku, autor, čas, souhrn „Přidá 3 pozorování“).
    Hodnotu pozorování upravíte kliknutím (Enter / kliknutí jinam uloží, Esc zruší; původní hodnota zůstane přeškrtnutá
    s možností **↺ vrátit**), u fotek změníte druh nebo fotku smažete, pozorování zahodíte ✕ (s **Zpět**). U hodnot je

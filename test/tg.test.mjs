@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Tg, encrypt, decrypt, newKey, inviteCode, parseInvite, packRef, findGroups, chunkBySize, digest } from "../src/core/tg.js";
+import { Tg, encrypt, decrypt, newKey, inviteCode, parseInvite, packRef, findGroups, chunkBySize, digest, packDelay } from "../src/core/tg.js";
 import { fakeTelegram } from "./fake-telegram.mjs";
 
 const setup = (o) => { const T = fakeTelegram(o); globalThis.__tgFetch = T.fetch; const cfg = { token: T.token, chat: T.chatId, key: newKey(), title: T.title, proxy: "https://proxy.example.workers.dev" }; return { T, cfg }; };
@@ -122,4 +122,10 @@ test("strom založený v telefonu: vidět, dokud čeká; po zahození / smazán�
   assert.equal(localTreeVisible(r, { created: "2026-12-24T09:00:00Z", pending: [] }, id), true, "balíček starší než odeslání");
   assert.equal(localTreeVisible(r, { created: "2026-12-24T11:00:00Z", pending: [id] }, id), true, "čeká na kontrolu");
   assert.equal(localTreeVisible(r, { created: "2026-12-24T11:00:00Z", pending: [] }, id), false, "zahozen nebo smazán");
+});
+
+test("balíček: odesílá se 15 s po poslední úpravě, při stálých úpravách do 2 minut", () => {
+  assert.equal(packDelay(true, 0, 0), 60000, "po otevření katalogu");
+  assert.equal(packDelay(false, 1000, 1000), 15000); assert.equal(packDelay(false, 1000, 91000), 15000);
+  assert.equal(packDelay(false, 1000, 116000), 5000, "odklad jen do 2 minut od první úpravy"); assert.equal(packDelay(false, 1000, 500000), 0);
 });

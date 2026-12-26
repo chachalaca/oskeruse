@@ -12,7 +12,7 @@ import { threatFields, readThreat } from "./threatform.js";
 import { tripPoints } from "../core/visits.js";
 import { buildPack, derivedId, recordSummary, OBS, obsKind, obsValue, sizesFrom, sizesText, parseSizes, INBOX_DIR, DONE_DIR } from "../core/field.js";
 import { processImage } from "./photos.js";
-import { Tg, TG_FILE, inviteCode, findGroups, newKey, digest } from "../core/tg.js";
+import { Tg, TG_FILE, inviteCode, findGroups, newKey, digest, packDelay } from "../core/tg.js";
 import qrcode from "qrcode-generator";
 
 /* ---------- balíček pro telefony ---------- */
@@ -20,18 +20,29 @@ function packJSON() { const p = buildPack(app.trees, app.folderName, tripPoints(
 const packCmp = p => JSON.stringify({ ...p, created: undefined, writer: undefined });
 // po změně katalogu (s odstupem, ať se úpravy nasbírají) – do skupiny jen tehdy, když se balíček opravdu liší
 export function schedulePack() { if (app.repo && !app.readOnly) scheduleTgPack(); }
-export function resetInbox() { clearTimeout(tgPackTimer); loaded.clear(); tgState = { at: null, err: null, warn: [] }; tgPullT = 0; tgPackFirst = true; }
+export function resetInbox() { clearTimeout(tgPackTimer); tgPackTimer = null; tgPackSince = 0; loaded.clear(); tgState = { at: null, err: null, warn: [] }; tgPullT = 0; tgPackFirst = true; }
 
 /* ---------- Telegram: telefony posílají záznamy a stahují balíček přes soukromou skupinu ---------- */
 // Nastavení (token bota, skupina, šifrovací klíč) je v katalogu – telegram.json, sdílí ho všechny počítače.
 let tgState = { at: null, err: null, warn: [] }, tgPullT = 0, tgBusy = false, tgPackTimer = null;
 async function tgConf() { if (!app.repo) return null; const c = await app.repo.readAux(TG_FILE); return c && c.token && c.chat && c.key ? c : null; }
 const tgClient = c => new Tg(c, { onMigrate: async cfg => { if (!app.readOnly) await app.repo.writeAux(TG_FILE, cfg); } });
-// Balíček se posílá až po 10 minutách klidu (úpravy se nasbírají; každá nová verze = stažení přes proxy v každém
-// telefonu), po otevření katalogu do minuty. Tlačítko Aktualizovat ho pošle hned.
-let tgPackFirst = true;
-function scheduleTgPack() { clearTimeout(tgPackTimer); tgPackTimer = setTimeout(publishTgPack, tgPackFirst ? 60000 : 10 * 60000); tgPackFirst = false; }
+// Balíček se posílá chvíli po poslední úpravě (packDelay v tg.js); když uživatel z katalogu odejde (jiná karta, zavření),
+// hned. Bez připojení se to zkouší znovu po minutě. Telefon stahuje jen nejnovější verzi (asi 0,4 MB).
+let tgPackFirst = true, tgPackSince = 0, tgPackP = null, tgPackAgain = false;
+function scheduleTgPack() {
+  const now = Date.now(), wait = packDelay(tgPackFirst, tgPackSince ||= now, now); tgPackFirst = false;
+  clearTimeout(tgPackTimer); tgPackTimer = setTimeout(publishTgPack, wait);
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && tgPackTimer) publishTgPack(); });
+// najednou běží jen jedno odeslání; změna během něj spustí další
 async function publishTgPack() {
+  clearTimeout(tgPackTimer); tgPackTimer = null; tgPackSince = 0;
+  if (tgPackP) { tgPackAgain = true; return tgPackP; }
+  tgPackP = publishOnce(); try { await tgPackP; } finally { tgPackP = null; }
+  if (tgPackAgain) { tgPackAgain = false; return publishTgPack(); }
+}
+async function publishOnce() {
   try {
     const cfg = await tgConf(); if (!cfg || app.readOnly) return;
     // nejdřív vybrat frontu, ať balíček zná i právě odeslané nové stromy (telefony je pak neschovají)
@@ -39,7 +50,7 @@ async function publishTgPack() {
     const p = { ...JSON.parse(packJSON()), pending: await pendingNewTrees() }, hash = await digest(packCmp(p));
     await tgClient(cfg).publishPack(JSON.stringify({ ...p, created: new Date().toISOString() }), hash, `🌳 Balíček stromů pro terén · ${p.trees.length} stromů`);
     if (tgState.err?.startsWith("balíček")) tgState.err = null;
-  } catch (e) { console.warn("Telegram – balíček", e); if (!e.offline) tgState.err = "balíček: " + e.message; }
+  } catch (e) { console.warn("Telegram – balíček", e); if (!e.offline) tgState.err = "balíček: " + e.message; else if (!tgPackTimer) tgPackTimer = setTimeout(publishTgPack, 60000); }
 }
 // nové stromy z terénu, které čekají na kontrolu (v balíčku pro telefony – ať je tam pořád vidí)
 async function pendingNewTrees() {

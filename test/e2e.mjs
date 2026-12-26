@@ -942,6 +942,20 @@ await fresh("teren");
     await ph.click("#fdVisOff"); await ph.waitForSelector("#fdVis:not(.on)"); const b2 = await bar(); await ph.click('[data-page="list"]'); await ph.waitForSelector("#fdList li");
     check("terén: zapnutý přepínač K návštěvě je zvýrazněný v seznamu i na mapě, Všechny stromy ho vypne", b1 === "📌 K návštěvě 2" && b2 === "Všechny stromy" && (await ph.$$("#fdList li")).length === 10, JSON.stringify({ b1, b2 }));
     check("terén: štítek K návštěvě v seznamu, okénko na mapě pod tlačítky", off === "📌 K návštěvě|📌 K návštěvě" && on === "" && !over.some(Boolean) && !pop.some(x => /dutinu|Chybí/.test(x)), JSON.stringify({ off, on, over, pop })); }
+  { // změna v katalogu dojde do otevřeného telefonu sama; rozepsaný formulář ani hledání nezmizí
+    const add = await page.evaluate(([a, b]) => window.oskeruse.trees.find(t => t.has && !t.archived && !t.visit && !t.st.includes("zaniklá") && t.id !== a && t.id !== b).id, [T654, tgt.id]), n = () => ph.$eval("#fdVis", e => +e.textContent.match(/\d+/)[0]).catch(() => 0);
+    const kick = () => ph.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))), size = () => [...TGF.S.files.values()].at(-1)?.length;
+    const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f()) return Date.now() - t; await new Promise(r => setTimeout(r, 250)); } return null; };
+    await ph.click(`#fdList li[data-t="${tgt.id}"]`); await ph.waitForSelector('[data-add="note"]'); await ph.click('[data-add="note"]'); await ph.waitForSelector("#fdForm [name=note]"); await ph.type("#fdForm [name=note]", "rozepsáno");
+    const d0 = TGF.S.desc; await page.evaluate(id => window.oskeruse.hooks.setVisit([id], true, ""), add); const sent = await until(() => TGF.S.desc !== d0, 25000);
+    const got = await until(async () => { await kick(); return ph.evaluate(id => new Promise(res => { const q = indexedDB.open("oskeruse"); q.onsuccess = () => { const g = q.result.transaction("kv").objectStore("kv").get("field.pack"); g.onsuccess = () => { q.result.close(); res(g.result.trees.find(t => t.id === id).vis === ""); }; }; }), add); }, 15000);
+    const txt = await ph.$eval("#fdForm [name=note]", e => e.value).catch(() => null); await ph.click("#fdBack"); await ph.waitForSelector(".fd-acts"); await ph.click("#fdBack"); await ph.waitForSelector("#fdVis"); const n1 = await n();
+    // odchod z katalogu pošle změnu hned; seznam v telefonu se změní pod rozepsaným hledáním
+    await ph.type("#fdQ", "Opar"); const d1 = TGF.S.desc; await page.evaluate(id => window.oskeruse.hooks.setVisit([id], false), add);
+    await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true }); document.dispatchEvent(new Event("visibilitychange")); delete document.visibilityState; }); const sent2 = await until(() => TGF.S.desc !== d1, 10000);
+    const got2 = await until(async () => { await kick(); return (await n()) === 2; }, 15000), q = await ph.evaluate(() => [document.getElementById("fdQ").value, document.activeElement.id].join());
+    await ph.evaluate(() => { const q = document.getElementById("fdQ"); q.value = ""; q.dispatchEvent(new Event("input")); });
+    check("terén: změna v katalogu dojde do otevřeného telefonu sama, formulář i hledání zůstanou", sent != null && got != null && txt === "rozepsáno" && n1 === 3 && sent2 != null && sent2 < 8000 && got2 != null && q === "Opar,fdQ", JSON.stringify({ sent, got, txt, n1, sent2, got2, q, size: size() })); }
   { // Navštíveno: strom hned zmizí ze seznamu i bez signálu; smazáním neodeslaného záznamu se vrátí
     const n = () => ph.$eval("#fdVis", e => +e.textContent.match(/\d+/)[0]).catch(() => 0);
     TGF.down = true; await ph.click("#fdVis"); await ph.waitForSelector("#fdVis.on"); await ph.click(`#fdList li[data-t="${T322}"]`); await ph.waitForSelector("#fdVisited");
