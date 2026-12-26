@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Tg, encrypt, decrypt, newKey, inviteCode, parseInvite, packRef, findGroups, chunkBySize, digest, packDelay } from "../src/core/tg.js";
+import { Tg, encrypt, decrypt, newKey, inviteCode, parseInvite, packRef, findGroups, chunkBySize, digest, packDelay, pack, unpack } from "../src/core/tg.js";
 import { fakeTelegram } from "./fake-telegram.mjs";
 
 const setup = (o) => { const T = fakeTelegram(o); globalThis.__tgFetch = T.fetch; const cfg = { token: T.token, chat: T.chatId, key: newKey(), title: T.title, proxy: "https://proxy.example.workers.dev" }; return { T, cfg }; };
@@ -131,4 +131,9 @@ test("balíček: první úprava hned, další 15 s po poslední, při stálých 
   assert.equal(packDelay(false, 0, T - 3000, T), 15000, "další krátce po odeslané"); assert.equal(packDelay(false, T - 90000, T - 5000, T), 15000);
   assert.equal(packDelay(false, T - 30000, T - 20000, T), 15000, "když už něco čeká, neposílá se zvlášť");
   assert.equal(packDelay(false, T - 115000, T - 1000, T), 5000, "odklad jen do 2 minut od první neodeslané"); assert.equal(packDelay(false, T - 500000, T - 1000, T), 0);
+});
+
+test("balíček: zabalený je mnohem menší, starší nezabalený se přečte také", async () => {
+  const json = JSON.stringify({ trees: Array.from({ length: 300 }, (_, i) => ({ id: "t" + i, short: "Oskeruše č. " + i, zr: null })) }), z = await pack(json);
+  assert.ok(z.length * 5 < new TextEncoder().encode(json).length, String(z.length)); assert.equal(await unpack(z), json); assert.equal(await unpack(new TextEncoder().encode(json)), json);
 });

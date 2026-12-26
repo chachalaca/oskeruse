@@ -69,7 +69,8 @@ export async function addPhotos(treeId, files, kind) {
   if (added.length) await app.hooks.saveTree(treeId, r => ({ photos: [...live(r.photos), ...added] }), `Přidáno ${count(added.length)}.`);
 }
 // jpegFallback: v telefonu (Safari neumí uložit WebP) se použije JPEG – na počítači se pak převede na WebP
-export async function processImage(file, { jpegFallback = false } = {}) {
+// keepWebp: fotka z telefonu, která už je WebP v cílové velikosti, se uloží beze změny (druhá komprese by jen ubrala kvalitu)
+export async function processImage(file, { jpegFallback = false, keepWebp = false } = {}) {
   if (/heic|heif/i.test(file.type) || /\.hei[cf]$/i.test(file.name)) throw new Error("formát HEIC prohlížeč neumí – v telefonu nastavte fotky jako JPG (Nejkompatibilnější)");
   const buf = await file.arrayBuffer();
   const exif = readExif(buf);
@@ -83,7 +84,9 @@ export async function processImage(file, { jpegFallback = false } = {}) {
     if (!blob || (blob.type !== "image/webp" && !(jpegFallback && blob.type === "image/jpeg"))) throw new Error("prohlížeč neumí uložit WebP (použijte Chrome nebo Edge)");
     return { blob, w, h };
   };
-  const out = { display: await make(2048, .75), thumb: await make(400, .7), exif };
+  const b = new Uint8Array(buf), isWebp = String.fromCharCode(...b.subarray(0, 4), ...b.subarray(8, 12)) === "RIFFWEBP";
+  const keep = keepWebp && isWebp && Math.max(bmp.width, bmp.height) <= 2048;
+  const out = { display: keep ? { blob: new Blob([buf], { type: "image/webp" }), w: bmp.width, h: bmp.height } : await make(2048, .75), thumb: await make(400, .7), exif };
   bmp.close && bmp.close();
   return out;
 }

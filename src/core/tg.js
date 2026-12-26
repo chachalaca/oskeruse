@@ -31,6 +31,14 @@ export async function encrypt(key, data) {
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesKey(key), typeof data === "string" ? te.encode(data) : data));
   const out = new Uint8Array(5 + 12 + ct.length); out.set(te.encode(MAGIC)); out.set(iv, 5); out.set(ct, 17); return out;
 }
+// balíček stromů se před šifrováním zabalí (gzip, asi 9× menší); unpack přečte i nezabalený ze starší verze na počítači
+const pipe = async (data, tr) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(tr)).arrayBuffer());
+export const pack = json => pipe(json, new CompressionStream("gzip"));
+export async function unpack(b) {
+  if (b[0] !== 0x1f || b[1] !== 0x8b) return td.decode(b);
+  if (typeof DecompressionStream === "undefined") throw new Error("telefon má příliš starý systém – aktualizujte ho (iPhone aspoň iOS 16.4)");
+  return td.decode(await pipe(b, new DecompressionStream("gzip")));
+}
 export async function decrypt(key, buf) {
   const b = new Uint8Array(buf);
   if (td.decode(b.subarray(0, 5)) !== MAGIC) throw new Error("není to soubor z aplikace Oskeruše");
@@ -130,7 +138,7 @@ export class Tg {
     if (old && old.hash === hash && sameProxy) return false;
     let mark;
     if (old && old.hash === hash) mark = `[osk1:${old.msg}:${old.hash}:${old.file}]`; // jen doplnit adresu proxy
-    else { const m = await this.sendFile(await encrypt(this.cfg.key, json), "teren-balicek.json.osk", caption); mark = `[osk1:${m.message_id}:${hash}:${m.document.file_id}]`; }
+    else { const m = await this.sendFile(await encrypt(this.cfg.key, await pack(json)), "teren-balicek.json.osk", caption); mark = `[osk1:${m.message_id}:${hash}:${m.document.file_id}]`; }
     if (proxy) mark += ` [oskp:${proxy}]`;
     const base = (ch.description || "").replace(MARK_G, "").replace(PMARK_G, "").trim() || "Oskeruše – výměna dat z terénu (šifrované, otevírá je jen aplikace).";
     await this.call("setChatDescription", { description: (base.slice(0, Math.max(0, 254 - mark.length)).trim() + " " + mark).trim() });
@@ -142,8 +150,8 @@ export class Tg {
     if (p && p !== this.cfg.proxy) { this.cfg.proxy = p; await this.onProxy?.(this.cfg); }
     if (!ref) return null;
     if (ref.hash === haveHash) return { same: true, hash: ref.hash };
-    const pack = JSON.parse(td.decode(await decrypt(this.cfg.key, await this.download(ref.file))));
-    return { pack, hash: ref.hash };
+    const p2 = JSON.parse(await unpack(await decrypt(this.cfg.key, await this.download(ref.file))));
+    return { pack: p2, hash: ref.hash };
   }
 }
 const MARK = /\[osk1:(\d+):(\w+):([\w-]+)\]/, MARK_G = /\s*\[osk1:[^\]]*\]/g, PMARK = /\[oskp:(https:\/\/[^\]\s]+)\]/, PMARK_G = /\s*\[oskp:[^\]]*\]/g;

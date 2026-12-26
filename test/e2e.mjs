@@ -1,6 +1,7 @@
 // End-to-end test ve skutečném Chrome (headless): data katalogu se zkopírují do OPFS
 // (stejné rozhraní FileSystemDirectoryHandle jako u složky vybrané uživatelem) a aplikace nad nimi běží.
 //   node test/e2e.mjs [složka s daty] [složka pro snímky]      (E2E_ONLY=detail,teren – jen vybrané sekce, viz níže)
+import { createHash } from "node:crypto";
 import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -960,7 +961,7 @@ await fresh("teren");
     await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true }); document.dispatchEvent(new Event("visibilitychange")); delete document.visibilityState; }); const sent2 = await until(() => TGF.S.desc !== d1, 10000);
     const got2 = await until(async () => { await kick(); return (await n()) === 2; }, 15000), q = await ph.evaluate(() => [document.getElementById("fdQ").value, document.activeElement.id].join());
     await ph.evaluate(() => { const q = document.getElementById("fdQ"); q.value = ""; q.dispatchEvent(new Event("input")); });
-    check("terén: změna v katalogu dojde do otevřeného telefonu sama, formulář i hledání zůstanou", sent != null && got != null && txt === "rozepsáno" && n1 === 3 && lead < 5000 && lead != null && trail > 12000 && sent2 != null && sent2 < 8000 && got2 != null && q === "Opar,fdQ", JSON.stringify({ sent, lead, trail, got, txt, n1, sent2, got2, q, size: size() })); }
+    check("terén: změna v katalogu dojde do otevřeného telefonu sama, formulář i hledání zůstanou", sent != null && got != null && txt === "rozepsáno" && n1 === 3 && lead < 5000 && lead != null && trail > 12000 && sent2 != null && sent2 < 8000 && got2 != null && size() < 100000 && q === "Opar,fdQ", JSON.stringify({ sent, lead, trail, got, txt, n1, sent2, got2, q, size: size() })); }
   { // Navštíveno: strom hned zmizí ze seznamu i bez signálu; smazáním neodeslaného záznamu se vrátí
     const n = () => ph.$eval("#fdVis", e => +e.textContent.match(/\d+/)[0]).catch(() => 0);
     TGF.down = true; await ph.click("#fdVis"); await ph.waitForSelector("#fdVis.on"); await ph.click(`#fdList li[data-t="${T322}"]`); await ph.waitForSelector("#fdVisited");
@@ -1094,9 +1095,9 @@ await fresh("teren");
   check("telegram: počítač vybral pozorování, karta stromu (číslo v kolečku, autor v hlavičce)", TGF.S.pins.length === 0 && grp.n === 7 && /Terénní tester/.test(grp.a || "") && grp.dot === String(tgt.inv) && (await page.$$("#inboxWrap .in-tree")).length === 4, JSON.stringify(grp));
   await page.waitForFunction(() => document.getElementById("fieldBadge").textContent === "12", { timeout: 5000 }).catch(() => {});
   { // balíček po vybrání fronty uvádí nový strom jako čekající – telefony ho pak neschovají
-    const { packRef, decrypt } = await import("../src/core/tg.js");
-    for (let i = 0; i < 40; i++) { const ref = packRef(TGF.S.desc); if (ref && TGF.S.files.has(ref.file)) { const pk = JSON.parse(new TextDecoder().decode(await decrypt(cfgDisk.key, TGF.S.files.get(ref.file)))); if (pk.pending?.length) break; } await new Promise(r => setTimeout(r, 250)); }
-    const ref = packRef(TGF.S.desc), pk = JSON.parse(new TextDecoder().decode(await decrypt(cfgDisk.key, TGF.S.files.get(ref.file))));
+    const { packRef, decrypt, unpack } = await import("../src/core/tg.js");
+    for (let i = 0; i < 40; i++) { const ref = packRef(TGF.S.desc); if (ref && TGF.S.files.has(ref.file)) { const pk = JSON.parse(await unpack(await decrypt(cfgDisk.key, TGF.S.files.get(ref.file)))); if (pk.pending?.length) break; } await new Promise(r => setTimeout(r, 250)); }
+    const ref = packRef(TGF.S.desc), pk = JSON.parse(await unpack(await decrypt(cfgDisk.key, TGF.S.files.get(ref.file))));
     check("terén: balíček uvádí nové stromy čekající na kontrolu", pk.pending?.length === 1 && !pk.trees.some(t => t.id === pk.pending[0]), JSON.stringify(pk.pending)); }
   check("terén: žádný „Neznámý strom“", !/Neznámý strom/.test(await page.$eval("#inboxWrap", e => e.innerText)));
   check("terén: počet pozorování na záložce", await page.$eval("#fieldBadge", e => e.textContent) === "12", await page.$eval("#fieldBadge", e => e.textContent));
@@ -1187,6 +1188,10 @@ await fresh("teren");
   check("terén: pozorování uložena ke stromu (hmotnost s fotkou, rozměry, upravená cukernatost, obvod)", !!w && w.weightN === 10 && !!w.photo && !!sz && su?.sugar === 19.5 && m?.eq === 155 && (r.photos || []).some(p => p.original), JSON.stringify({ w: !!w, ph: w?.photo, sz: !!sz, sugar: su?.sugar, m: m?.eq }));
   { const o = (r.obs || []).find(x => x.kind === "threat"); check("terén: ohrožení uložené jako pozorování, poznámka stromu beze změny", o?.health === 2 && o.ext === 3 && o.causes.join() === "rot,fell" && o.note === "dutina u paty" && o.author === "Terénní tester" && !(r.note || "").includes("dutina u paty"), JSON.stringify(o)); }
   check("terén: upřesněná poloha z telefonu zapsána po přidání do katalogu", Math.abs(r.lat - (tgt.lat + 0.00005)) < 1e-6 && r.acc != null && r.acc <= 5, `${r.lat} ${r.acc}`);
+  { const { decrypt } = await import("../src/core/tg.js"), { unzip } = await import("../src/core/zip.js"), H = b => createHash("sha1").update(b).digest("hex"), sentPh = new Set();
+    for (const f of TGF.S.files.values()) { try { const z = unzip((await decrypt(cfgDisk.key, f)).buffer); for (const [n, d] of z) if (n.endsWith(".webp")) sentPh.add(H(d)); } catch (e) {} } // seznamy stromů nejsou ZIP
+    const ph1 = (r.photos || []).find(p => /\.webp$/.test(p.original || "") && p.author === "Terénní tester"), get = async f => Buffer.from(await page.evaluate(async ps => { let d = await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog"); for (const n of ps.slice(0, -1)) d = await d.getDirectoryHandle(n); return [...new Uint8Array(await (await (await d.getFileHandle(ps.at(-1))).getFile()).arrayBuffer())]; }, f.split("/")));
+    const full = ph1 && await get(ph1.file), th = ph1 && await get(ph1.thumb); check("terén: fotka WebP z telefonu se uloží beze změny, náhled se vytvoří", !!ph1 && sentPh.has(H(full)) && ph1.w === 640 && ph1.h === 480 && th.length > 0 && !sentPh.has(H(th)), JSON.stringify({ sent: sentPh.size, w: ph1?.w, full: full?.length, th: th?.length })); }
   check("terén: zahozená poznámka do katalogu nepřišla", !(r.note || "").includes("terénní test") && (await OPFS(page, "prichozi", "zpracovani.json").then(s => Object.values(s).some(x => x.st === "zahozeno"), () => false)));
   const newT = await page.evaluate(async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getDirectoryHandle("stromy"); for await (const e of d.values()) { const r = JSON.parse(await (await e.getFile()).text()); if (r.short === "Testovací strom z terénu") return r; } return null; });
   check("terén: nový strom založen s polohou, fotkou, navrženým inv. č. a lokalitou", !!newT && newT.lat != null && newT.inv === invNext && newT.area === tgt.area && (newT.photos || []).some(p => p.kind === "seed"), newT ? `${newT.lat}, ${newT.lon}, inv. ${newT.inv}, ${newT.area}, fotek ${(newT.photos || []).length}` : "chybí");

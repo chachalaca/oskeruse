@@ -28,7 +28,7 @@ let tgState = { at: null, err: null, warn: [] }, tgPullT = 0, tgBusy = false, tg
 async function tgConf() { if (!app.repo) return null; const c = await app.repo.readAux(TG_FILE); return c && c.token && c.chat && c.key ? c : null; }
 const tgClient = c => new Tg(c, { onMigrate: async cfg => { if (!app.readOnly) await app.repo.writeAux(TG_FILE, cfg); } });
 // První úprava se posílá hned, další chvíli po poslední z nich (packDelay v tg.js); když uživatel z katalogu odejde (jiná karta, zavření),
-// hned. Bez připojení se to zkouší znovu po minutě. Telefon stahuje jen nejnovější verzi (asi 0,4 MB).
+// hned. Bez připojení se to zkouší znovu po minutě. Telefon stahuje jen nejnovější verzi (asi 50 kB).
 let tgPackFirst = true, tgPackSince = 0, tgPackLast = 0, tgPackLead = false, tgPackP = null, tgPackAgain = false;
 function scheduleTgPack() {
   const now = Date.now(), wait = packDelay(tgPackFirst, tgPackSince, tgPackLast, now); tgPackLast = now; tgPackSince ||= now; tgPackFirst = false;
@@ -225,11 +225,11 @@ async function applyRecord(r, files) {
     await app.repo.scan(); app.hooks.dataChanged?.(new Set([tid]));
   }
   if (!app.byId[tid] && !app.repo.get("tree", tid)) throw new Error("strom v katalogu není (byl smazán?)");
-  // fotky: na počítači se převedou na WebP v plné velikosti + náhled
+  // fotky: WebP z telefonu se uloží, jak je, JPEG (iPhone) se převede na WebP; náhled se vytvoří vždy
   const newPhotos = [];
   for (const [i, p] of r.photos.entries()) {
     const pid = derivedId(r.id, "ph" + i), data = files.get(p.file); if (!data) continue;
-    const pr = await processImage(new File([data], p.file, { type: /\.webp$/.test(p.file) ? "image/webp" : "image/jpeg" }));
+    const pr = await processImage(new File([data], p.file, { type: /\.webp$/.test(p.file) ? "image/webp" : "image/jpeg" }), { keepWebp: true });
     await app.repo.writePhoto(tid, pid + ".webp", pr.display.blob); await app.repo.writePhoto(tid, pid + ".t.webp", pr.thumb.blob);
     newPhotos.push({ id: pid, kind: p.kind || "fruit", file: `foto/${tid}/${pid}.webp`, thumb: `foto/${tid}/${pid}.t.webp`, caption: r.note || null, date: p.date || date,
       w: pr.display.w, h: pr.display.h, author: who, gps: p.gps || (r.gps ? { lat: r.gps.lat, lon: r.gps.lon } : null), original: p.file });
