@@ -1,10 +1,12 @@
-import { app, $, esc } from "./util.js";
-import { validateTree, live } from "../core/model.js";
+import { app, $, esc, confirmBox } from "./util.js";
+import { validateTree, live, isTreePhoto } from "../core/model.js";
+import { suspectPhotos } from "../core/photocheck.js";
+import { hydrate, openLightbox, movePhoto, movePhotoDialog, removePhoto, sameFile } from "./photos.js";
 import { renderReview, reviewOpen, reviewLoaded, loadReview, REVIEW_DIR } from "./review.js";
 import { renderInbox, inboxCount } from "./inbox.js";
 let inboxN = 0, inboxT = 0;
 
-let photoReport = null;
+let photoReport = null, dupes = null; // dupes: skupiny stejných snímků [[{ tree, pid }]]
 export function checkSummary() {
   const R = app.repo; if (!R) return { n: 0 };
   const inv = new Map();
@@ -38,10 +40,11 @@ export function renderCheck() {
     ${section("Pozice ve výsadbách s neexistujícím stromem", s.brokenRefs.map(b => `<li>${esc(b.o.name)}, pozice ${esc(b.code)}</li>`), "Všechny pozice odkazují na existující stromy.")}
     ${section("Upozornění k údajům stromů", warn.slice(0, 200).map(x => `<li>${link(x.t)}: ${x.e.map(e => esc(e.msg)).join(" ")}</li>`), "Bez upozornění.")}
     <h3>Stromy bez GPS (${noGps.length})</h3>${noGps.length ? `<ul>${noGps.map(t => `<li>${link(t)}</li>`).join("")}</ul>` : `<p class="ok">✓ Všechny stromy mají souřadnice.</p>`}
+    <h3 id="phTreeH">Fotky u nesprávného stromu?</h3><div id="phTree"></div>
     <h3>Soubory fotografií</h3><div id="phCheck">${photoReport ? photoReport : `<button class="btn" id="phCheckBtn">Zkontrolovat soubory fotek</button> <span class="muted" style="font-size:12.5px">porovná záznamy fotek se soubory ve složce <code>foto/</code></span>`}</div>
   </div>`;
-  renderReview($("reviewWrap")); renderPoly($("polyWrap"));
-  [...$("checkWrap").querySelectorAll("a[data-id]")].filter(a => !a.closest("#reviewWrap, #polyWrap")).forEach(a => a.addEventListener("click", () => app.hooks.select(a.dataset.id, { fly: false })));
+  renderReview($("reviewWrap")); renderPoly($("polyWrap")); renderPhotoCheck($("phTree"));
+  [...$("checkWrap").querySelectorAll("a[data-id]")].filter(a => !a.closest("#reviewWrap, #polyWrap, #phTree")).forEach(a => a.addEventListener("click", () => app.hooks.select(a.dataset.id, { fly: false })));
   $("phCheckBtn")?.addEventListener("click", async () => {
     $("phCheck").textContent = "Kontroluji…";
     const files = new Set(await R.listPhotoFiles());
@@ -53,6 +56,40 @@ export function renderCheck() {
       ${orphan.length ? `<p>Soubory bez záznamu (${orphan.length}):</p><ul>${orphan.slice(0, 100).map(f => `<li><code>${esc(f)}</code></li>`).join("")}</ul>` : `<p class="ok">✓ Žádné osiřelé soubory.</p>`}`;
     renderCheck();
   });
+}
+// fotky stromu, které podle popisku nebo GPS patří jinam (hned), a stejné snímky u více stromů (na tlačítko – čtou se soubory)
+const phOf = (id, pid) => live(app.byId[id]?.rec.photos).find(p => p.id === pid);
+async function findDupes() {
+  const bySize = new Map(), out = [];
+  for (const t of app.trees) if (!t.archived) for (const p of live(t.rec.photos)) { const f = await app.repo.photoFile(p.file).catch(() => null); if (f) (bySize.get(f.size) || bySize.set(f.size, []).get(f.size)).push({ tree: t.id, pid: p.id, f }); }
+  for (const a of bySize.values()) while (a.length > 1) {
+    const x = a.shift(), g = [x]; for (const y of [...a]) if (await sameFile(x.f, y.f)) { g.push(y); a.splice(a.indexOf(y), 1); }
+    if (g.length > 1) out.push(g.map(({ tree, pid }) => ({ tree, pid })));
+  }
+  return out;
+}
+// plody na jednom snímku z více stromů jsou v pořádku; hlásí se fotky stromu a snímek uložený u stromu dvakrát
+const openDupes = () => (dupes || []).map(g => g.filter(x => phOf(x.tree, x.pid))).filter(g => g.length > 1 && !g.every(x => phOf(x.tree, x.pid).checked) && (g.some(x => isTreePhoto(phOf(x.tree, x.pid))) || new Set(g.map(x => x.tree)).size < g.length));
+function renderPhotoCheck(el) {
+  const ro = app.readOnly, S = suspectPhotos(app.trees.map(t => t.rec)), D = openDupes();
+  const lnk = id => `<a data-id="${id}">${esc(app.byId[id].invLbl)} · ${esc(app.byId[id].short)}</a>`;
+  const img = (id, p) => `<button class="pc-img" data-pcimg="${id}|${p.id}" title="Zvětšit"><img data-photo="${esc(p.thumb || p.file)}" alt="" loading="lazy"></button>`;
+  el.innerHTML = `<p class="muted" style="font-size:12.5px;margin:0 0 6px">Fotky stromů, jejichž popisek nebo místo pořízení ukazuje na jiný strom. „V pořádku“ znamená, že fotka patří tam, kde je, a víc se nehlásí.</p>
+    ${S.length ? S.map(x => `<div class="pc-row">${img(x.rec.id, x.p)}<div>${lnk(x.rec.id)} <span class="muted">· ${esc(x.why)}</span>${ro ? "" : `<div class="pc-act">${x.trees.map(id => `<button class="btn sm" data-pcmove="${x.rec.id}|${x.p.id}|${id}">→ ${esc(app.byId[id].invLbl)} · ${esc(app.byId[id].short)}</button>`).join("")}<button class="btn sm" data-pcother="${x.rec.id}|${x.p.id}">jiný strom…</button><button class="btn sm" data-pcok="${x.rec.id}|${x.p.id}">v pořádku</button></div>`}</div></div>`).join("") : `<p class="ok">✓ Popisky a místa fotek odpovídají stromům.</p>`}
+    <p style="margin:12px 0 6px"><b style="font-size:13px">Stejný snímek na více místech${dupes ? ` (${D.length})` : ""}</b></p>
+    ${!dupes ? `<button class="btn" id="pcDup">Najít stejné snímky</button> <span class="muted" style="font-size:12.5px">porovná soubory fotek, trvá několik sekund</span>`
+      : D.length ? D.map((g, i) => `<div class="pc-row">${img(g[0].tree, phOf(g[0].tree, g[0].pid))}<div>${g.map(x => `<div class="pc-act">${lnk(x.tree)}${ro ? "" : ` <button class="btn sm" data-pcdel="${x.tree}|${x.pid}">odebrat odtud</button>`}</div>`).join("")}${ro ? "" : `<div class="pc-act"><button class="btn sm" data-pcokg="${i}">v pořádku</button></div>`}</div></div>`).join("") : `<p class="ok">✓ Žádné další stejné snímky.</p>`}`;
+  hydrate(el);
+  const on = (k, fn) => el.querySelectorAll(`[data-${k}]`).forEach(b => b.addEventListener("click", async () => { if (await fn(b.dataset[k].split("|"), b)) renderPhotoCheck(el); }));
+  const ok = (id, pids) => app.hooks.saveTree(id, r => ({ photos: live(r.photos).map(p => pids.includes(p.id) ? { ...p, checked: true } : p) }));
+  on("id", ([id]) => { app.hooks.select(id, { fly: false }); });
+  on("pcimg", ([id, pid]) => { openLightbox(id, pid); });
+  on("pcmove", ([id, pid, to], b) => { b.disabled = true; return movePhoto(id, pid, to); });
+  on("pcother", ([id, pid]) => movePhotoDialog(id, pid));
+  on("pcok", ([id, pid]) => ok(id, [pid]));
+  on("pcdel", async ([id, pid]) => await confirmBox(`Odebrat tuto fotku u stromu ${esc(app.byId[id].short)}? Jinde zůstane.`, "Odebrat", true) && removePhoto(id, pid, "Fotka odebrána."));
+  on("pcokg", async ([i]) => { const by = new Map(); for (const x of D[i]) (by.get(x.tree) || by.set(x.tree, []).get(x.tree)).push(x.pid); for (const [id, pids] of by) if (!await ok(id, pids)) return false; return true; });
+  el.querySelector("#pcDup")?.addEventListener("click", async e => { e.target.disabled = true; e.target.textContent = "Porovnávám…"; dupes = await findDupes(); renderPhotoCheck(el); });
 }
 // stromy, které podle měření nebo poznámky vypadají jako vícekmen, ale znak polykormon / vícekmen nemají vyplněný
 const POLY_RX = /dvojkmen|trojkmen|čtyřkmen|pětikmen|vícekmen|polykormon|\d+\s*kmen/i;

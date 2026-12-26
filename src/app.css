@@ -219,6 +219,8 @@ details.addf>.inline-form{margin-top:6px}
 .gal.one button{aspect-ratio:4/3}
 .gal img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .2s}
 .gal button:hover img{transform:scale(1.04)}
+.gal button.main{position:relative}.gal button.main::after{content:"★";position:absolute;left:5px;top:5px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.6);color:#ffd45e;font-size:12px;line-height:20px;text-align:center}
+.lb-main{color:#ffd45e;white-space:nowrap}
 .gal-h{display:flex;align-items:baseline;gap:8px;margin:0 0 6px}
 .gal-h+.gal{margin-bottom:12px}
 .gal-h b{font-size:12.5px}.gal-h span{font-size:11.5px;color:var(--muted)}
@@ -707,7 +709,7 @@ table.tbl tr.gone td{background:#faf3ef}
 .dstrip.none{display:block;font-size:12.5px}.dstrip.none a{color:var(--accent)}
 .dstrip button{border:0;padding:0;background:#eee8da;cursor:pointer;border-radius:6px;overflow:hidden}
 .dstrip img{width:100%;height:100%;object-fit:cover;display:block}
-.dstrip .hero{flex:1.6;aspect-ratio:4/3;min-width:0}
+.dstrip .hero{flex:1.6;aspect-ratio:4/3;min-width:0;align-self:flex-start}.dstrip .hero.tall{aspect-ratio:4/5}
 .dstrip .thumbs{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start}
 .dstrip .thumbs button{aspect-ratio:1}
 .dstrip .thumbs .more{background:#f2ece0;color:var(--accent);font:inherit;font-size:12px;font-weight:600;aspect-ratio:auto;padding:6px 2px;grid-column:1/-1}
@@ -830,3 +832,9 @@ table.tbl tr.gone td{background:#faf3ef}
 .pl-leg{display:flex;flex-wrap:wrap;gap:3px 14px;margin:0 0 10px;font-size:12px;color:var(--muted)}
 .pl-leg span{white-space:nowrap}.pl-leg i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .pl-fill{display:flex;align-items:center;gap:9px;margin-bottom:5px}.pl-fill .pl-bar{flex:1}.pl-ft{flex:none;min-width:92px;text-align:right;font-size:12.5px;white-space:nowrap}
+
+/* Kontrola dat: fotky u nesprávného stromu */
+.pc-row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.pc-img{border:0;padding:0;width:72px;height:72px;flex:none;border-radius:6px;overflow:hidden;background:#eee6d6;cursor:zoom-in}
+.pc-img img{width:100%;height:100%;object-fit:cover;display:block}
+.pc-act,.mv-hint{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:5px}.mv-hint{margin:0 0 8px}

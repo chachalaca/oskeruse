@@ -4,7 +4,7 @@ import { scoreOf, scoreBand, existDoubt } from "../core/needs.js";
 import { threatOf, priorityOf, causesText, LEVELS, UNRATED, PARTS, OLD_CM, youngBare, YOUNG_TXT, threatRank, staleText } from "../core/threat.js";
 import { measPane, bindMeasPane } from "./observations.js";
 import { scoreColor, R_SCORE } from "./util.js";
-import { hav, live, circText, STATUS, parseHabitat, HABITAT_ABOUT } from "../core/model.js";
+import { hav, live, circText, STATUS, parseHabitat, HABITAT_ABOUT, mainPhotoOf } from "../core/model.js";
 import { SITE_PARTS, CLIM_Y, HOR_AZ, siteKey, fetchSite } from "../core/site.js";
 import { photoSection, bindPhotoSection, openLightbox } from "./photos.js";
 import { fruitTraits, TRAITS, ripeLabel, PROP_TRAITS } from "../core/fruit.js";
@@ -455,8 +455,8 @@ export function renderDetail() {
   const tabs = [["p", "Přehled", ""], ["m", "Měření", nMeas], ["f", "Fotky", t.photos.length], ...(t.has ? [["s", "Místo", ""]] : [])];
   if (!tabs.some(x => x[0] === dTab)) dTab = "p";
   const pane = (k, html) => `<div class="dpane" data-pane="${k}"${dTab === k ? "" : " hidden"}>${html}</div>`;
-  const tPh = t.photos.filter(x => x.kind !== "fruit" && x.kind !== "seed"), hero = tPh[tPh.length - 1], rest = t.photos.filter(x => x !== hero).slice(-4).reverse();
-  const strip = t.photos.length ? `<section class="dstrip">${hero ? `<button class="hero" data-ph="${hero.id}"><img data-photo="${esc(hero.file)}" alt="strom" loading="lazy"></button>` : ""}
+  const hero = mainPhotoOf(t.rec), rest = t.photos.filter(x => x !== hero).slice(-4).reverse();
+  const strip = t.photos.length ? `<section class="dstrip">${hero ? `<button class="hero${hero.h > hero.w ? " tall" : ""}" data-ph="${hero.id}"><img data-photo="${esc(hero.file)}" alt="strom" loading="lazy"></button>` : ""}
       <div class="thumbs">${rest.map(x => `<button data-ph="${x.id}"><img data-photo="${esc(x.thumb || x.file)}" alt="" loading="lazy"></button>`).join("")}<button class="more" data-goto="f">${t.photos.length > rest.length + (hero ? 1 : 0) ? `všech ${t.photos.length} →` : "Fotky →"}</button></div></section>`
     : `<section class="dstrip none"><span class="muted">Zatím žádné fotografie.</span> ${ro ? "" : `<a href="#" data-goto="f">Přidat fotky →</a>`}</section>`;
   el.innerHTML = `
@@ -517,7 +517,7 @@ export function renderDetail() {
   el.querySelectorAll("[data-copy]").forEach(s => s.addEventListener("click", () => { navigator.clipboard && navigator.clipboard.writeText(s.dataset.copy); s.textContent = "zkopírováno ✓"; }));
   el.querySelector("#siteRetry")?.addEventListener("click", () => ensureSite(t, true));
   el.querySelector("#histBtn")?.addEventListener("click", e => {
-    e.preventDefault(); const FL = { site: "stanoviště", measurements: "měření", fruitObs: "pozorování plodů", obs: "výška, koruna, plodnost, ohrožení", photos: "fotky", lat: "GPS", lon: "GPS", short: "název", subname: "doplňující název", visit: "seznam k návštěvě", formerNames: "dřívější názvy", name: "dlouhý název", inv: "inv. č.", alt: "nadm. výška", height: "výška", crown: "koruna", habitat: "typ", ripening: "zrání", status: "kategorie", note: "poznámka", cultivars: "kultivar", area: "lokalita", archived: "vyřazení" };
+    e.preventDefault(); const FL = { site: "stanoviště", measurements: "měření", fruitObs: "pozorování plodů", obs: "výška, koruna, plodnost, ohrožení", photos: "fotky", mainPhoto: "hlavní fotka", lat: "GPS", lon: "GPS", short: "název", subname: "doplňující název", visit: "seznam k návštěvě", formerNames: "dřívější názvy", name: "dlouhý název", inv: "inv. č.", alt: "nadm. výška", height: "výška", crown: "koruna", habitat: "typ", ripening: "zrání", status: "kategorie", note: "poznámka", cultivars: "kultivar", area: "lokalita", archived: "vyřazení" };
     $("hist").innerHTML = `<ul style="margin:6px 0 0;padding-left:16px">${[...t.rec.history].reverse().slice(0, 30).map(h => `<li>${new Date(h.at).toLocaleString("cs-CZ")} · ${esc(h.by || "?")}: ${[...new Set(h.fields.map(f => FL[f] || f))].join(", ")}</li>`).join("")}</ul>`;
   });
   el.querySelectorAll("[data-fophoto]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); openLightbox(t.id, a.dataset.fophoto); }));

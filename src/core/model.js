@@ -27,7 +27,7 @@ const HISTORY_MAX = 60;
 // pořadí klíčů v souboru (pro čitelnost a stabilní diffy)
 const ORDER = {
   tree: ["schema", "type", "id", "inv", "name", "short", "subname", "formerNames", "area", "place", "cultivars", "lat", "lon", "acc", "alt", "altText",
-    "height", "crown", "habitat", "poly", "ripening", "ripe", "fruit", "status", "archived", "note", "visit", "measurements", "fruitObs", "obs", "photos", "site", "legacy",
+    "height", "crown", "habitat", "poly", "ripening", "ripe", "fruit", "status", "archived", "note", "visit", "measurements", "fruitObs", "obs", "photos", "mainPhoto", "site", "legacy",
     "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
   orchard: ["schema", "type", "id", "name", "place", "lat", "lon", "altRange", "note", "genotypes", "rows", "layout", "site",
     "archived", "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
@@ -38,6 +38,13 @@ export const STATUS = [
   ["poškozená", "poškozená"], ["zaniklá", "zaniklá"], ["nenalezena", "nenalezena"],
 ];
 export const PHOTO_KINDS = { tree: "Strom", fruit: "Plody", seed: "Semena" };
+// hlavní fotka stromu (velká v Přehledu): vybraná (mainPhoto = id fotky), jinak nejnovější fotka stromu; když je vybraná
+// smazaná nebo změněná na plody / semena, platí zase nejnovější
+export const isTreePhoto = p => p.kind !== "fruit" && p.kind !== "seed";
+export function mainPhotoOf(rec) {
+  const ph = live(rec.photos).filter(isTreePhoto);
+  return ph.find(p => p.id === rec.mainPhoto) || ph[ph.length - 1] || null;
+}
 // druh fotky po kliknutí na „změnit na …“ (strom → plody → semena → strom)
 export const nextKind = k => k === "fruit" ? "seed" : k === "seed" ? "tree" : "fruit";
 const KIND_ACC = { tree: "fotku stromu", fruit: "fotku plodů", seed: "fotku semen" };
@@ -71,7 +78,7 @@ export function nextFreeName(short, area, allShorts) {
 export function emptyTree(id = newId()) {
   return { schema: SCHEMA, type: "tree", id, inv: null, name: "", short: "", subname: null, formerNames: [], area: "", place: null, cultivars: [],
     lat: null, lon: null, acc: null, alt: null, altText: null, height: null, crown: null, habitat: null, poly: null, ripening: null, ripe: null, fruit: null,
-    status: [], archived: false, note: null, measurements: [], fruitObs: [], obs: [], photos: [], site: null, _ts: {}, history: [] };
+    status: [], archived: false, note: null, measurements: [], fruitObs: [], obs: [], photos: [], mainPhoto: null, site: null, _ts: {}, history: [] };
 }
 export function emptyOrchard(id = newId()) {
   return { schema: SCHEMA, type: "orchard", id, name: "", place: null, lat: null, lon: null, altRange: null, note: null,

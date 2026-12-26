@@ -199,6 +199,17 @@ await new Promise(r => setTimeout(r, 300)); await shot("03-lightbox");
   await page.evaluate(() => document.querySelector(".modal-bg [data-close]").click());
   check("detail: potvrzení smazání fotky je nad prohlížečem", top === "cfOk" && await page.evaluate(n => !!document.querySelector("#lb.on") && !document.querySelector(".modal-bg") && document.querySelectorAll("#detail .gal button").length === n, n), String(top)); }
 await page.keyboard.press("Escape");
+{ // hlavní fotka: jiná fotka stromu se nastaví jako velká v Přehledu, v galerii má hvězdičku (strom s více fotkami stromu)
+  const back = await page.evaluate(() => { const o = window.oskeruse, cur = o.sel, t = o.trees.find(t => t.has && !t.archived && t.photos.filter(p => p.kind === "tree").length > 1); o.hooks.select(t.id); return cur; });
+  await page.waitForSelector("#detail .gal button.main", { timeout: 10000 });
+  const st = () => page.evaluate(() => ({ hero: document.querySelector("#detail .dstrip .hero")?.dataset.ph, star: [...document.querySelectorAll("#detail .gal button.main")].map(b => b.dataset.ph).join() }));
+  const a = await st(), pick = await page.evaluate(h => [...document.querySelector("#detail .gal").querySelectorAll("button")].map(b => b.dataset.ph).find(id => id !== h), a.hero);
+  await page.evaluate(id => document.querySelector(`#detail .gal button[data-ph="${id}"]`).click(), pick);
+  await page.waitForSelector("#lbMain"); await page.evaluate(() => document.querySelector("#lbMain").click()); await page.waitForSelector("#lb.on .lb-main"); const b = await st(), btn = !!(await page.$("#lbMain"));
+  await new Promise(r => setTimeout(r, 400)); await shot("03a-hlavni-fotka");
+  check("detail: nastavení hlavní fotky", a.star === a.hero && pick && b.hero === pick && b.star === pick && !btn, JSON.stringify({ a, pick, b, btn }));
+  await page.keyboard.press("Escape"); await page.click('#detail [data-dtab="p"]').catch(() => {}); await new Promise(r => setTimeout(r, 400)); await shot("03c-prehled-hlavni");
+  await page.evaluate(id => window.oskeruse.hooks.select(id), back); }
 
 { // „Co doplnit“ → formulář: „přidat měření“ přepne na Měření a otevře formulář obvodu; nabídka ⋯ u řádku
   const fx = await page.$('#dScore [data-fix="add:circ"], #dScore [data-fix="add:weight"], #dScore [data-fix="add:size"]'), fk = fx && await fx.evaluate(e => e.dataset.fix);
@@ -748,6 +759,30 @@ await page.click('.tab[data-v="vMap"]'); await page.select("#colorBy", "obv"); a
 }
 
 if (on("kontrola")) {
+await fresh("kontrola");
+{ // přesun fotky k jinému stromu: soubory i záznam, prohlížeč zůstane u sousední fotky; po smazání také
+  const st = () => page.evaluate(async ([a, b]) => { const o = window.oskeruse, ex = async f => !!(await o.repo.photoFile(f).catch(() => null)), ph = id => o.byId[id].photos; return { a: ph(a).map(p => p.id), b: ph(b).map(p => p.id), bf: (await Promise.all(ph(b).flatMap(p => [p.file, p.thumb].filter(Boolean)).map(ex))).every(Boolean), first: ph(b)[0]?.file, cap: document.querySelector("#lbCap .n")?.textContent, on: !!document.querySelector("#lb.on") }; }, window_ab);
+  const window_ab = await page.evaluate(() => { const o = window.oskeruse, T = o.trees.filter(t => t.has && !t.archived), a = T.find(t => t.photos.length >= 5 && t.photos.every(p => p.kind === "tree")) || T.find(t => t.photos.length >= 5), b = T.find(t => t.photos.length && t.id !== a.id && t.photos.length < 3); return [a.id, b.id]; });
+  const [A, B] = window_ab, s0 = await st(), order = await page.evaluate(id => { const p = window.oskeruse.byId[id].photos; return [...p.filter(x => x.kind === "tree"), ...p.filter(x => x.kind === "fruit"), ...p.filter(x => x.kind === "seed")].map(x => x.id); }, A);
+  const pid = order[2], old = await page.evaluate(([id, p]) => window.oskeruse.byId[id].photos.find(x => x.id === p).file, [A, pid]);
+  await page.evaluate(id => window.oskeruse.hooks.select(id), A); await page.waitForSelector(`#detail .gal [data-ph="${pid}"]`, { timeout: 10000 }); await page.evaluate(p => document.querySelector(`#detail .gal [data-ph="${p}"]`).click(), pid);
+  await page.waitForSelector("#lbMove"); await page.click("#lbMove"); await page.waitForSelector("#mvIn"); await shot("50a-presun-fotky");
+  await page.type("#mvIn", "tohle není strom"); const dis = await page.$eval("#mvOk", e => e.disabled);
+  await page.$eval("#mvIn", (e, id) => { const t = window.oskeruse.byId[id]; e.value = `${t.invLbl} · ${t.short}`; e.dispatchEvent(new Event("input")); }, B); await page.click("#mvOk");
+  await page.waitForFunction(([id, p]) => !window.oskeruse.byId[id].photos.some(x => x.id === p), { timeout: 10000 }, [A, pid]); await new Promise(r => setTimeout(r, 300));
+  const s1 = await st(), gone = await page.evaluate(f => window.oskeruse.repo.photoFile(f).then(() => false, () => true), old);
+  check("přesun fotky k jinému stromu", dis && s1.a.length === s0.a.length - 1 && s1.b.length === s0.b.length + 1 && s1.b[0] === pid && s1.first === `foto/${B}/${pid}.webp` && s1.bf && gone, JSON.stringify({ dis, s0, s1, gone }).slice(0, 400));
+  await page.click("#lbDel"); await page.waitForSelector("#cfOk"); await page.click("#cfOk"); await page.waitForFunction(([id, n]) => window.oskeruse.byId[id].photos.length === n, { timeout: 10000 }, [A, s0.a.length - 2]); await new Promise(r => setTimeout(r, 300)); const s2 = await st();
+  check("po přesunu i smazání zůstane prohlížeč u sousední fotky", s1.on && s2.on && s1.cap === `3 / ${order.length - 1}` && s2.cap === `3 / ${order.length - 2}`, `${s1.cap} → ${s2.cap}`);
+  await page.keyboard.press("Escape"); }
+{ // Kontrola dat: fotka s popiskem jiného stromu, „v pořádku“ ji přestane hlásit; stejné snímky
+  const [A, B, pid] = await page.evaluate(async () => { const o = window.oskeruse, a = o.trees.find(t => /^Berberk/.test(t.short) && t.photos.some(p => p.kind === "tree")), b = o.trees.find(t => t.short === "Pod Ostrým V"), p = a.photos.find(p => p.kind === "tree");
+    await o.hooks.saveTree(a.id, r => ({ photos: r.photos.map(x => x.id === p.id ? { ...x, caption: "pod Ostrým V", original: null, checked: false } : x) })); return [a.id, b.id, p.id]; });
+  await page.evaluate(() => window.oskeruse.hooks.showTab("vCheck")); await page.waitForSelector(`[data-pcok="${A}|${pid}"]`, { timeout: 10000 }); const hint = !!(await page.$(`[data-pcmove="${A}|${pid}|${B}"]`));
+  await page.click("#pcDup"); await page.waitForFunction(() => !document.querySelector("#pcDup"), { timeout: 60000 }); await page.evaluate(() => document.querySelector("#phTreeH").scrollIntoView()); await new Promise(r => setTimeout(r, 500)); await shot("50b-kontrola-fotek");
+  await page.evaluate(k => document.querySelector(`[data-pcok="${k}"]`).click(), `${A}|${pid}`); const off = await page.waitForFunction(k => !document.querySelector(`[data-pcok="${k}"]`), { timeout: 10000 }, `${A}|${pid}`).then(() => true, () => false);
+  const g0 = await page.$$eval("[data-pcokg]", a => a.length); if (g0) await page.evaluate(() => document.querySelector("[data-pcokg]").click()); const g1 = await page.waitForFunction(n => document.querySelectorAll("[data-pcokg]").length === n - 1, { timeout: 10000 }, g0).then(() => g0 - 1, () => null);
+  check("Kontrola dat: fotky u nesprávného stromu a stejné snímky", hint && off && (g0 === 0 || g1 === g0 - 1), JSON.stringify({ hint, off, g0, g1 })); }
 await fresh("kontrola");
 // pozorování plodů: přidání přes formulář v detailu stromu
 await page.type("#q", "V dolíku"); await new Promise(r => setTimeout(r, 400)); await page.keyboard.press("Escape");

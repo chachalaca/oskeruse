@@ -1,5 +1,6 @@
-import { app, $, esc, toast, confirmBox } from "./util.js";
-import { newId, live, PHOTO_KINDS, nextKind } from "../core/model.js";
+import { app, $, esc, toast, confirmBox, modal } from "./util.js";
+import { photoChecker } from "../core/photocheck.js";
+import { newId, live, PHOTO_KINDS, nextKind, isTreePhoto, mainPhotoOf } from "../core/model.js";
 
 /* ---------- načítání obrázků ze složky ---------- */
 const urls = new Map(); // cesta → object URL
@@ -22,11 +23,12 @@ export function hydrate(root) {
 const count = n => n === 1 ? "1 foto" : n < 5 ? `${n} fotky` : `${n} fotek`;
 export function photoSection(t) {
   const p = { tree: t.photos.filter(x => x.kind !== "fruit" && x.kind !== "seed"), fruit: t.photos.filter(x => x.kind === "fruit"), seed: t.photos.filter(x => x.kind === "seed") };
+  const main = p.tree.length > 1 ? mainPhotoOf(t.rec) : null;
   const gal = k => {
     const a = p[k];
     if (!a.length) return `<div class="gal-h"><b>${PHOTO_KINDS[k]}</b><span>bez fotografie</span></div>`;
     return `<div class="gal-h"><b>${PHOTO_KINDS[k]}</b><span>${count(a.length)}</span></div>
-      <div class="gal ${a.length === 1 ? "one" : a.length === 2 ? "two" : ""}">${a.map(x => `<button data-ph="${x.id}" title="${esc(x.caption || "")}"><img data-photo="${esc(a.length === 1 ? x.file : x.thumb || x.file)}" alt="${PHOTO_KINDS[k]}${x.caption ? " – " + esc(x.caption) : ""}" loading="lazy"></button>`).join("")}</div>`;
+      <div class="gal ${a.length === 1 ? "one" : a.length === 2 ? "two" : ""}">${a.map(x => `<button data-ph="${x.id}" title="${esc([x === main ? "Hlavní fotka" : "", x.caption].filter(Boolean).join(" – "))}"${x === main ? ` class="main"` : ""}><img data-photo="${esc(a.length === 1 ? x.file : x.thumb || x.file)}" alt="${PHOTO_KINDS[k]}${x.caption ? " – " + esc(x.caption) : ""}" loading="lazy"></button>`).join("")}</div>`;
   };
   const drop = app.readOnly ? "" : `<div class="dropzone" id="phDrop">Přetáhněte sem fotky nebo <label>vyberte soubory<input type="file" id="phInput" accept="image/*" multiple hidden></label> · přidat jako
      <select id="phKind" style="font:inherit;font-size:12px;padding:1px 4px;border:1px solid var(--line);border-radius:5px"><option value="tree">strom</option><option value="fruit">plody</option><option value="seed">semena</option></select><div id="phProg" class="muted"></div></div>`;
@@ -137,15 +139,68 @@ function showLb() {
   const img = $("lbImg"); img.removeAttribute("src"); img.alt = x.caption || "";
   photoURL(x.file).then(u => { if (lb.list[lb.i] === x) img.src = u; }, () => { img.alt = "Soubor fotografie ve složce chybí."; });
   const extra = x.caption && !(t.short + " " + t.name).toLowerCase().includes(x.caption.replace(/´/g, "").toLowerCase()) ? ` – ${esc(x.caption)}` : "";
+  const nTree = lb.list.filter(isTreePhoto).length, isMain = nTree > 1 && mainPhotoOf(t.rec)?.id === x.id;
   $("lbCap").innerHTML = `<span><b>${PHOTO_KINDS[x.kind] || "Foto"}</b> · ${esc(t.invLbl)} ${esc(t.short)}${extra}${x.date ? ` · ${/^\d{4}$/.test(x.date) ? x.date : new Date(x.date).toLocaleDateString("cs-CZ")}` : ""}${x.author ? ` · ${esc(x.author)}` : ""}</span><span class="n">${lb.i + 1} / ${lb.list.length}</span>
-    ${app.readOnly ? "" : `<button class="btn" id="lbKind">změnit na ${PHOTO_KINDS[nextKind(x.kind)].toLowerCase()}</button><button class="btn" id="lbCaption">popis</button><button class="btn" id="lbDel">smazat</button>`}`;
+    ${isMain ? `<span class="lb-main" title="Velká fotka v Přehledu">★ hlavní fotka</span>` : ""}${app.readOnly ? "" : `${nTree > 1 && isTreePhoto(x) && !isMain ? `<button class="btn" id="lbMain" title="Zobrazí se velká v Přehledu">☆ nastavit jako hlavní</button>` : ""}<button class="btn" id="lbKind">změnit na ${PHOTO_KINDS[nextKind(x.kind)].toLowerCase()}</button><button class="btn" id="lbCaption">popis</button><button class="btn" id="lbMove">přesunout…</button><button class="btn" id="lbDel">smazat</button>`}`;
   $("lbPrev").style.display = $("lbNext").style.display = lb.list.length > 1 ? "" : "none";
+  $("lbMain")?.addEventListener("click", async () => { if (await app.hooks.saveTree(lb.tree, () => ({ mainPhoto: x.id }))) reopen(x.id); });
   $("lbKind")?.addEventListener("click", () => updatePhoto(x.id, { kind: nextKind(x.kind) }));
   $("lbCaption")?.addEventListener("click", () => { const c = prompt("Popis fotografie:", x.caption || ""); if (c !== null) updatePhoto(x.id, { caption: c.trim() || null }); });
   $("lbDel")?.addEventListener("click", async () => {
     if (!await confirmBox("Smazat tuto fotografii z katalogu?", "Smazat", true)) return;
+    const next = neighbour();
     const ok = await app.hooks.saveTree(lb.tree, r => ({ photos: live(r.photos).filter(p => p.id !== x.id) }), "Fotografie smazána.");
-    if (ok) { await app.repo.removePhotoFile(x.file); if (x.thumb) await app.repo.removePhotoFile(x.thumb); reopen(); }
+    if (ok) { await app.repo.removePhotoFile(x.file); if (x.thumb) await app.repo.removePhotoFile(x.thumb); reopen(next); }
+  });
+  $("lbMove")?.addEventListener("click", async () => { const next = neighbour(); if (await movePhotoDialog(lb.tree, x.id)) reopen(next); });
+}
+// po smazání nebo přesunu se ukáže sousední fotka (další, u poslední předchozí)
+const neighbour = () => (lb.list[lb.i + 1] || lb.list[lb.i - 1])?.id;
+
+/* ---------- přesun fotky k jinému stromu ---------- */
+export const treeLbl = t => `${t.invLbl} · ${t.short}`;
+const sameFile = async (a, b) => { if (a.size !== b.size) return false; const [x, y] = (await Promise.all([a.arrayBuffer(), b.arrayBuffer()])).map(q => new Uint8Array(q)); return x.every((v, i) => v === y[i]); };
+export { sameFile };
+export async function removePhoto(treeId, pid, msg) {
+  const p = live(app.byId[treeId]?.rec.photos).find(p => p.id === pid); if (!p) return false;
+  const ok = await app.hooks.saveTree(treeId, r => ({ photos: live(r.photos).filter(q => q.id !== pid) }), msg);
+  if (ok) for (const f of [p.file, p.thumb]) if (f) await app.repo.removePhotoFile(f);
+  return ok;
+}
+// Pořadí je bezpečné i při přerušení: zkopírovat soubory → zapsat k novému stromu → odebrat u původního → smazat staré soubory.
+// Má-li cílový strom stejný snímek už u sebe, fotka se u původního stromu jen odebere.
+export async function movePhoto(from, pid, to) {
+  const src = app.byId[from], dst = app.byId[to], p = live(src?.rec.photos).find(x => x.id === pid);
+  if (!p || !dst || from === to) return false;
+  try {
+    const main = await app.repo.photoFile(p.file);
+    for (const q of live(dst.rec.photos)) { const f = await app.repo.photoFile(q.file).catch(() => null); if (f && await sameFile(main, f)) return await removePhoto(from, pid, `${esc(treeLbl(dst))} tuto fotku už má, tady byla odebrána.`); }
+    const n = { ...p, checked: true, file: `foto/${to}/${pid}.webp` }; delete n.ts;
+    await app.repo.writePhoto(to, `${pid}.webp`, main);
+    if (p.thumb) { const t = await app.repo.photoFile(p.thumb).catch(() => null); n.thumb = t ? `foto/${to}/${pid}.t.webp` : null; if (t) await app.repo.writePhoto(to, `${pid}.t.webp`, t); }
+    // na začátek: bez vybrané hlavní fotky platí poslední v pořadí, přesun ji nemá změnit
+    if (!await app.hooks.saveTree(to, r => ({ photos: [n, ...live(r.photos).filter(q => q.id !== pid)] }))) return false;
+    return await removePhoto(from, pid, `Fotka přesunuta: ${esc(treeLbl(dst))}.`);
+  } catch (e) { console.error(e); toast("Přesun se nepodařil: " + esc(e.message || e), "err"); return false; }
+}
+// výběr cílového stromu; vrací true po přesunu
+export function movePhotoDialog(from, pid) {
+  const t = app.byId[from], p = live(t.rec.photos).find(x => x.id === pid), T = app.trees.filter(x => !x.archived && x.id !== from);
+  const hint = photoChecker(app.trees.map(x => x.rec))(t.rec, p), linked = [...live(t.rec.measurements), ...live(t.rec.fruitObs), ...live(t.rec.obs)].some(o => o.photo === pid);
+  return new Promise(res => {
+    let done = false;
+    const m = modal(`<div class="mhead"><h3>Přesunout fotku k jinému stromu</h3><button class="btn icon" data-close title="Zavřít">✕</button></div><div class="mbody">
+      <p style="margin:0 0 8px">Teď je u stromu <b>${esc(treeLbl(t))}</b>.${hint ? ` <span class="muted">${esc(hint.why)}</span>` : ""}</p>
+      ${hint?.trees.length ? `<div class="mv-hint">${hint.trees.map(id => `<button class="btn sm" data-mv="${id}">${esc(treeLbl(app.byId[id]))}</button>`).join("")}</div>` : ""}
+      <input id="mvIn" list="mvTrees" placeholder="inv. č. nebo název stromu" autocomplete="off" style="width:100%;box-sizing:border-box;font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:6px"><datalist id="mvTrees">${T.map(x => `<option value="${esc(treeLbl(x))}">`).join("")}</datalist>
+      <p class="muted" id="mvMsg" style="font-size:12.5px;min-height:1.3em;margin:6px 0 0">${linked ? "Pozorování, ke kterému fotka patří, zůstane u původního stromu." : ""}</p></div>
+      <div class="mfoot"><button class="btn" data-close>Zpět</button><button class="btn primary" id="mvOk" disabled>Přesunout</button></div>`, { onClose: () => { if (!done) res(false); } });
+    const q = s => m.el.querySelector(s), inp = q("#mvIn"), ok = q("#mvOk");
+    const pick = () => { const v = inp.value.trim(), low = v.toLocaleLowerCase("cs"); return v && (T.find(x => treeLbl(x) === v) || T.find(x => String(x.inv ?? "").trim() === v) || T.find(x => x.short.toLocaleLowerCase("cs") === low)) || null; };
+    inp.addEventListener("input", () => { ok.disabled = !pick(); });
+    m.el.querySelectorAll("[data-mv]").forEach(b => b.addEventListener("click", () => { inp.value = treeLbl(app.byId[b.dataset.mv]); ok.disabled = !pick(); }));
+    const go = async () => { const d = pick(); if (!d || done) return; done = true; ok.disabled = true; m.close(); res(await movePhoto(from, pid, d.id)); };
+    ok.addEventListener("click", go); inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); go(); } });
   });
 }
 async function updatePhoto(pid, patch) {
@@ -154,8 +209,7 @@ async function updatePhoto(pid, patch) {
 }
 function reopen(pid) {
   const t = app.byId[lb.tree]; if (!t || !t.photos.length) return closeLb();
-  const cur = pid || lb.list[Math.min(lb.i, lb.list.length - 2)]?.id;
-  openLightbox(lb.tree, cur);
+  openLightbox(lb.tree, pid);
 }
 function closeLb() { $("lb").classList.remove("on"); }
 export function initLightbox() {

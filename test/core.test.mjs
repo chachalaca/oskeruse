@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { emptyTree, applyPatch, mergeRecords, parseCirc, circText, parseCoords, live, serialize, parseRecord, conflictBase, validateTree, fruitObsFrom, parseHabitat } from "../src/core/model.js";
+import { emptyTree, applyPatch, mergeRecords, parseCirc, circText, parseCoords, live, serialize, parseRecord, conflictBase, validateTree, fruitObsFrom, parseHabitat, mainPhotoOf } from "../src/core/model.js";
 import { Repo } from "../src/core/repo.js";
 import { NodeDir } from "../tools/nodefs.mjs";
 
@@ -373,4 +373,13 @@ test("úplnost údajů stromu (skóre 0–100)", async () => {
   // bez skutečného měření nejvýš ⅔
   assert.equal(part({ fobs: [], photos: [{ kind: "fruit", date: "2020-09-01" }], nofruit: nf(2022, 2023, 2024) }, "wt").got, 2 / 3);
   assert.equal(scoreBand(95)[0], 90); assert.equal(scoreBand(49)[0], 0); assert.equal(scoreBand(null), null);
+});
+
+test("hlavní fotka: vybraná, jinak nejnovější fotka stromu", () => {
+  const ph = [{ id: "a", kind: "tree" }, { id: "b", kind: "tree" }, { id: "c", kind: "fruit" }];
+  assert.equal(mainPhotoOf({ photos: ph }).id, "b");
+  assert.equal(mainPhotoOf({ photos: ph, mainPhoto: "a" }).id, "a");
+  assert.equal(mainPhotoOf({ photos: ph, mainPhoto: "c" }).id, "b", "plody hlavní být nemohou");
+  assert.equal(mainPhotoOf({ photos: [{ ...ph[0], deleted: true }, ph[1]], mainPhoto: "a" }).id, "b", "smazaná");
+  assert.equal(mainPhotoOf({ photos: [ph[2]] }), null); assert.equal(mainPhotoOf({}), null);
 });
