@@ -239,7 +239,7 @@ async function applyRecord(r, files) {
     if (rec.visit && visitDone(rec.visit.at, r.at)) patch.visit = null; // každý záznam z návštěvy strom odebere ze seznamu
     const ph = newPhotos.filter(p => !has(rec.photos, p.id)); if (ph.length) patch.photos = [...live(rec.photos), ...ph];
     if (r.fruit) { const id = derivedId(r.id, "obs"); if (!has(rec.fruitObs, id)) { const firstFruit = newPhotos.find(p => p.kind === "fruit");
-      const o = fruitObsFrom({ ...r.fruit, date, author: who, note: r.note, photo: firstFruit ? firstFruit.id : null }, id); if (o) patch.fruitObs = [...live(rec.fruitObs), o]; } }
+      const o = fruitObsFrom({ ...r.fruit, ...(r.fruit.sizes ? sizesFrom(r.fruit.sizes) : {}), date, author: who, note: r.note, photo: firstFruit ? firstFruit.id : null }, id); if (o) patch.fruitObs = [...live(rec.fruitObs), o]; } }
     if (r.circ) { const id = derivedId(r.id, "m"), pc = parseCirc(r.circ); if (pc && pc.eq && !has(rec.measurements, id)) patch.measurements = [...live(rec.measurements), { id, year: +date.slice(0, 4), text: r.circ, ...pc, author: who, source: "terén", date, ...(newPhotos[0] ? { photo: newPhotos[0].id } : {}) }]; }
     if (r.ripe) patch.ripe = { from: r.ripe.from, to: r.ripe.to, src: "terén:" + r.id };
     if (obsKind(r) === "pos" && r.pos && r.pos.lat != null) { patch.lat = r.pos.lat; patch.lon = r.pos.lon; patch.acc = r.pos.acc ?? null; }

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { emptyTree, applyPatch, mergeRecords, parseCirc, circText, parseCoords, live, serialize, parseRecord, conflictBase, validateTree, fruitObsFrom, parseHabitat, mainPhotoOf } from "../src/core/model.js";
+import { sizesFrom } from "../src/core/field.js";
+import { emptyTree, applyPatch, mergeRecords, parseCirc, circText, parseCoords, live, serialize, parseRecord, conflictBase, validateTree, fruitObsFrom, parseHabitat, mainPhotoOf, sdOf, roughWhy } from "../src/core/model.js";
 import { Repo } from "../src/core/repo.js";
 import { NodeDir } from "../tools/nodefs.mjs";
 
@@ -68,6 +69,12 @@ test("pozorování plodů: průměr a slučování po položkách", () => {
   assert.equal(o.weight, 8.1); assert.equal(o.weightN, 10); assert.equal(o.width, null); assert.equal(o.sizeN, null);
   assert.equal(fruitObsFrom({ weightTotal: "", width: "0" }), null);
   const s = fruitObsFrom({ width: 2.4, length: 2.8, sizeN: 18 }, "o2"); assert.equal(s.weight, null); assert.equal(s.sizeN, 18); assert.equal(s.sugar, null);
+  // rozptyl mezi plody: SD, počet délek a odhad měřítka jen když jsou známé (starší záznamy se nemění)
+  assert.ok(!("widthSd" in s) && !("lengthN" in s) && !("approx" in s));
+  const z = sizesFrom([[2, 3], [3, null], [4, 5]]), q = fruitObsFrom({ ...z, approx: true }, "o3");
+  assert.deepEqual([q.width, q.widthSd, q.length, q.lengthSd, q.sizeN, q.lengthN, q.approx], [3, 1, 4, 1.41, 3, 2, true]); assert.ok(!("sizes" in q));
+  assert.equal(sdOf([2.4]), null); assert.ok(!("widthSd" in fruitObsFrom(sizesFrom([[2.4, 2.8]]))));
+  assert.match(roughWhy(q), /jen 3 plody.*měřítko/); assert.equal(roughWhy({ sizeN: 10 }), null); assert.match(roughWhy({ weightN: 4 }, "weight"), /jen 4/);
   assert.equal(fruitObsFrom({ sugar: "19,6" }).sugar, 19.6); assert.equal(fruitObsFrom({ sugar: "120" }), null);
   const base = applyPatch(emptyTree("t1"), { name: "x" }, "a", "2026-01-01T00:00:00Z").rec;
   const a = applyPatch(base, { fruitObs: [o] }, "a", "2026-01-02T00:00:00Z").rec;

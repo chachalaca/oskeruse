@@ -307,14 +307,34 @@ export function treeObsFrom({ kind, date, value, author, note, photo }, id = new
 // Položka kolekce fruitObs: { id, date ("2026-09-20" nebo jen rok "2025"), author, weight (průměr g/plod),
 //   weightTotal (g), weightN (počet vážených plodů), width, length (průměr cm), sizeN (počet měřených plodů),
 //   sugar (cukernatost ve °Bx), note, photo (id fotky u stromu, volitelně) }
+//   jen když jsou známé: widthSd, lengthSd (směrodatná odchylka mezi plody, cm), lengthN (u kolika plodů je změřená délka,
+//   když to nejsou všechny – plody otočené stopkou k fotoaparátu délku neukážou), approx: true (měřítko jen odhadnuté)
+export const FEW_FRUITS = 10; // z méně plodů je průměr jen orientační
+export function sdOf(vals) {
+  const v = vals.filter(x => x != null); if (v.length < 2) return null;
+  const m = v.reduce((a, b) => a + b, 0) / v.length;
+  return Math.round(Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / (v.length - 1)) * 100) / 100;
+}
+// proč jsou rozměry (hmotnost) jen orientační; null = nejsou
+export function roughWhy(o, k = "size") {
+  const n = (k === "weight" ? o.weightN : o.sizeN) || 1, why = [];
+  if (n < FEW_FRUITS) why.push(`jen ${n} ${n === 1 ? "plod" : n < 5 ? "plody" : "plodů"}, spolehlivý průměr chce aspoň ${FEW_FRUITS}`);
+  if (k === "size" && o.approx) why.push("měřítko je jen odhad");
+  return why.length ? why.join("; ") : null;
+}
 // "100 g / 10" → průměr; vrací null, když nic nedává smysl
-export function fruitObsFrom({ date, author, weightTotal, weightN, width, length, sizeN, sugar, note, photo }, id = newId(8)) {
+export function fruitObsFrom({ date, author, weightTotal, weightN, width, length, sizeN, sugar, note, photo, widthSd, lengthSd, lengthN, approx }, id = newId(8)) {
   const num = v => (v === "" || v == null || !isFinite(+v) || +v <= 0) ? null : +v;
   const wt = num(weightTotal), wn = num(weightN) ?? (wt != null ? 1 : null);
   const o = { id, date: date || null, author: author || null, weight: wt != null && wn ? Math.round(wt / wn * 10) / 10 : null,
     weightTotal: wt, weightN: wt != null ? wn : null, width: num(width), length: num(length), sizeN: num(sizeN),
     sugar: num(String(sugar ?? "").replace(",", ".")) != null && +String(sugar).replace(",", ".") < 50 ? +String(sugar).replace(",", ".") : null, note: note || null, photo: photo || null };
   if (o.width != null || o.length != null) o.sizeN = o.sizeN ?? 1; else o.sizeN = null;
+  const sd = v => v === "" || v == null || !isFinite(+v) || +v < 0 ? null : Math.round(+v * 100) / 100;
+  if (o.width != null && o.sizeN > 1 && sd(widthSd) != null) o.widthSd = sd(widthSd);
+  if (o.length != null && (num(lengthN) ?? o.sizeN) > 1 && sd(lengthSd) != null) o.lengthSd = sd(lengthSd);
+  if (o.length != null && num(lengthN) != null && +lengthN < o.sizeN) o.lengthN = +lengthN;
+  if (approx && o.sizeN != null) o.approx = true;
   return o.weight == null && o.width == null && o.length == null && o.sugar == null ? null : o;
 }
 

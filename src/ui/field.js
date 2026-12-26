@@ -395,12 +395,15 @@ function renderTree() {
 }
 const num = v => v === "" || v == null ? null : +String(v).replace(",", ".");
 const sizeRow = n => `<div class="fd-grid fd-size"><label>${n}. plod – šířka (cm)<input name="w" inputmode="decimal"></label><label>délka (cm)<input name="l" inputmode="decimal"></label></div>`;
+// jak vybrat plody, aby průměr vypovídal o stromu
+const sampleHTML = k => `<div class="fd-card fd-how"><b>Jak na to</b><ol><li>Vezměte asi 20 plodů (aspoň 10) <b>tak, jak přijdou pod ruku</b> – ne ty nejhezčí.</li><li>Jen zralé, ne scvrklé ani nahnilé.</li>
+  ${k === "weight" ? "<li>Zvažte je <b>všechny najednou</b> a zadejte celkovou hmotnost a počet.</li>" : "<li>Při focení je položte <b>na bok</b>, vedle pravítko, a foťte kolmo shora.</li><li>Pokud můžete, plody i zvažte – hmotnost vypovídá o velikosti nejlépe.</li>"}</ol></div>`;
 function fieldsHTML(k) {
   switch (k) {
     case "circ": return `<label>Obvod kmene (cm)<input name="circ" required placeholder="170 · 105+97 · do 20" autocomplete="off"></label><p class="muted fd-hint">Ve výšce 1,3 m; u vícekmene obvody jednotlivých kmenů oddělte +.</p>`;
-    case "weight": return `<div class="fd-grid"><label>Hmotnost plodů (g)<input name="weightTotal" inputmode="decimal" required></label><label>Počet vážených plodů<input name="weightN" inputmode="numeric" value="10"></label></div>`;
+    case "weight": return `<div class="fd-grid"><label>Hmotnost plodů (g)<input name="weightTotal" inputmode="decimal" required></label><label>Počet vážených plodů<input name="weightN" inputmode="numeric" value="10"></label></div>${sampleHTML("weight")}`;
     case "size": return `<div id="fdSizes">${sizeRow(1)}</div><button type="button" class="btn fd-btn" id="fdSizeAdd">+ Další plod</button>
-      <p class="muted fd-hint">Každý plod zvlášť: šířka = menší rozměr, délka = od stopky ke kalichu (stačí jeden z nich). Uloží se průměr i jednotlivé rozměry.</p>`;
+      <p class="muted fd-hint">Každý plod zvlášť: šířka = menší rozměr, délka = od stopky ke kalichu (stačí jeden z nich). Uloží se průměr a rozptyl mezi plody.</p>${sampleHTML("size")}`;
     case "gone": return `<p class="muted fd-hint">Strom se na počítači označí jako <b>zaniklý</b> (zůstane v katalogu).</p><label>Komentář (nepovinný)<textarea name="note" rows="3" placeholder="např. pokácen, vyvrácen, na místě jen pařez"></textarea></label>`;
     case "nofruit": return `<p class="muted fd-hint">Strom letos <b>nemá plody</b> (nebo jen ojediněle). </p><label>Komentář (nepovinný)<textarea name="note" rows="3" placeholder="např. jen pár plodů, opadaly, po mrazu"></textarea></label>`;
     case "threat": return `<p class="muted fd-hint">Vyberte zdravotní stav. Vnější rizika změňte, jen když nějaké vidíte; při posuzování z fotky nebo po paměti zvolte „neposouzeno“.</p>${threatFields()}<label>Komentář (nepovinný)<textarea name="note" rows="3" placeholder="např. vlastník chce kácet, čerstvě zlomená větev"></textarea></label>`;

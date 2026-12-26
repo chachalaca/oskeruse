@@ -59,8 +59,8 @@ export function derive(rec) {
   t.photos = live(rec.photos);
   t.fobs = live(rec.fruitObs).slice().sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
   // souhrn přes všechna pozorování (vážený počtem plodů)
-  const wavg = (k, n) => { const xs = t.fobs.filter(o => o[k] != null); const s = xs.reduce((a, o) => a + (o[n] || 1), 0); return s ? xs.reduce((a, o) => a + o[k] * (o[n] || 1), 0) / s : null; };
-  t.fruitW = wavg("weight", "weightN"); t.fruitSugar = wavg("sugar", "_"); t.fruitWidth = wavg("width", "sizeN"); t.fruitLen = wavg("length", "sizeN");
+  const wavg = (k, n, n1) => { const xs = t.fobs.filter(o => o[k] != null), c = o => o[n1] || o[n] || 1, s = xs.reduce((a, o) => a + c(o), 0); return s ? xs.reduce((a, o) => a + o[k] * c(o), 0) / s : null; };
+  t.fruitW = wavg("weight", "weightN"); t.fruitSugar = wavg("sugar", "_"); t.fruitWidth = wavg("width", "sizeN"); t.fruitLen = wavg("length", "sizeN", "lengthN");
   // hledá se i v dlouhém názvu (nezobrazuje se), doplňujícím názvu a dřívějších názvech
   t.search = [t.invLbl, t.short, t.name, t.sub, ...t.former, t.note, t.area].filter(Boolean).join(" ").toLowerCase();
   t.searchN = t.search.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); // hledání bez ohledu na diakritiku

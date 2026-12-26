@@ -12,6 +12,7 @@
 //           threat: { health, ext, causes } (ohrožení, viz threat.js), circ: "105+97" | null, note, photos: [{ file, kind, w, h }], pos: { lat, lon, acc, n } (upřesnění polohy) }
 // Každý záznam má jedinečné id; z něj se odvozují id pozorování, měření a fotek, takže zpracování je
 // opakovatelné – když stejný soubor zpracují dva lidé, nic se nezdvojí (kolekce se slučují po položkách).
+import { sdOf } from "./model.js";
 import { needsFor } from "./needs.js";
 import { threatText, threatNeeds } from "./threat.js";
 export const INBOX_DIR = "prichozi", DONE_DIR = "zpracovano";
@@ -82,7 +83,7 @@ export function sizesFrom(pairs) {
   const ok = pairs.map(([w, l]) => [w > 0 ? +w : null, l > 0 ? +l : null]).filter(([w, l]) => w != null || l != null);
   if (!ok.length) return null;
   const avg = i => { const v = ok.map(p => p[i]).filter(x => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 100) / 100 : null; };
-  return { width: avg(0), length: avg(1), sizeN: ok.length, sizes: ok };
+  return { width: avg(0), length: avg(1), sizeN: ok.length, widthSd: sdOf(ok.map(p => p[0])), lengthSd: sdOf(ok.map(p => p[1])), lengthN: ok.filter(p => p[1] != null).length || null, sizes: ok };
 }
 export const sizesText = sizes => sizes.map(([w, l]) => `${w != null ? n1(w) : "?"}×${l != null ? n1(l) : "?"}`).join("; ");
 export function parseSizes(txt) {

@@ -186,7 +186,7 @@ await new Promise(r => setTimeout(r, 1200)); await shot("02-detail");
   await page.click('#detail [data-dtab="f"]'); const f = await page.evaluate(() => [...document.querySelectorAll("#detail [data-pane]")].filter(p => !p.hidden).map(p => p.dataset.pane).join());
   await page.click('#detail .dstrip .more').catch(() => {}); await page.click('#detail [data-dtab="s"]'); await new Promise(r => setTimeout(r, 300)); await shot("02c-detail-misto");
   await page.click('#detail [data-dtab="p"]');
-  check("detail: souhrn v hlavičce a záložky", d.tabs.length === 4 && /^Přehled/.test(d.tabs[0]) && /^Fotky\s*15/.test(d.tabs[2]) && d.vis.join() === "p" && f === "f" && /m n\. m\./.test(d.facts) && /obvod/.test(d.facts) && d.strip >= 3, JSON.stringify({ ...d, f })); }
+  check("detail: souhrn v hlavičce a záložky", d.tabs.length === 4 && /^Přehled/.test(d.tabs[0]) && d.tabs[2].replace(/\s+/g, " ") === `Fotky ${nExp}` && d.vis.join() === "p" && f === "f" && /m n\. m\./.test(d.facts) && /obvod/.test(d.facts) && d.strip >= 3, JSON.stringify({ ...d, f })); }
 { // úplnost údajů: kroužek v hlavičce a sekce „Co doplnit“ se stejným číslem
   const sc = await page.evaluate(() => ({ ring: document.querySelector("#detail .sc-ring text")?.textContent, sec: document.querySelector("#dScore .sc-head b")?.textContent, rows: document.querySelectorAll("#dScore .sc-tbl tr").length, ok: !!document.querySelector("#dScore")?.textContent.includes("Splněno") }));
   await page.click("#detail .sc-ring"); await new Promise(r => setTimeout(r, 700)); await shot("02b-detail-uplnost");
@@ -799,7 +799,15 @@ await addObs("sugar", { sugar: "19,5" });
 const sLive = await addObs("size", { paste: "2,4×2,8; 2,6×3" });
 await page.waitForFunction(n => document.querySelectorAll("#detail .tl tr[data-k]").length === n + 3, { timeout: 10000 }, fobs0).catch(() => {});
 const fobsTxt = await tlText(), fobs1 = await page.$$eval("#detail .tl tr[data-k]", a => a.length);
-check("pozorování plodů přidána samostatně (hmotnost, cukernatost, rozměry), živý výpočet", fobs1 === fobs0 + 3 && fobsTxt.includes("12,3 g") && fobsTxt.includes("2,5 × 2,9 cm") && fobsTxt.includes("19,5 °Bx") && /12,3 g\/plod/.test(wLive) && /z 2 plodů/.test(sLive), JSON.stringify({ fobs0, fobs1, wLive, sLive }));
+check("pozorování plodů přidána samostatně (hmotnost, cukernatost, rozměry), živý výpočet", fobs1 === fobs0 + 3 && fobsTxt.includes("12,3 g") && fobsTxt.includes("2,5 × 2,9 cm") && /SD 0,14 × 0,14 · 2 pl\./.test(fobsTxt) && /orientační/.test(fobsTxt) && fobsTxt.includes("19,5 °Bx") && /12,3 g\/plod/.test(wLive) && /z 2 plodů/.test(sLive), JSON.stringify({ fobs0, fobs1, wLive, sLive }));
+{ // úprava rozměrů: změna poznámky a odhadu měřítka nechá počet i SD, změna průměru SD zahodí
+  const sel = '#detail .tl tr[data-k="size"]', ed = async f => { await page.evaluate(q => [...document.querySelectorAll(q)].find(r => /2 pl\./.test(r.textContent)).querySelector("[data-oed]").click(), sel); await page.waitForSelector('#oForm[data-k="size"]'); await page.evaluate(f); await page.click("#oForm button.primary"); await page.waitForFunction(() => !document.querySelector("#oForm"), { timeout: 10000 }); await new Promise(r => setTimeout(r, 300));
+    return page.$$eval(sel, a => a.map(r => r.textContent.replace(/\s+/g, " ")).find(x => /2 pl\./.test(x)) || ""); };
+  const a = await ed(() => { document.querySelector("#oForm [name=approx]").checked = true; }), ap = await page.evaluate(() => window.oskeruse.byId[window.oskeruse.sel]?.fobs.some(o => o.approx && o.sizeN === 2 && o.widthSd === 0.14));
+  await page.evaluate(q => [...document.querySelectorAll(q)].find(r => /2 pl\./.test(r.textContent)).querySelector("[data-oed]").click(), sel); await page.waitForSelector('#oForm[data-k="size"]'); await new Promise(r => setTimeout(r, 600)); await shot("10a2-rozmery-formular"); await page.click("#oForm .of-x");
+  await page.evaluate(q => document.querySelector(q).scrollIntoView({ block: "center" }), sel); await shot("10a3-rozmery-sd");
+  const b = await ed(() => { const i = document.querySelector("#oForm [name=w]"); i.value = "2,7"; });
+  check("úprava rozměrů: SD zůstane, dokud se nezmění průměr", /SD 0,14 × 0,14/.test(a) && ap && /SD \? × 0,14/.test(b) && /2,7/.test(b), JSON.stringify({ a, ap, b })); }
 { // pozorování s fotkou a poznámkou (jako v telefonu): obvod + fotka stromu → fotka u stromu, v časové ose poznámka a odkaz
   const { execFileSync } = await import("node:child_process"), img = path.join(await fs.mkdtemp(path.join((await import("node:os")).tmpdir(), "osk-obs-")), "strom.jpg");
   execFileSync("magick", ["-size", "320x240", "gradient:green-yellow", img]);
@@ -1057,6 +1065,7 @@ await fresh("teren");
   { // rozměry: víc plodů, každý zvlášť
     await ph.click('[data-add="size"]'); await ph.waitForSelector("#fdSizes");
     check("terén: rozměry bez počtu plodů, víc dvojic", !(await ph.$("#fdForm [name=sizeN]")));
+    check("terén: návod, jak vybrat plody", /jak přijdou pod ruku/.test(await ph.$eval("#fdForm", e => e.innerText)));
     await ph.click("#fdSizeAdd");
     const ins = await ph.$$("#fdSizes input"); for (const [i, v] of ["2.8", "3.1", "3.0", "3.3"].entries()) await ins[i].evaluate((e, v) => { e.value = v; }, v);
     await ph.screenshot({ path: path.join(SHOTS, "12f2-teren-rozmery.png"), fullPage: true });
@@ -1226,7 +1235,7 @@ await fresh("teren");
   check("terén: Přidat vše do katalogu (souhrn v potvrzení)", /Přidat do katalogu 8 pozorování u 3 stromů, z toho založit 1 nový strom/.test(addAllMsg) && !(await page.$("#inboxWrap .in-tree")), addAllMsg);
   const r = await OPFS(page, "stromy", tgt.id + ".json");
   const fo = r.fruitObs || [], w = fo.find(x => x.weightTotal === 123), sz = fo.find(x => x.width === 2.9 && x.length === 3.2 && x.sizeN === 2), su = fo.find(x => x.sugar != null && x.author === "Terénní tester"), m = (r.measurements || []).find(x => x.source === "terén");
-  check("terén: pozorování uložena ke stromu (hmotnost s fotkou, rozměry, upravená cukernatost, obvod)", !!w && w.weightN === 10 && !!w.photo && !!sz && su?.sugar === 19.5 && m?.eq === 155 && (r.photos || []).some(p => p.original), JSON.stringify({ w: !!w, ph: w?.photo, sz: !!sz, sugar: su?.sugar, m: m?.eq }));
+  check("terén: pozorování uložena ke stromu (hmotnost s fotkou, rozměry, upravená cukernatost, obvod)", !!w && w.weightN === 10 && !!w.photo && !!sz && sz.widthSd === 0.14 && sz.lengthSd === 0.14 && su?.sugar === 19.5 && m?.eq === 155 && (r.photos || []).some(p => p.original), JSON.stringify({ w: !!w, ph: w?.photo, sz: !!sz, sugar: su?.sugar, m: m?.eq }));
   { const o = (r.obs || []).find(x => x.kind === "threat"); check("terén: ohrožení uložené jako pozorování, poznámka stromu beze změny", o?.health === 2 && o.ext === 3 && o.causes.join() === "rot,fell" && o.note === "dutina u paty" && o.author === "Terénní tester" && !(r.note || "").includes("dutina u paty"), JSON.stringify(o)); }
   check("terén: upřesněná poloha z telefonu zapsána po přidání do katalogu", Math.abs(r.lat - (tgt.lat + 0.00005)) < 1e-6 && r.acc != null && r.acc <= 5, `${r.lat} ${r.acc}`);
   { const { decrypt } = await import("../src/core/tg.js"), { unzip } = await import("../src/core/zip.js"), H = b => createHash("sha1").update(b).digest("hex"), sentPh = new Set();

@@ -3,7 +3,7 @@
 // bez plodů) seskupená po letech, s filtrem podle druhu a nabídkou ⋯ (Upravit / Smazat).
 // Hmotnost, rozměry a cukernatost se ukládají jako samostatná pozorování plodů (stejně jako z telefonu).
 import { app, esc, fmt1, fmtN, toast, confirmBox } from "./util.js";
-import { live, newId, parseCirc, circText, fruitObsFrom, treeObsFrom } from "../core/model.js";
+import { live, newId, parseCirc, circText, fruitObsFrom, treeObsFrom, roughWhy } from "../core/model.js";
 import { sizesFrom, parseSizes } from "../core/field.js";
 import { needsFor, badgeFor } from "../core/needs.js";
 import { threatObsFrom, threatText, threatNeeds, combine, LEVELS } from "../core/threat.js";
@@ -60,14 +60,21 @@ const yearOf = d => /^\d{4}/.test(String(d || "")) ? +String(d).slice(0, 4) : nu
 const srcLbl = m => m.source === "Kripner" ? "měření Kripner" : m.source === "poznámka" ? "z poznámky" : m.source === "starší" ? "starší měření" : m.source ? m.source : "";
 // druh pozorování plodů: samostatné (jedna hodnota) nebo starší kombinované
 export const fruitKind = o => { const ks = [o.weight != null && "weight", (o.width != null || o.length != null) && "size", o.sugar != null && "sugar"].filter(Boolean); return ks.length === 1 ? ks[0] : "fruit"; };
+// rozptyl mezi plody (SD), počet plodů a u kolika z nich je změřená délka
+const sd2 = v => v == null ? "?" : v.toFixed(2).replace(".", ",");
+function sizeMeta(o) {
+  const p = [o.widthSd != null || o.lengthSd != null ? `SD ${sd2(o.widthSd)}${o.length != null ? ` × ${sd2(o.lengthSd)}` : ""}` : "", o.sizeN > 1 ? `${o.sizeN} pl.` : "", o.lengthN ? `délka z ${o.lengthN}` : ""].filter(Boolean);
+  return p.length ? ` <span class="muted" title="SD = směrodatná odchylka mezi plody (šířka × délka, cm): asi dvě třetiny plodů se od průměru liší nejvýš o tolik">(${p.join(" · ")})</span>` : "";
+}
+const rough = (o, k) => { const w = roughWhy(o, k); return w ? ` <span class="tl-rough" title="${esc("Orientační: " + w)}">orientační</span>` : ""; };
 function items(t) {
   const out = [];
   for (const m of t.meas) out.push({ k: "circ", src: "m", id: m.id, y: m.year || null, d: m.date && m.year && String(m.date).startsWith(String(m.year)) ? m.date : null,
     v: `<b>${esc(circText(m))} cm</b>${m.members ? ` <span class="muted">(${m.members.length} stromů, největší ekv. ${m.eq} cm)</span>` : (m.stems || []).length > 1 ? ` <span class="muted">(ekv. ${m.eq} cm)</span>` : ""}`,
     meta: [srcLbl(m), m.author, m.note].filter(Boolean), photo: m.photo && t.photos.some(p => p.id === m.photo) ? m.photo : null });
   for (const o of t.fobs) { const k = fruitKind(o);
-    const v = [o.weight != null ? `<b>${fmt1(o.weight)} g</b>${o.weightN > 1 ? ` <span class="muted">(${fmtN(o.weightTotal)} g / ${o.weightN} pl.)</span>` : ""}` : "",
-      o.width != null || o.length != null ? `<b>${o.width != null ? fmt1(o.width) : "?"} × ${o.length != null ? fmt1(o.length) : "?"} cm</b>${o.sizeN > 1 ? ` <span class="muted">(${o.sizeN} pl.)</span>` : ""}` : "",
+    const v = [o.weight != null ? `<b>${fmt1(o.weight)} g</b>${o.weightN > 1 ? ` <span class="muted">(${fmtN(o.weightTotal)} g / ${o.weightN} pl.)</span>` : ""}${rough(o, "weight")}` : "",
+      o.width != null || o.length != null ? `<b>${o.width != null ? fmt1(o.width) : "?"} × ${o.length != null ? fmt1(o.length) : "?"} cm</b>${sizeMeta(o)}${rough(o)}` : "",
       o.sugar != null ? `<b>${fmtN(o.sugar)} °Bx</b>` : ""].filter(Boolean).join(" · ");
     out.push({ k, src: "f", id: o.id, y: yearOf(o.date), d: o.date, v, meta: [o.author, o.note], photo: o.photo && t.photos.some(p => p.id === o.photo) ? o.photo : null }); }
   for (const o of t.tobs) out.push({ k: o.kind, src: "o", id: o.id, y: yearOf(o.date), d: o.date, v: o.kind === "threat" ? `<b>${esc(threatText(o))}</b>` : o.value != null ? `<b>${fmtN(o.value)} m</b>` : "", meta: [o.author, o.note], photo: o.photo && t.photos.some(p => p.id === o.photo) ? o.photo : null });
@@ -115,7 +122,8 @@ function formHTML(k, it) {
   if (k === "circ") f = `${yearF}<label>Obvod (cm)<input name="text" class="w" value="${esc(o.text || "")}" placeholder="170 · 105+97 · cca 170 · do 20" title="+ kmeny jednoho stromu; středník odděluje stromy skupiny; „výmladky“ = kořenové výmladky; „do“ = horní mez; „cca“ = odhad" required></label>${who}${note}`;
   if (k === "weight") f = `${dateF}<label>Hmotnost celkem (g)<input name="weightTotal" inputmode="decimal" value="${dec(o.weightTotal)}" style="width:80px" required></label><label>Počet plodů<input name="weightN" type="number" min="1" value="${o.weightN ?? 10}" style="width:60px"></label>${who}${note}`;
   if (k === "size") f = `${dateF}<div class="osizes"><span class="muted">Plody (cm):</span><span id="oszRows">${o.width != null || o.length != null ? sizeRow(dec(o.width), dec(o.length)) + sizeRow() : sizeRow()}</span><span class="muted" style="font-size:11.5px">další řádek přibude sám</span></div>
-      <label class="full">nebo vložte<input name="paste" class="w" placeholder="2,5×3; 2,6×3,1; …"></label>${o.sizeN > 1 ? `<div class="muted" style="font-size:12px">Původně průměr z ${o.sizeN} plodů – po úpravě se uloží jako průměr zadaných hodnot (počet ${o.sizeN} zůstane, pokud zadáte jen jeden řádek).</div>` : ""}${who}${note}`;
+      <p class="muted of-hint">Asi 20 zralých plodů vybraných náhodně (aspoň 10). U plodu, který nejde změřit na délku, nechte délku prázdnou.</p>
+      <label class="full">nebo vložte<input name="paste" class="w" placeholder="2,5×3; 2,6×3,1; …"></label>${o.sizeN > 1 ? `<div class="muted" style="font-size:12px">Původně průměr z ${o.sizeN} plodů – po úpravě se uloží jako průměr zadaných hodnot (počet ${o.sizeN} zůstane, pokud zadáte jen jeden řádek).</div>` : ""}<label class="full of-chk"><input type="checkbox" name="approx"${o.approx ? " checked" : ""}> měřítko je jen odhad (ne podle pravítka, mince ani změřeného talíře)</label>${who}${note}`;
   if (k === "sugar") f = `${dateF}<label>Cukernatost (°Bx)<input name="sugar" inputmode="decimal" value="${dec(o.sugar)}" style="width:70px" required></label>${who}${note}`;
   if (k === "fruit") f = `${dateF}<label>Hmotnost (g)<input name="weightTotal" inputmode="decimal" value="${dec(o.weightTotal)}" style="width:70px"></label><label>Počet plodů<input name="weightN" type="number" min="1" value="${o.weightN ?? ""}" style="width:56px"></label>
       <label>Šířka (cm)<input name="width" inputmode="decimal" value="${dec(o.width)}" style="width:60px"></label><label>Délka (cm)<input name="length" inputmode="decimal" value="${dec(o.length)}" style="width:60px"></label><label>Cukernatost (°Bx)<input name="sugar" inputmode="decimal" value="${dec(o.sugar)}" style="width:60px"></label>${who}${note}`;
@@ -139,11 +147,14 @@ function liveCheck(form, t) {
       if (d < -15 || (g != null && g > 6)) txt = `⚠ ${txt} – nevypadá věrohodně`; }
     else if (pc && pc.eq) txt = `ekvivalentní obvod ${pc.eq} cm`; }
   if (k === "weight") { const w = num(fd.get("weightTotal")), n = num(fd.get("weightN")) || 1; if (w) { const a = w / n; txt = `= ${fmt1(a)} g/plod${a > 60 || a < 2 ? " – ⚠ neobvyklé" : ""}`; } }
-  if (k === "size") { const s = readSizes(form); if (s) txt = `průměr ${s.width != null ? fmt1(s.width) : "?"} × ${s.length != null ? fmt1(s.length) : "?"} cm z ${s.sizeN} ${s.sizeN === 1 ? "plodu" : "plodů"}${(s.width || 0) > 6 || (s.length || 0) > 7 ? " – ⚠ neobvyklý rozměr" : ""}`; }
+  if (k === "size") { const s = readSizes(form); if (s) txt = `průměr ${s.width != null ? fmt1(s.width) : "?"} × ${s.length != null ? fmt1(s.length) : "?"} cm z ${s.sizeN} ${s.sizeN === 1 ? "plodu" : "plodů"}${s.widthSd != null || s.lengthSd != null ? `, SD ${sd2(s.widthSd)} × ${sd2(s.lengthSd)}` : ""}${(s.width || 0) > 6 || (s.length || 0) > 7 ? " – ⚠ neobvyklý rozměr" : ""}`; }
   if (k === "threat") { const v = readThreat(form), c = combine(v.health, v.ext); if (c != null) txt = `celkové ohrožení: ${LEVELS[c][0]}`; }
   if (k === "sugar") { const s = num(fd.get("sugar")); if (s != null && (s < 5 || s > 35)) txt = "⚠ neobvyklá cukernatost (obvykle 10–30 °Bx)"; }
   out.textContent = txt; out.classList.toggle("warn", txt.startsWith("⚠"));
 }
+const dnum = v => v === "" || v == null ? null : +String(v).replace(",", ".");
+const pickSpread = s => ({ widthSd: s?.widthSd, lengthSd: s?.lengthSd, lengthN: s?.lengthN });
+const keptSpread = (old, s) => ({ widthSd: s.width === old.width ? old.widthSd : null, lengthSd: s.length === old.length ? old.lengthSd : null, lengthN: old.lengthN });
 function readSizes(form) {
   const fd = new FormData(form), paste = String(fd.get("paste") || "").trim();
   const n = v => v === "" || v == null ? null : +String(v).replace(",", ".");
@@ -195,10 +206,12 @@ export function bindMeasPane(el, t, { goTab, rerender }) {
     } else if (["weight", "size", "sugar", "fruit"].includes(k)) {
       const date = fd.date || old?.date || null; let o;
       if (k === "size") { const s = readSizes(form); if (!s) return toast("Zadejte šířku nebo délku aspoň jednoho plodu.", "err");
-        o = fruitObsFrom({ date, width: s.width, length: s.length, sizeN: s.sizeN === 1 && old?.sizeN ? old.sizeN : s.sizeN, author, note, photo: phId }, old?.id); }
+        // jeden řádek při úpravě = starý průměr: počet zůstává, rozptyl jen když se průměr nezměnil
+        const keep = s.sizeN === 1 && old?.sizeN > 1, spread = keep ? keptSpread(old, s) : s;
+        o = fruitObsFrom({ date, width: s.width, length: s.length, sizeN: keep ? old.sizeN : s.sizeN, ...pickSpread(spread), approx: !!fd.approx, author, note, photo: phId }, old?.id); }
       else if (k === "weight") o = fruitObsFrom({ date, weightTotal: String(fd.weightTotal || "").replace(",", "."), weightN: fd.weightN, author, note, photo: phId }, old?.id);
       else if (k === "sugar") o = fruitObsFrom({ date, sugar: fd.sugar, author, note, photo: phId }, old?.id);
-      else o = fruitObsFrom({ date, weightTotal: String(fd.weightTotal || "").replace(",", "."), weightN: fd.weightN, width: String(fd.width || "").replace(",", "."), length: String(fd.length || "").replace(",", "."), sizeN: old?.sizeN, sugar: fd.sugar, author, note, photo: phId }, old?.id);
+      else o = fruitObsFrom({ date, weightTotal: String(fd.weightTotal || "").replace(",", "."), weightN: fd.weightN, width: String(fd.width || "").replace(",", "."), length: String(fd.length || "").replace(",", "."), sizeN: old?.sizeN, ...pickSpread(old && keptSpread(old, { width: dnum(fd.width), length: dnum(fd.length) })), approx: old?.approx, sugar: fd.sugar, author, note, photo: phId }, old?.id);
       if (!o) return toast(k === "weight" ? "Vyplňte hmotnost." : k === "sugar" ? "Cukernatost je v °Bx (obvykle 10–30)." : "Vyplňte aspoň jednu hodnotu.", "err");
       ok = await save(r => withPh(r, { fruitObs: old ? live(r.fruitObs).map(x => x.id === old.id ? o : x) : [...live(r.fruitObs), o] }), msg);
       if (ok) last.date = date;
