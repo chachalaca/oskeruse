@@ -35,7 +35,7 @@ export function derive(rec) {
   const t = { rec, id: rec.id, inv: rec.inv ?? null, name: rec.name || rec.short || "(bez názvu)", short: rec.short || rec.name || "(bez názvu)",
     area: rec.area || "(bez lokality)", zone: null, sub: rec.subname || (rec.cultivars && rec.cultivars.length ? rec.cultivars.join(", ") : null), former: rec.formerNames || [], acc: rec.acc ?? null,
     alt: rec.alt ?? null, altTxt: rec.altText ?? null, typ: rec.habitat ?? null,
-    zr: rec.ripe && rec.ripe.from != null ? ripeLabel(rec.ripe) : rec.ripening ?? null, ripe: rec.ripe && rec.ripe.from != null ? rec.ripe : null, note: rec.note ?? null, st: (rec.status || []).filter(s => s !== "pojmenovaná"), archived: !!rec.archived };
+    zr: rec.ripe && rec.ripe.from != null ? ripeLabel(rec.ripe) : rec.ripening ?? null, ripe: rec.ripe && rec.ripe.from != null ? rec.ripe : null, note: rec.note ?? null, visit: (!rec.archived && rec.visit) || null, st: (rec.status || []).filter(s => s !== "pojmenovaná"), archived: !!rec.archived };
   // další pozorování (výška, nasazení koruny, bez plodů); starší pevná pole height / crown = pozorování bez data
   t.tobs = live(rec.obs).slice().sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
   const lastObs = k => [...t.tobs].reverse().find(o => o.kind === k && o.value != null);

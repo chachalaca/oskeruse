@@ -11,6 +11,9 @@
 // souboru (např. konfliktní kopii od Syncthingu) sloučit automaticky: u každého pole vyhrává
 // novější změna. Položky seznamů s id (měření, fotky) se slučují po položkách, smazání je
 // záznam "deleted" (tombstone), aby se smazaná položka při slučování nevrátila.
+//
+// visit = strom je na společném seznamu k návštěvě: { note: "co tam zjistit" | null, at: kdy byl přidán } nebo null.
+// Odebere ho každý záznam z terénu pořízený po přidání (visitDone).
 
 export const SCHEMA = 1;
 export const APP_MARKER = "oskeruse.json";
@@ -24,7 +27,7 @@ const HISTORY_MAX = 60;
 // pořadí klíčů v souboru (pro čitelnost a stabilní diffy)
 const ORDER = {
   tree: ["schema", "type", "id", "inv", "name", "short", "subname", "formerNames", "area", "place", "cultivars", "lat", "lon", "acc", "alt", "altText",
-    "height", "crown", "habitat", "poly", "ripening", "ripe", "fruit", "status", "archived", "note", "measurements", "fruitObs", "obs", "photos", "site", "legacy",
+    "height", "crown", "habitat", "poly", "ripening", "ripe", "fruit", "status", "archived", "note", "visit", "measurements", "fruitObs", "obs", "photos", "site", "legacy",
     "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
   orchard: ["schema", "type", "id", "name", "place", "lat", "lon", "altRange", "note", "genotypes", "rows", "layout", "site",
     "archived", "created", "createdBy", "updated", "updatedBy", "_ts", "history"],
@@ -49,6 +52,8 @@ export function newId(n = 10) {
   return s;
 }
 export const nowISO = () => new Date().toISOString();
+// strom na seznamu k návštěvě (added = čas přidání) je vyřízený záznamem z terénu pořízeným později
+export const visitDone = (added, recAt) => String(recAt || "") > String(added || "");
 
 /* ---------------- nové záznamy ---------------- */
 // Názvy stromu: krátký „Název“ (jedinečný, např. „Berberk XI“), nepovinný doplňující název („Ohnivka“, „sestra II“,

@@ -93,7 +93,7 @@ export function assessDue(t, now = new Date()) { const p = priorityFor(t, now); 
 export function assessWhy(t, now = new Date()) {
   const T = threatFor(t, now), w = T.hints.flatMap(h => h.short);
   if (w.length) return [...new Set(w)].join(", ");
-  if (T.stale) return `aktualizovat hodnocení ${T.staleYear ? `z roku ${T.staleYear}` : "bez data"}`;
+  if (T.stale) return `hodnocení je ${T.staleYear ? `z roku ${T.staleYear}` : "bez data"}`;
   return T.atLeast ? "chybí zdravotní stav" : "starý strom, zatím neposouzený";
 }
 // posouzení ohrožení při návštěvě: null = není co posuzovat, jinak { pts, verify, why }. Důvod jet je jen známka potíží: podezření

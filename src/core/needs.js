@@ -12,7 +12,6 @@ import { hav } from "./model.js";
 import { fruitTraits } from "./fruit.js";
 import { siteKey } from "./site.js";
 
-export const PRI = { 1: "vysoká", 2: "střední", 3: "nízká" };
 // druh potřeby: a = tlačítka v telefonu, u kterých se ukáže (a kterými se splní), d = "*" → splní ji jakékoli
 // pozorování stromu, s = jen v sezóně plodů
 export const NEED = {

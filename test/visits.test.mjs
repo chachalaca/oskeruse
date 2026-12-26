@@ -2,7 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { kuOf, shortKu, tripNames, medianGirth, inOrder, remoteOf, visitGain, planVisits, refillRoute, makeNet, routeStats, visitPolygon, visitArea, visitGpx } from "../src/core/visits.js";
 import { tripPoints } from "../src/core/visits.js";
-import { worthOf, worthLimits, worthLevel, worthWhy } from "../src/core/worth.js";
+import { worthOf, worthLimits, worthLevel } from "../src/core/worth.js";
+import { buildPack } from "../src/core/field.js";
+import { derive } from "../src/ui/util.js";
+import { emptyTree, applyPatch, mergeRecords, visitDone } from "../src/core/model.js";
 import { scoreFor } from "../src/core/needs.js";
 import { girthWeight } from "../src/core/threat.js";
 import { RIVERS } from "../src/core/rivers.js";
@@ -164,8 +167,21 @@ test("telefon: body návštěvy v balíčku a barvy stromů", () => {
   const t = { ripe: { from: 27, to: 29 }, ...tripPoints([T(x)], WIN)(T(x)) }, near = (a, b) => assert.ok(Math.abs(a - b) < .5, `${a} ≠ ${b}`), D = (...k) => new Set(k);
   near(worthOf(t, D(), WIN), visitGain(T(x), { date: WIN, girth: 260 }).gain); near(worthOf(t, D(), SEA), visitGain(T(x), { date: SEA, girth: 260 }).gain);
   assert.ok(worthOf(t, D("circ"), WIN) < worthOf(t, D(), WIN) && worthOf(t, D("nofruit"), SEA) <= worthOf(t, D(), WIN) + 1e-9); assert.equal(worthOf(t, D("gone"), SEA), 0);
-  assert.equal(worthWhy(t, D(), WIN), "Posoudit ohrožení – poznámka: dutina"); assert.equal(worthWhy(t, D("threat"), WIN), "Obvod kmene, fotka stromu"); assert.equal(worthWhy(t, D("threat", "circ", "photo_tree"), WIN), "");
+  assert.equal(t.vw, "Posoudit ohrožení – poznámka: dutina");
   assert.deepEqual(tripPoints([], WIN)(T({ st: ["zaniklá"] })), {}); assert.deepEqual(tripPoints([], SEA)(T()), { vp: {} });
   const P = Array.from({ length: 100 }, (_, i) => ({ vp: i < 50 ? { circ: 100 - i } : {} })), lim = worthLimits(P, WIN), n = l => P.filter(p => worthLevel(worthOf(p, D(), WIN), lim) === l).length;
   assert.deepEqual([n(1), n(2), n(0)], [10, 30, 60]); assert.equal(worthLimits([{}, {}]), null, "starý balíček bez bodů"); assert.equal(worthLevel(5, null), 0);
+});
+
+test("seznam k návštěvě: v balíčku, odebrání vyhraje podle času", () => {
+  const b = { ...emptyTree("t1"), short: "A", lat: 50.5, lon: 14 }, on = applyPatch(b, { visit: { note: "dutina" } }, "A", "2026-01-01T10:00:00Z").rec, off = applyPatch(on, { visit: null }, "B", "2026-01-02T10:00:00Z").rec;
+  const vis = r => buildPack([derive(r)], "x").trees[0].vis;
+  assert.equal(vis(b), undefined); assert.equal(vis(on), "dutina"); assert.equal(vis(applyPatch(b, { visit: { note: null } }, "A").rec), ""); assert.equal(vis({ ...on, archived: true }), undefined);
+  assert.equal(mergeRecords(on, off).visit, null); assert.equal(mergeRecords(off, on).visit, null);
+});
+
+test("seznam k návštěvě: vyřídí ho jen záznam pořízený po přidání", () => {
+  assert.equal(visitDone("2026-05-02T10:00:00.000Z", "2026-05-01T10:00:00.000Z"), false);
+  assert.equal(visitDone("2026-05-02T10:00:00.000Z", "2026-05-02T12:00:00.000Z"), true);
+  assert.equal(visitDone(null, "2026-05-02T12:00:00.000Z"), true);
 });

@@ -465,7 +465,8 @@ export function renderDetail() {
      ${scoreRing(t)}<button class="btn" id="dClose" title="Zavřít">✕</button></div>
    <div class="dsum"><div class="dfacts">${facts1}</div><div class="dfacts">${facts2}</div>
      ${threatChips(t)}${t.archived || t.st.length ? `<div class="chips" style="margin-top:6px">${t.archived ? `<span class="chip st-zaniklá">vyřazený z evidence</span>` : ""}${t.st.map(s => `<span class="chip st-${s}">${ST_LBL[s] || esc(s)}</span>`).join("")}</div>` : ""}
-     <div class="hd-actions">${ro ? "" : `<button class="btn sm" id="dEdit">✎ Upravit</button>`}${t.has ? `<button class="btn sm" id="dOnMap">Na mapě</button>` : ""}</div></div>
+     <div class="hd-actions">${ro ? "" : `<button class="btn sm" id="dEdit">✎ Upravit</button>`}${t.has ? `<button class="btn sm" id="dOnMap">Na mapě</button>` : ""}${!ro && t.has && !t.visit && !t.archived && !t.st.includes("zaniklá") ? `<button class="btn sm" id="dVisit" title="Přidat na společný seznam, který vidí i telefony">+ K návštěvě</button>` : ""}</div>
+     ${t.visit ? `<div class="dvisit" id="dVis">${visitHTML(t)}</div>` : ""}</div>
    ${t.note ? `<div class="note dnote${doubt ? " warn" : ""}" title="Kliknutím zobrazíte celou poznámku">${doubt ? "⚠ " : ""}${esc(t.note)}</div>` : ""}
    <nav class="dtabs">${tabs.map(([k, l, n]) => `<button data-dtab="${k}" class="${dTab === k ? "on" : ""}">${l}${n ? ` <span>${n}</span>` : ""}</button>`).join("")}</nav>
    ${pane("p", `${strip}
@@ -507,6 +508,8 @@ export function renderDetail() {
   el.querySelector("#dOnMap")?.addEventListener("click", () => { showTab("vMap"); select(t.id, { fly: true }); });
   el.querySelector(".sc-ring")?.addEventListener("click", e => { e.preventDefault(); goTab("p"); el.querySelector("#dScore")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
   el.querySelectorAll("[data-thgo]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); goTab("p"); el.querySelector("#dThreat")?.scrollIntoView({ behavior: "smooth", block: "start" }); }));
+  el.querySelector("#dVisit")?.addEventListener("click", () => setVisit([t.id], true));
+  bindVisit(el.querySelector("#dVis"), t);
   el.querySelector("#dEdit")?.addEventListener("click", () => app.hooks.editTree(t));
   el.querySelectorAll(".near li").forEach(li => li.addEventListener("click", () => select(li.dataset.id, { fly: true })));
   el.querySelectorAll("[data-area]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); app.zoneSel = a.dataset.area; showTab("vLoc"); $("locScroll").scrollTop = 0; }));
@@ -514,7 +517,7 @@ export function renderDetail() {
   el.querySelectorAll("[data-copy]").forEach(s => s.addEventListener("click", () => { navigator.clipboard && navigator.clipboard.writeText(s.dataset.copy); s.textContent = "zkopírováno ✓"; }));
   el.querySelector("#siteRetry")?.addEventListener("click", () => ensureSite(t, true));
   el.querySelector("#histBtn")?.addEventListener("click", e => {
-    e.preventDefault(); const FL = { site: "stanoviště", measurements: "měření", fruitObs: "pozorování plodů", obs: "výška, koruna, plodnost, ohrožení", photos: "fotky", lat: "GPS", lon: "GPS", short: "název", subname: "doplňující název", formerNames: "dřívější názvy", name: "dlouhý název", inv: "inv. č.", alt: "nadm. výška", height: "výška", crown: "koruna", habitat: "typ", ripening: "zrání", status: "kategorie", note: "poznámka", cultivars: "kultivar", area: "lokalita", archived: "vyřazení" };
+    e.preventDefault(); const FL = { site: "stanoviště", measurements: "měření", fruitObs: "pozorování plodů", obs: "výška, koruna, plodnost, ohrožení", photos: "fotky", lat: "GPS", lon: "GPS", short: "název", subname: "doplňující název", visit: "seznam k návštěvě", formerNames: "dřívější názvy", name: "dlouhý název", inv: "inv. č.", alt: "nadm. výška", height: "výška", crown: "koruna", habitat: "typ", ripening: "zrání", status: "kategorie", note: "poznámka", cultivars: "kultivar", area: "lokalita", archived: "vyřazení" };
     $("hist").innerHTML = `<ul style="margin:6px 0 0;padding-left:16px">${[...t.rec.history].reverse().slice(0, 30).map(h => `<li>${new Date(h.at).toLocaleString("cs-CZ")} · ${esc(h.by || "?")}: ${[...new Set(h.fields.map(f => FL[f] || f))].join(", ")}</li>`).join("")}</ul>`;
   });
   el.querySelectorAll("[data-fophoto]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); openLightbox(t.id, a.dataset.fophoto); }));
@@ -579,6 +582,24 @@ function scoreSection(t) {
     <div class="muted" style="font-size:11.5px;margin-top:4px">Body podle standardů katalogu (poloha ± 5 m, změřený obvod, fotka stromu ne starší 5 let, plody ze 3 let po 10 kusech …)${r.parts.some(p => p.k === "wt") ? "" : "; plody se u tohoto stromu nehodnotí"}.</div></section>`;
 }
 // ohrožení: štítky v hlavičce (klik → sekce) a sekce s oběma částmi, podezřením a odkazem na posouzení
+// strom na seznamu k návštěvě: poznámka jako text, pole jen při úpravě
+function visitHTML(t, edit) {
+  const n = t.visit.note, ro = app.readOnly;
+  return `<div class="dv-h"><b>📌 K návštěvě</b>${ro || edit ? "" : `${n ? "" : `<button class="dv-add" data-dvedit>+ poznámka</button>`}<span class="pl-acts">${n ? `<button class="btn icon" data-dvedit title="Upravit poznámku" aria-label="Upravit poznámku">✎</button>` : ""}<button class="btn icon" id="dVDel" title="Odebrat ze seznamu" aria-label="Odebrat ze seznamu k návštěvě">✕</button></span>`}</div>
+    ${edit ? `<input id="dVNote" value="${esc(n || "")}" placeholder="Co tam zjistit – ukáže se v telefonu" aria-label="Poznámka k návštěvě">` : n ? `<div class="dv-n"${ro ? "" : ` data-dvedit title="Upravit poznámku"`}>${esc(n)}</div>` : ""}`;
+}
+function bindVisit(box, t) {
+  if (!box || app.readOnly) return;
+  box.addEventListener("click", e => {
+    if (e.target.closest("#dVDel")) return setVisit([t.id], false);
+    if (!e.target.closest("[data-dvedit]")) return;
+    box.innerHTML = visitHTML(t, true); const i = box.querySelector("#dVNote"); i.focus(); i.select(); let done = false;
+    const close = save => { if (done) return; done = true; const v = i.value.trim(), ch = save && v !== (t.visit.note || "");
+      if (ch) t.visit = { ...t.visit, note: v || null }; box.innerHTML = visitHTML(t); if (ch) setVisit([t.id], true, v); };
+    i.addEventListener("keydown", k => { if (k.key === "Enter") close(true); if (k.key === "Escape") close(false); });
+    i.addEventListener("blur", () => close(true));
+  });
+}
 function threatChips(t) {
   if (!priorityOf(t)) return "";
   const T = threatOf(t), chip = (txt, col, title = "") => `<a href="#" class="chip th-chip" data-thgo title="${esc(title)}">${col ? `<i style="background:${col}"></i>` : ""}${txt}</a>`;
@@ -622,6 +643,15 @@ export async function saveTree(id, patchFn, msg) {
     if (msg) toast(msg);
     return true;
   } catch (e) { console.error(e); toast("Uložení se nepodařilo: " + esc(e.message || e), "err"); return false; }
+}
+
+// společný seznam k návštěvě: note = text, null = odebrat; víc stromů najednou se překreslí jednou
+export async function setVisit(ids, on, note = null) {
+  const done = new Set();
+  try { for (const id of ids) { await app.repo.update("tree", id, r => ({ visit: on ? { note: (typeof note === "string" ? note.trim() : r.visit?.note) || null, at: r.visit?.at || new Date().toISOString() } : null }), app.user); done.add(id); } }
+  catch (e) { console.error(e); toast("Uložení se nepodařilo: " + esc(e.message || e), "err"); }
+  if (done.size) app.hooks.dataChanged(done);
+  return done.size === ids.length;
 }
 
 /* ======================= VÝBĚR ======================= */
@@ -682,7 +712,7 @@ export function initCatalog() {
   $("csvBtn").addEventListener("click", exportCSV);
   initTip();
   window.addEventListener("resize", () => { if (app.tab === "vOver") renderOver(); });
-  app.hooks.select = select; app.hooks.showTab = showTab; app.hooks.pickOnMap = pickOnMap; app.hooks.saveTree = saveTree;
+  app.hooks.select = select; app.hooks.showTab = showTab; app.hooks.pickOnMap = pickOnMap; app.hooks.saveTree = saveTree; app.hooks.setVisit = setVisit;
   app.hooks.colorOf = t => colorOf(t, $("colorBy").value);
   app.hooks.filterActive = () => anyActive();
   app.hooks.filteredCount = () => FILT.length; app.hooks.filteredTrees = () => FILT;

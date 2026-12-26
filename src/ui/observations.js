@@ -5,7 +5,7 @@
 import { app, esc, fmt1, fmtN, toast, confirmBox } from "./util.js";
 import { live, newId, parseCirc, circText, fruitObsFrom, treeObsFrom } from "../core/model.js";
 import { sizesFrom, parseSizes } from "../core/field.js";
-import { needsFor, badgeFor, PRI } from "../core/needs.js";
+import { needsFor, badgeFor } from "../core/needs.js";
 import { threatObsFrom, threatText, threatNeeds, combine, LEVELS } from "../core/threat.js";
 import { threatFields, readThreat } from "./threatform.js";
 import { storePhotos } from "./photos.js";
@@ -83,7 +83,7 @@ export function measPane(t, ro) {
   const shown = all.filter(i => filt === "all" || groupOf(i.k) === filt);
   const nd = ro ? [] : [...needsFor(t), ...threatNeeds(t)];
   const btn = k => { const b = badgeFor(nd, k === "photo" ? "photo_tree" : k);
-    return `<button class="oa${b ? " need p" + b.p : ""}" data-oadd="${k}" title="${b ? esc(`Priorita ${PRI[b.p]}: ${b.why.join(" · ")}`) : ""}"><b>+</b> ${OBS_TYPES[k].icon} ${OBS_TYPES[k].label}${b ? `<i class="oa-dot"></i>` : ""}</button>`; };
+    return `<button class="oa${b ? " need p" + b.p : ""}" data-oadd="${k}" title="${b ? esc(`Proč doplnit: ${b.why.join(" · ")}`) : ""}"><b>+</b> ${OBS_TYPES[k].icon} ${OBS_TYPES[k].label}${b ? `<i class="oa-dot"></i>` : ""}</button>`; };
   let lastY;
   const rows = shown.map(i => { const head = i.y !== lastY ? `<tr class="tl-y"><td colspan="3">${i.y ?? "bez data"}</td></tr>` : ""; lastY = i.y;
     return `${head}<tr data-k="${i.k}" data-g="${groupOf(i.k) === "fruit" || i.k === "nofruit" ? "fruit" : "tree"}"><td class="tl-k" title="${esc(LBL[i.k])}">${ICON[i.k]}</td>

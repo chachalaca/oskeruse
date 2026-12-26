@@ -141,6 +141,7 @@
     </div>
 
     <div class="view" id="vPlan">
+      <nav class="pl-tabs" id="plTabs"><button data-pane="trips">Návrhy</button><button data-pane="list">Seznam k návštěvě <span id="plCount"></span></button></nav>
       <div class="toolbar" id="plBar">
         <label class="pl-len">Délka návštěvy <span class="muted">krátká</span><input type="range" id="plLen" min="1" max="8" step="0.5" aria-label="Délka návštěvy"><span class="muted">dlouhá</span></label>
       </div>
@@ -151,9 +152,10 @@
           <li><b>Pod stromem</b> je napsáno, proč dostal přednost: starý je strom s obvodem od 200 cm, ohrožení je poslední zapsaný stupeň. Mladý strom bez obvodu se nepočítá jako velký a chybějící obvod u něj váží méně.</li>
           <li><b>Největší přínos</b> vychází hlavně tam, kde rostou stromy blízko sebe. Návrhy <b>Mimo hlavní lokality</b> jsou proto zvlášť, aby se dostalo i na místa s menším počtem stromů.</li>
           <li>Stromy jednoho návrhu leží vždy na stejném břehu velkých řek a žádný strom není ve dvou návrzích.</li>
-          <li>Strom, který navštívit nechcete, vynechte křížkem a návrh se doplní jinými. Do katalogu se nic nezapisuje.</li></ul></details></div>
+          <li>Strom, který navštívit nechcete, vynechte křížkem a návrh se doplní jinými.</li>
+          <li><b>Seznam k návštěvě</b> je společný pro celý tým a ukazuje se i v telefonech, včetně poznámek u stromů. Nové návrhy stromy ze seznamu vynechávají, zobrazené návrhy se úpravou seznamu nemění. Záznam z telefonu pořízený po přidání strom ze seznamu odebere, jakmile ho v záložce Z terénu přidáte do katalogu.</li></ul></details></div>
       <div class="pl-prog" aria-hidden="true"></div>
-      <div class="pl-layout"><div class="pl-out" id="plOut"></div><div id="plMap"></div></div>
+      <div class="pl-layout"><div class="pl-out"><div id="plList"></div><div id="plOut"></div></div><div id="plMap"></div></div>
     </div>
 
     <div class="view" id="vOrch">

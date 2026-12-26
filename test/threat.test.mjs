@@ -52,7 +52,7 @@ test("vysvětlení priority v návrhu návštěvy", () => {
   assert.equal(x({ obv: 250, tobs: [O("2024-06-01", 3, null)] }), "Starý strom (obvod 250 cm), ohrožení vysoké (2024, dlouho neaktualizováno).");
   assert.equal(x({ obv: 250, tobs: [O(null, 3, null)] }), "Starý strom (obvod 250 cm), ohrožení vysoké (bez data).");
   assert.equal(staleText(F({ tobs: [O("2021", 2, null), O("2019-05-01", null, 1)] })), "2019, dlouho neaktualizováno", "rok nejstarší části"); assert.equal(staleText(F({ tobs: [O("2026-06-01", 2, 0)] })), "");
-  assert.equal(assessWhy(T({ obv: 250, tobs: [O(null, 3, null)] }), NOW), "aktualizovat hodnocení bez data");
+  assert.equal(assessWhy(T({ obv: 250, tobs: [O(null, 3, null)] }), NOW), "hodnocení je bez data");
   assert.equal(x({ obv: 203, meas: [{ stems: [147, 140] }] }), "Starý strom (přepočtený obvod kmenů 203 cm).");
   assert.equal(x({ obv: null, st: ["poškozená"] }), "Obvod neznámý, podezření na ohrožení.");
   assert.equal(x({ obv: 165 }), "Přednost podle velikosti: obvod 165 cm."); assert.equal(x({ obv: 80 }, 0), null); assert.equal(x({ obv: null }), null, "bez obvodu není co vysvětlit");

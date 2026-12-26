@@ -1,7 +1,8 @@
 // Terénní režim: výměna dat mezi katalogem (počítač, složka se Syncthingem) a telefonem.
 //
 // Balíček pro telefon (posílá se šifrovaně do skupiny v Telegramu, viz tg.js):
-//   { app: "oskeruse-balicek", version: 1, created, catalog, trees: [{ id, inv, short, lat, lon, alt, obv, zr, ripe, typ, poly, ph, nd, vp?, vw? }] }
+//   { app: "oskeruse-balicek", version: 1, created, catalog, trees: [{ id, inv, short, lat, lon, alt, obv, zr, ripe, typ, poly, ph, nd, vp?, vw?, vis?, va? }] }
+//   vis = strom je na seznamu k návštěvě, hodnota je poznámka („“ = bez poznámky), va = kdy byl přidán
 //   vp, vw = body návštěvy po složkách a známka potíží (viz worth.js)
 //   nd = potřeby sběru podle standardů katalogu (needs.js): [[druh, priorita, důvod, [chybějící hodnoty]?], …]
 // Záznamy z terénu (ZIP „teren-<jméno>-<datum>.zip“ přes Telegram do prichozi/: zaznamy.json + fotky v foto/…):
@@ -26,6 +27,7 @@ export function buildPack(trees, catalogName, points = () => ({})) {
       st: t.archived ? "vyřazený" : t.st.includes("zaniklá") ? "zaniklý" : t.st.includes("nenalezena") ? "nenalezený" : null,
       zr: t.zr || null, ripe: t.ripe || null, typ: t.typ || null, poly: t.poly ?? null,
       ph: t.photos.filter(p => p.kind === "fruit").length,
+      ...(t.visit ? { vis: t.visit.note || "", va: t.visit.at || null } : {}),
       nd: [...needsFor(t), ...threatNeeds(t)], ...points(t),
       ku: (t.rec.site && t.rec.site.key === `${t.lat},${t.lon}` && t.rec.site.kat && t.rec.site.kat.ku) || null,
     })).sort((a, b) => String(a.inv ?? "").localeCompare(String(b.inv ?? ""), "cs", { numeric: true })),
@@ -71,6 +73,7 @@ export const OBS = {
   threat: { label: "Ohrožení", icon: "🛡️", photo: "tree" },
   pos: { label: "Upřesnit polohu", icon: "📍" },
   gone: { label: "Zaniklý strom", icon: "🪦", photo: "tree" },
+  visited: { label: "Navštíveno", icon: "✔️" }, // jen strom ze seznamu k návštěvě, bez dalších údajů
   mixed: { label: "Záznam", icon: "📋" },
 };
 export const OBS_ACTIONS = ["photo_tree", "photo_fruit", "photo_seed", "circ", "weight", "size", "sugar", "nofruit", "threat", "note", "pos", "gone"];
@@ -108,6 +111,7 @@ export function obsValue(r) {
     case "threat": return `${r.threat ? threatText(r.threat) : "bez hodnocení"}${ph}`;
     case "sugar": return `${n1(f.sugar)} °Bx${ph}`;
     case "note": return `„${r.note}“`;
+    case "visited": return "nic nového, odebere strom ze seznamu k návštěvě";
     case "pos": return r.pos ? `± ${r.pos.acc} m${r.pos.n > 1 ? ` (z ${r.pos.n} měření)` : ""}` : "bez polohy";
     default: return recordSummary(r) + (r.note ? ` · „${r.note}“` : "");
   }

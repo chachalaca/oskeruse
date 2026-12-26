@@ -45,6 +45,7 @@ const C = [
   ["threat", "Stupeň ohrožení", "Ohrožení", "multi", t => { if (!priorityOf(t)) return null; const l = threatOf(t).level; return l == null ? "none" : String(l); }, [["none", "neposouzeno"], ...LEVELS.map(([l], i) => [String(i), l])], "Poslední známý stupeň, i když je hodnocení dlouho neaktualizované"],
   ["thrDue", "Posoudit ohrožení", "Ohrožení", "multi", t => { if (!priorityOf(t)) return null; const T = threatOf(t); return [T.due ? "due" : "ok", ...(T.stale ? ["stale"] : []), ...(T.hints.length ? ["susp"] : [])]; }, [["due", "chybí nebo dlouho neaktualizováno"], ["stale", "dlouho neaktualizováno"], ["susp", "podezření na ohrožení"], ["ok", "aktuální hodnocení"]]],
   ["thrCause", "Příčina ohrožení", "Ohrožení", "multi", t => Object.values(threatOf(t).parts).flatMap(p => p ? p.causes : []), Object.entries(CAUSES).map(([k, c]) => [k, c[1]])],
+  ["visit", "Na seznamu k návštěvě", "Strom", "bool", t => !!t.visit],
   ["sub", "Má doplňující název", "Strom", "bool", t => !!t.sub],
   ["archived", "Vyřazené z evidence", "Strom", "bool", t => t.archived, null, "Bez filtru se vyřazené nezobrazují"],
   ["ripe", "Doba zrání", "Plody", "ripe", t => t.ripe],

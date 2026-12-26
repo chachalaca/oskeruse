@@ -4,7 +4,7 @@
 // takže opakované nebo souběžné zpracování nic nezdvojí. Zpracovaný soubor se přesune do prichozi/zpracovano/.
 import { app, $, esc, toast, confirmBox, plural, modal, ramp, R_OBV, OBV_MAX, NODATA, txtOn, obvStr } from "./util.js";
 import L from "leaflet";
-import { emptyTree, live, parseCirc, fruitObsFrom, treeObsFrom, PHOTO_KINDS, hav, longName, nextFreeName } from "../core/model.js";
+import { visitDone, emptyTree, live, parseCirc, fruitObsFrom, treeObsFrom, PHOTO_KINDS, hav, longName, nextFreeName } from "../core/model.js";
 import { ripeLabel } from "../core/fruit.js";
 import { unzip } from "../core/zip.js";
 import { threatObsFrom, threatOf, LEVELS, staleText } from "../core/threat.js";
@@ -201,6 +201,7 @@ export function isApplied(r) {
   const rec = t.rec, ids = new Set([...live(rec.photos).map(p => p.id), ...live(rec.fruitObs).map(o => o.id), ...live(rec.measurements).map(m => m.id), ...live(rec.obs).map(o => o.id)]);
   const mine = [...r.photos.map((p, i) => derivedId(r.id, "ph" + i)), r.fruit ? derivedId(r.id, "obs") : null, r.circ ? derivedId(r.id, "m") : null, obsKind(r) === "nofruit" ? derivedId(r.id, "nof") : null, r.threat ? derivedId(r.id, "thr") : null].filter(Boolean);
   if (mine.length) return mine.every(id => ids.has(id));
+  if (obsKind(r) === "visited") return !(rec.visit && visitDone(rec.visit.at, r.at));
   if (obsKind(r) === "pos") return !!(r.pos && rec.lat === r.pos.lat && rec.lon === r.pos.lon);
   return r.tree.new ? true : !!(r.note && (rec.note || "").includes(r.note)) || !!(r.ripe && rec.ripe && rec.ripe.src === "terén:" + r.id);
 }
@@ -223,6 +224,7 @@ async function applyRecord(r, files) {
   }
   await app.repo.update("tree", tid, rec => {
     const patch = {}, has = (arr, id) => live(arr).some(x => x.id === id);
+    if (rec.visit && visitDone(rec.visit.at, r.at)) patch.visit = null; // každý záznam z návštěvy strom odebere ze seznamu
     const ph = newPhotos.filter(p => !has(rec.photos, p.id)); if (ph.length) patch.photos = [...live(rec.photos), ...ph];
     if (r.fruit) { const id = derivedId(r.id, "obs"); if (!has(rec.fruitObs, id)) { const firstFruit = newPhotos.find(p => p.kind === "fruit");
       const o = fruitObsFrom({ ...r.fruit, date, author: who, note: r.note, photo: firstFruit ? firstFruit.id : null }, id); if (o) patch.fruitObs = [...live(rec.fruitObs), o]; } }
@@ -412,13 +414,13 @@ export async function renderInbox(el, force = false) {
   const photoHTML = (it, r) => (r.photos || []).map((p, i) => `<span class="in-phi" data-pi="${i}"><img data-zip="${esc(it.file)}" data-f="${esc(p.file)}" alt="" title="Zvětšit">
       ${ro ? "" : `<span class="in-phc"><select data-phk title="Druh fotky">${Object.entries(PHOTO_KINDS).map(([v, l]) => `<option value="${v}"${(p.kind || "fruit") === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select><button class="in-ib" data-phdel title="Smazat fotku">✕</button></span>`}</span>`).join("");
   const row = (it, g) => {
-    const r = rec.get(it.r.id), k = obsKind(r), edited = state[it.r.id]?.st === "upraveno", was = edited ? obsValue(it.r) : null, now = obsValue(r), c = compare(r, g.t);
+    const r = rec.get(it.r.id), k = obsKind(r), ed = !ro && k !== "visited", edited = state[it.r.id]?.st === "upraveno", was = edited ? obsValue(it.r) : null, now = obsValue(r), c = compare(r, g.t);
     return `<tr data-rid="${esc(r.id)}"><td class="in-k">${OBS[k].icon} ${esc(OBS[k].label)}</td>
-      <td class="in-v"><span class="in-val${ro ? "" : " in-click"}" title="${ro ? "" : "Klikněte pro úpravu"}">${esc(now)}</span>${r.note && k !== "note" && k !== "gone" && k !== "nofruit" ? ` <span class="muted">„${esc(r.note)}“</span>` : ""}
+      <td class="in-v"><span class="in-val${ed ? " in-click" : ""}" title="${ed ? "Klikněte pro úpravu" : ""}">${esc(now)}</span>${r.note && k !== "note" && k !== "gone" && k !== "nofruit" ? ` <span class="muted">„${esc(r.note)}“</span>` : ""}
         ${edited && was !== now ? ` <s class="muted">${esc(was)}</s>` : ""}${edited && !ro ? ` <button class="in-link" data-revert title="Vrátit původní hodnotu z telefonu">↺ vrátit</button>` : ""}
         ${c.txt ? `<div class="in-cmp">${esc(c.txt)}</div>` : ""}${c.warn ? `<div class="in-warn">⚠ ${esc(c.warn)} – zkontrolujte</div>` : ""}</td>
       <td class="in-ph">${photoHTML(it, r)}</td><td class="in-t">${esc(shortTime(r.at))}</td>
-      <td class="in-a">${ro ? "" : `<button class="in-ib" data-edit title="Upravit">✎</button><button class="in-ib" data-discard title="Zahodit">✕</button>`}</td></tr>`;
+      <td class="in-a">${ed ? `<button class="in-ib" data-edit title="Upravit">✎</button>` : ""}${ro ? "" : `<button class="in-ib" data-discard title="Zahodit">✕</button>`}</td></tr>`;
   };
   const blocks = gl.map(g => {
     const c = g.t?.obv ? ramp(R_OBV, g.t.obv / OBV_MAX) : NODATA, invLbl = g.t ? g.t.invLbl : g.n ? g.n.inv : "?";
