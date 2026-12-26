@@ -1,6 +1,7 @@
 import L from "leaflet";
 import { app, $, esc, fmt1, fmtN, plural, txtOn, ramp, R_OBV, R_ALT, R_YEAR, OBV_MAX, NODATA, TYP_GROUPS, TYP_COL, CATS, fmtGPS, obvStr, svgEl, toast, confirmBox } from "./util.js";
 import { scoreOf, scoreBand, existDoubt } from "../core/needs.js";
+import { threatOf, priorityOf, causesText, LEVELS, UNRATED, PARTS, OLD_CM, youngBare, YOUNG_TXT, threatRank, staleText } from "../core/threat.js";
 import { measPane, bindMeasPane } from "./observations.js";
 import { scoreColor, R_SCORE } from "./util.js";
 import { hav, live, circText, STATUS, parseHabitat, HABITAT_ABOUT } from "../core/model.js";
@@ -40,6 +41,7 @@ export function colorOf(t, mode) {
   if (mode === "alt") return t.alt != null ? ramp(R_ALT, (t.alt - ALT_MIN) / (ALT_MAX - ALT_MIN)) : NODATA;
   if (mode === "year") return t.lastYear ? ramp(R_YEAR, (t.lastYear - Y_MIN) / (Y_MAX - Y_MIN)) : NODATA;
   if (mode === "score") { const r = scoreOf(t); return r ? scoreColor(r.score) : NODATA; }
+  if (mode === "threat") { const p = priorityOf(t), l = p && threatOf(t).level; return p && l != null ? LEVELS[l][1] : UNRATED[1]; }
   if (mode === "typ") return TYP_COL[t.tg];
   if (mode === "cat") return CATS.find(c => c[0] === t.cat)[2];
   if (mode === "orch") { const o = app.byOrch[$("mapOrch").value]; const g = o && o.genotypes.find(g => g.tree === t.id); return g ? g.color : "#e8e3d8"; }
@@ -85,6 +87,7 @@ const SORTS = {
   ripe: ["doby zrání", t => t.ripe ? t.ripe.from + (t.ripe.to ?? t.ripe.from) / 100 : null, 1, t => `zraje ${t.zr}`],
   last: ["posledního měření", t => t.lastYear, -1, t => `měřeno ${t.lastYear}`],
   upd: ["poslední změny", t => t.rec.updated || null, -1, t => `změněno ${dmy(t.rec.updated)}`],
+  threat: ["ohrožení", t => threatRank(t), -1, t => { const T = threatOf(t); return T.level != null ? `ohrožení ${LEVELS[T.level][0]}` : T.hints.length ? "podezření na ohrožení" : "neposouzeno"; }],
   lon: ["polohy (západ → východ)", t => t.has ? t.lon : null, 1],
 };
 let listLimit = 250;
@@ -137,7 +140,7 @@ function markFilterScope() {
 export function renderCurrentTab() {
   if (app.tab === "vLoc") { renderLoc(); if (app.zoneSel) renderZone(); } if (app.tab === "vOver") renderOver(); if (app.tab === "vTbl") renderTable();
   if (app.tab === "vOrch") app.hooks.renderOrchards?.(); if (app.tab === "vCheck") app.hooks.renderCheck?.(); if (app.tab === "vField") app.hooks.renderField?.();
-  if (app.tab === "vIns") app.hooks.renderInsights?.();
+  if (app.tab === "vIns") app.hooks.renderInsights?.(); if (app.tab === "vPlan") app.hooks.renderPlan?.();
 }
 
 /* ======================= MAPA ======================= */
@@ -171,7 +174,7 @@ export function drawMarkers() {
     m.on("click", () => select(t.id));
     m.addTo(markerLayer);
   });
-  // vybraný sad: domeček a spojnice k matečným stromům
+  // vybraná výsadba: domeček a spojnice k matečným stromům
   if (o && o.lat != null) {
     for (const g of o.genotypes) {
       const t = app.byId[g.tree]; if (!t || !t.has) continue;
@@ -248,14 +251,16 @@ function drawLegend() {
   const cnt = fn => { const c = {}; FILT.forEach(t => { const k = fn(t); c[k] = (c[k] || 0) + 1; }); return c; };
   if (mode === "typ") { const c = cnt(t => t.tg); h = "<b>Typ stanoviště</b>" + TYP_GROUPS.map(([k, l, col]) => `<div class="row"><span class="sw" style="background:${col}"></span>${l} <span class="muted">(${c[k] || 0})</span></div>`).join(""); }
   if (mode === "cat") { const c = cnt(t => t.cat); h = "<b>Kategorie</b>" + CATS.map(([k, l, col]) => `<div class="row"><span class="sw" style="background:${col}"></span>${l} <span class="muted">(${c[k] || 0})</span></div>`).join(""); }
+  if (mode === "threat") { const c = cnt(t => priorityOf(t) ? threatOf(t).level ?? "none" : "x"), s = FILT.filter(t => priorityOf(t) && threatOf(t).hints.length).length;
+    h = "<b>Ohrožení</b>" + [["none", ...UNRATED], ...LEVELS.map((l, i) => [i, ...l])].map(([k, l, col]) => `<div class="row"><span class="sw" style="background:${col}"></span>${l} <span class="muted">(${c[k] || 0})</span></div>`).join("") + (s ? `<div class="muted">podezření na ohrožení: ${s}</div>` : ""); }
   if (mode === "score") { const sc = FILT.map(t => scoreOf(t)?.score).filter(v => v != null);
     h = grad(R_SCORE, "0", "100", "Úplnost údajů") + `<div class="muted">body podle standardů katalogu${sc.length ? ` · průměr ${Math.round(sc.reduce((a, b) => a + b, 0) / sc.length)}` : ""}</div>`; }
-  if (mode === "orch") { const o = app.byOrch[$("mapOrch").value]; h = o ? `<b>Genotypy – ${esc(o.name)}</b><div class="muted">barvy jako v plánu sadu, ostatní stromy šedě</div>` : `<b>Genotyp v sadu</b><div class="muted">Vyberte sad v nabídce „Sad“.</div>`; }
-  if (!["typ", "cat", "orch"].includes(mode)) h += `<div class="row muted"><span class="sw" style="background:${NODATA}"></span>bez údaje</div>`;
+  if (mode === "orch") { const o = app.byOrch[$("mapOrch").value]; h = o ? `<b>Genotypy – ${esc(o.name)}</b><div class="muted">barvy jako v plánu výsadby, ostatní stromy šedě</div>` : `<b>Genotyp ve výsadbě</b><div class="muted">Vyberte výsadbu v nabídce „Výsadba“.</div>`; }
+  if (!["typ", "cat", "orch", "threat"].includes(mode)) h += `<div class="row muted"><span class="sw" style="background:${NODATA}"></span>bez údaje</div>`;
   if ($("sizeObv").checked && mode !== "orch" && !$("showDens").checked) h += `<div class="muted" style="margin-top:4px">velikost bodu = obvod kmene</div>`;
   if ($("showDens").checked) h += `<div style="margin-top:6px"><b>Husté oblasti</b>: ${denseLast.length} <span class="muted">(${denseLast.reduce((s, a) => s + a.members.length, 0)} stromů; aspoň ${densOpt().minPts} stromů v okruhu ${densOpt().eps} m${densOpt().gap > densOpt().eps ? `, oblasti bližší než ${densOpt().gap} m sloučené` : ""}${denseLast.length > 1 ? `; nejmenší odstup ${fmtDist(Math.min(...denseLast.map(a => a.nearest)))}` : ""}; číslo = počet stromů, sytější = hustší; stromy jako malé body)</span></div>`;
   h += `<div class="row muted"><span class="sw" style="background:#ddd;border-style:dashed"></span>zaniklý / nenalezený strom</div>`;
-  if ($("mapOrch").value) h += `<div class="row"><span style="font-size:14px">🏡</span> sad a spojnice k matečným stromům</div>`;
+  if ($("mapOrch").value) h += `<div class="row"><span style="font-size:14px">🏡</span> výsadba a spojnice k matečným stromům</div>`;
   const nog = FILT.filter(t => !t.has).length; if (nog) h += `<div class="muted" style="margin-top:3px">${nog} vybraných stromů bez GPS</div>`;
   $("legend").innerHTML = h;
 }
@@ -329,10 +334,12 @@ function renderOver() {
 /* ======================= TABULKA ======================= */
 let tblMain = null;
 function renderTable() { tblMain.render(); }
+const threatCsv = t => { const p = priorityOf(t); if (!p) return ["", "", "", "", ""]; const T = threatOf(t), l = x => x ? x.level : "";
+  return [T.level ?? "", l(T.parts.health), l(T.parts.ext), Object.values(T.parts).filter(Boolean).map(x => causesText(x.causes)).filter(Boolean).join(", "), T.due ? "ano" : "ne"]; };
 function exportCSV() {
-  const rows = [["inv_c", "nazev", "lokalita", "lat", "lon", "presnost_gps_m", "nadm_vyska_m", "vyska_stromu_m", "nasazeni_koruny_m", "typ", "polykormon", "obvod_posledni", "obvod_ekviv_cm", "rok_mereni", "prirustek_cm_rok", "vsechna_mereni", "mereni_json", "doba_zrani", "zrani_od", "zrani_do", "kategorie", "pocet_fotek", "poznamka", "id"]];
+  const rows = [["inv_c", "nazev", "lokalita", "lat", "lon", "presnost_gps_m", "nadm_vyska_m", "vyska_stromu_m", "nasazeni_koruny_m", "typ", "polykormon", "obvod_posledni", "obvod_ekviv_cm", "rok_mereni", "prirustek_cm_rok", "vsechna_mereni", "mereni_json", "doba_zrani", "zrani_od", "zrani_do", "kategorie", "pocet_fotek", "poznamka", "id", "ohrozeni", "zdravotni_stav", "vnejsi_rizika", "priciny_ohrozeni", "ohrozeni_k_overeni"]];
   [...FILT].sort(SORTS.inv).forEach(t => rows.push([t.invLbl, t.name, t.area, t.lat ?? "", t.lon ?? "", t.acc ?? "", t.altTxt || t.alt || "", t.h ?? "", t.kor ?? "", t.typ || "", t.poly == null ? "" : t.poly ? "ano" : "ne", t.obvTxt || "", t.obv ? Math.round(t.obv) : "", t.obvYear || "", t.growth != null ? t.growth.toFixed(2) : "",
-    t.meas.map(m => `${m.year || "?"}: ${circText(m)}${m.author ? " (" + m.author + ")" : ""}`).join(" | "), JSON.stringify(t.meas.map(m => ({ rok: m.year ?? null, kmeny: m.stems || [], ekv: m.eq ?? null, ...(m.members ? { stromy: m.members } : {}), ...(m.sprouts ? { vymladky: m.sprouts } : {}), ...(m.bound ? { mez: m.bound } : {}), ...(m.approx ? { odhad: true } : {}) }))), t.zr || "", t.ripe ? ripeLabel({ from: t.ripe.from }) : "", t.ripe ? ripeLabel({ from: t.ripe.to ?? t.ripe.from }) : "", t.st.join(", "), t.photos.length, t.note || "", t.id]));
+    t.meas.map(m => `${m.year || "?"}: ${circText(m)}${m.author ? " (" + m.author + ")" : ""}`).join(" | "), JSON.stringify(t.meas.map(m => ({ rok: m.year ?? null, kmeny: m.stems || [], ekv: m.eq ?? null, ...(m.members ? { stromy: m.members } : {}), ...(m.sprouts ? { vymladky: m.sprouts } : {}), ...(m.bound ? { mez: m.bound } : {}), ...(m.approx ? { odhad: true } : {}) }))), t.zr || "", t.ripe ? ripeLabel({ from: t.ripe.from }) : "", t.ripe ? ripeLabel({ from: t.ripe.to ?? t.ripe.from }) : "", t.st.join(", "), t.photos.length, t.note || "", t.id, ...threatCsv(t)]));
   const csv = "﻿" + rows.map(r => r.map(v => /[;"\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(";")).join("\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "katalog-oskerusi.csv"; a.click();
 }
@@ -443,7 +450,7 @@ export function renderDetail() {
   // hlavička se souhrnem (vždy vidět), pod ní záložky Přehled · Měření · Fotky · Místo (lepí se nahoru)
   const zoneLink = t.zone && t.zone !== OUTSIDE ? `<a href="#" data-area="${esc(t.zone)}">${esc(t.zone)}</a> <span class="muted">(${plural(same, "strom", "stromy", "stromů")})</span>` : `<span class="muted">${OUTSIDE}</span>`;
   const facts1 = [t.typ ? `<span title="${esc(t.hab?.full || "")}">${esc(t.typ)}</span>` : "", t.alt != null ? `${esc(String(t.altTxt || t.alt))} m n. m.` : "", zoneLink].filter(Boolean).join(" · ");
-  const facts2 = [t.obv ? `obvod <b>${esc(obvStr(t))}</b>${t.obvYear ? ` <span class="muted">(${t.obvYear})</span>` : ""}` : `<span class="muted">obvod neměřen</span>`, t.zr ? `zrání ${esc(t.zr)}` : "", t.photos.length ? `${t.photos.length} foto` : ""].filter(Boolean).join(" · ");
+  const facts2 = [t.obv ? `obvod <b>${esc(obvStr(t))}</b>${t.obvYear ? ` <span class="muted">(${t.obvYear})</span>` : ""}` : `<span class="muted">${youngBare(t) ? YOUNG_TXT : "obvod neměřen"}</span>`, t.zr ? `zrání ${esc(t.zr)}` : "", t.photos.length ? `${t.photos.length} foto` : ""].filter(Boolean).join(" · ");
   const doubt = existDoubt(t), nMeas = t.meas.length + t.fobs.length + t.tobs.length + (t.rec.height != null) + (t.rec.crown != null);
   const tabs = [["p", "Přehled", ""], ["m", "Měření", nMeas], ["f", "Fotky", t.photos.length], ...(t.has ? [["s", "Místo", ""]] : [])];
   if (!tabs.some(x => x[0] === dTab)) dTab = "p";
@@ -457,7 +464,7 @@ export function renderDetail() {
      <div style="flex:1;min-width:0"><h2>${esc(t.short)}</h2>${t.sub ? `<div class="full sub">${esc(t.sub)}</div>` : ""}</div>
      ${scoreRing(t)}<button class="btn" id="dClose" title="Zavřít">✕</button></div>
    <div class="dsum"><div class="dfacts">${facts1}</div><div class="dfacts">${facts2}</div>
-     ${t.archived || t.st.length ? `<div class="chips" style="margin-top:6px">${t.archived ? `<span class="chip st-zaniklá">vyřazený z evidence</span>` : ""}${t.st.map(s => `<span class="chip st-${s}">${ST_LBL[s] || esc(s)}</span>`).join("")}</div>` : ""}
+     ${threatChips(t)}${t.archived || t.st.length ? `<div class="chips" style="margin-top:6px">${t.archived ? `<span class="chip st-zaniklá">vyřazený z evidence</span>` : ""}${t.st.map(s => `<span class="chip st-${s}">${ST_LBL[s] || esc(s)}</span>`).join("")}</div>` : ""}
      <div class="hd-actions">${ro ? "" : `<button class="btn sm" id="dEdit">✎ Upravit</button>`}${t.has ? `<button class="btn sm" id="dOnMap">Na mapě</button>` : ""}</div></div>
    ${t.note ? `<div class="note dnote${doubt ? " warn" : ""}" title="Kliknutím zobrazíte celou poznámku">${doubt ? "⚠ " : ""}${esc(t.note)}</div>` : ""}
    <nav class="dtabs">${tabs.map(([k, l, n]) => `<button data-dtab="${k}" class="${dTab === k ? "on" : ""}">${l}${n ? ` <span>${n}</span>` : ""}</button>`).join("")}</nav>
@@ -471,6 +478,7 @@ export function renderDetail() {
    ${t.alt != null ? `<div class="altbar" title="Nadmořská výška stromu v rozpětí katalogu"><div class="mk" style="left:${f(t.alt)}"></div>${[lo, (lo + hi) / 2, hi].map(a => `<span class="ax" style="left:${f(a)}">${a}</span>`).join("")}</div><div style="height:16px"></div>` : ""}
    </section>
    ${fruitCard(t)}
+   ${threatSection(t)}
    ${scoreSection(t)}
    ${inOrch.length ? `<section class="orch-detail-sec"><h4>Ve výsadbách</h4>${inOrch.map(x => `<div style="margin-bottom:6px"><a href="#" data-orch="${x.o.id}" style="color:var(--accent);font-weight:600">${esc(x.o.name)}</a>
       <div class="chips" style="margin-top:4px">${x.pos.map(p => `<span class="chip">${p.code}</span>`).join("") || `<span class="muted">genotyp bez pozice v plánu</span>`}</div></div>`).join("")}</section>` : ""}
@@ -498,6 +506,7 @@ export function renderDetail() {
   el.querySelector(".dnote")?.addEventListener("click", e => e.currentTarget.classList.toggle("open"));
   el.querySelector("#dOnMap")?.addEventListener("click", () => { showTab("vMap"); select(t.id, { fly: true }); });
   el.querySelector(".sc-ring")?.addEventListener("click", e => { e.preventDefault(); goTab("p"); el.querySelector("#dScore")?.scrollIntoView({ behavior: "smooth", block: "start" }); });
+  el.querySelectorAll("[data-thgo]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); goTab("p"); el.querySelector("#dThreat")?.scrollIntoView({ behavior: "smooth", block: "start" }); }));
   el.querySelector("#dEdit")?.addEventListener("click", () => app.hooks.editTree(t));
   el.querySelectorAll(".near li").forEach(li => li.addEventListener("click", () => select(li.dataset.id, { fly: true })));
   el.querySelectorAll("[data-area]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); app.zoneSel = a.dataset.area; showTab("vLoc"); $("locScroll").scrollTop = 0; }));
@@ -505,7 +514,7 @@ export function renderDetail() {
   el.querySelectorAll("[data-copy]").forEach(s => s.addEventListener("click", () => { navigator.clipboard && navigator.clipboard.writeText(s.dataset.copy); s.textContent = "zkopírováno ✓"; }));
   el.querySelector("#siteRetry")?.addEventListener("click", () => ensureSite(t, true));
   el.querySelector("#histBtn")?.addEventListener("click", e => {
-    e.preventDefault(); const FL = { site: "stanoviště", measurements: "měření", fruitObs: "pozorování plodů", obs: "výška, koruna, plodnost", photos: "fotky", lat: "GPS", lon: "GPS", short: "název", subname: "doplňující název", formerNames: "dřívější názvy", name: "dlouhý název", inv: "inv. č.", alt: "nadm. výška", height: "výška", crown: "koruna", habitat: "typ", ripening: "zrání", status: "kategorie", note: "poznámka", cultivars: "kultivar", area: "lokalita", archived: "vyřazení" };
+    e.preventDefault(); const FL = { site: "stanoviště", measurements: "měření", fruitObs: "pozorování plodů", obs: "výška, koruna, plodnost, ohrožení", photos: "fotky", lat: "GPS", lon: "GPS", short: "název", subname: "doplňující název", formerNames: "dřívější názvy", name: "dlouhý název", inv: "inv. č.", alt: "nadm. výška", height: "výška", crown: "koruna", habitat: "typ", ripening: "zrání", status: "kategorie", note: "poznámka", cultivars: "kultivar", area: "lokalita", archived: "vyřazení" };
     $("hist").innerHTML = `<ul style="margin:6px 0 0;padding-left:16px">${[...t.rec.history].reverse().slice(0, 30).map(h => `<li>${new Date(h.at).toLocaleString("cs-CZ")} · ${esc(h.by || "?")}: ${[...new Set(h.fields.map(f => FL[f] || f))].join(", ")}</li>`).join("")}</ul>`;
   });
   el.querySelectorAll("[data-fophoto]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); openLightbox(t.id, a.dataset.fophoto); }));
@@ -567,7 +576,26 @@ function scoreSection(t) {
     <div class="sc-head"><b style="color:${scoreColor(r.score)}">${r.score}</b> / 100 <span class="muted">– ${b[2]}${t.st.includes("nenalezena") ? " (nenalezený strom: nejvýš 30)" : ""}</span></div>
     ${miss.length ? `<table class="sc-tbl"><tr><th>Co doplnit</th><th></th><th class="num">body</th></tr>${miss.map(p => `<tr><td>${esc(p.label)}</td><td><span class="muted">${esc(p.why)}</span>${fixLinks(t, p)}</td><td class="num">−${pts(lost(p))}<span class="sc-bar"><i style="width:${(p.got * 100).toFixed(0)}%"></i></span></td></tr>`).join("")}</table>` : `<div class="muted">Strom splňuje všechny standardy katalogu.</div>`}
     ${okP.length ? `<div class="muted" style="font-size:12px;margin-top:4px">Splněno: ${okP.map(p => esc(p.label)).join(", ")}</div>` : ""}
-    <div class="muted" style="font-size:11.5px;margin-top:4px">Body podle standardů katalogu (poloha ± 5 m, obvod každých 5 let, fotka stromu ne starší 5 let, plody ze 3 let po 10 kusech …)${r.parts.some(p => p.k === "wt") ? "" : "; plody se u tohoto stromu nehodnotí"}.</div></section>`;
+    <div class="muted" style="font-size:11.5px;margin-top:4px">Body podle standardů katalogu (poloha ± 5 m, změřený obvod, fotka stromu ne starší 5 let, plody ze 3 let po 10 kusech …)${r.parts.some(p => p.k === "wt") ? "" : "; plody se u tohoto stromu nehodnotí"}.</div></section>`;
+}
+// ohrožení: štítky v hlavičce (klik → sekce) a sekce s oběma částmi, podezřením a odkazem na posouzení
+function threatChips(t) {
+  if (!priorityOf(t)) return "";
+  const T = threatOf(t), chip = (txt, col, title = "") => `<a href="#" class="chip th-chip" data-thgo title="${esc(title)}">${col ? `<i style="background:${col}"></i>` : ""}${txt}</a>`;
+  const c = [t.obv >= OLD_CM && chip("starý strom", null, `obvod ${Math.round(t.obv)} cm`),
+    T.level != null ? chip(`ohrožení ${LEVELS[T.level][0]}${T.stale ? ` (${staleText(T, true)})` : ""}`, LEVELS[T.level][1]) : T.hints.length ? chip("podezření na ohrožení", UNRATED[1], T.hints.map(h => h.why).join(" · ")) : ""].filter(Boolean);
+  return c.length ? `<div class="chips" style="margin-top:6px">${c.join("")}</div>` : "";
+}
+function threatSection(t) {
+  if (!priorityOf(t)) return "";
+  const T = threatOf(t), l = T.level == null ? UNRATED : LEVELS[T.level], d = s => /^\d{4}$/.test(s) ? s : dmy(s);
+  const row = k => { const x = T.parts[k], h = T.hints.find(h => h.part === k), c = x && causesText(x.causes);
+    return `<dt>${PARTS[k].label}</dt><dd>${x ? `<b>${x.level} – ${LEVELS[x.level][0]}</b> <span class="muted">${esc(PARTS[k].levels[x.level])}</span>${c ? `<div>${esc(c)}</div>` : ""}${x.note ? `<div>„${esc(x.note)}“</div>` : ""}
+      <div class="muted" style="font-size:12px">${esc([x.date ? d(x.date) : null, x.author].filter(Boolean).join(" · "))}${x.stale ? `${x.date || x.author ? " · " : ""}<b class="th-due">${x.date ? "dlouho neaktualizováno" : "bez data"}</b>` : x.until ? ` · platí do ${dmy(x.until)}` : ""}</div>` : `<span class="muted">neposouzeno</span>${h ? `<div class="th-hint">podezření – ${esc(h.why)}</div>` : ""}`}</dd>`; };
+  return `<section id="dThreat"><h4>Ohrožení</h4>
+    <div class="sc-head"><span class="th-dot" style="background:${l[1]}"></span><b>${l[0]}</b></div>
+    <dl class="kv">${row("health")}${row("ext")}</dl>
+    ${app.readOnly ? "" : `<div class="sc-fix"><a href="#" data-fix="add:threat">${T.due ? "posoudit ohrožení" : "nové hodnocení"} →</a></div>`}</section>`;
 }
 function fruitCard(t) {
   const f = fruitTraits(t.rec.note, t.rec.ripening), ph = t.photos.filter(x => x.kind === "fruit"), ob = t.fobs;

@@ -1,19 +1,22 @@
 // Terénní režim: výměna dat mezi katalogem (počítač, složka se Syncthingem) a telefonem.
 //
 // Balíček pro telefon (posílá se šifrovaně do skupiny v Telegramu, viz tg.js):
-//   { app: "oskeruse-balicek", version: 1, created, catalog, trees: [{ id, inv, short, lat, lon, alt, obv, zr, ripe, typ, poly, ph, nd }] }
+//   { app: "oskeruse-balicek", version: 1, created, catalog, trees: [{ id, inv, short, lat, lon, alt, obv, zr, ripe, typ, poly, ph, nd, vp?, vw? }] }
+//   vp, vw = body návštěvy po složkách a známka potíží (viz worth.js)
 //   nd = potřeby sběru podle standardů katalogu (needs.js): [[druh, priorita, důvod, [chybějící hodnoty]?], …]
 // Záznamy z terénu (ZIP „teren-<jméno>-<datum>.zip“ přes Telegram do prichozi/: zaznamy.json + fotky v foto/…):
 //   { app: "oskeruse-teren", version: 1, author, created, records: [rec] }
 //   rec = { id, at, author, gps, tree: { id } | { new: { name, area, lat, lon, acc } },
 //           fruit: { weightTotal, weightN, width, length, sizeN, sugar } | null, ripe: { from, to } | null,
-//           circ: "105+97" | null, note, photos: [{ file, kind, w, h }], pos: { lat, lon, acc, n } (upřesnění polohy) }
+//           threat: { health, ext, causes } (ohrožení, viz threat.js), circ: "105+97" | null, note, photos: [{ file, kind, w, h }], pos: { lat, lon, acc, n } (upřesnění polohy) }
 // Každý záznam má jedinečné id; z něj se odvozují id pozorování, měření a fotek, takže zpracování je
 // opakovatelné – když stejný soubor zpracují dva lidé, nic se nezdvojí (kolekce se slučují po položkách).
 import { needsFor } from "./needs.js";
+import { threatText, threatNeeds } from "./threat.js";
 export const INBOX_DIR = "prichozi", DONE_DIR = "zpracovano";
 
-export function buildPack(trees, catalogName) {
+// points = tripPoints ze visits.js (předává se, aby se výpočet tras nedostal do aplikace v telefonu)
+export function buildPack(trees, catalogName, points = () => ({})) {
   return {
     app: "oskeruse-balicek", version: 1, catalog: catalogName || null,
     // i vyřazené a zaniklé stromy (v telefonu se zobrazí šedě se štítkem); obv = text posledního měření, oc = obvod v cm
@@ -23,7 +26,7 @@ export function buildPack(trees, catalogName) {
       st: t.archived ? "vyřazený" : t.st.includes("zaniklá") ? "zaniklý" : t.st.includes("nenalezena") ? "nenalezený" : null,
       zr: t.zr || null, ripe: t.ripe || null, typ: t.typ || null, poly: t.poly ?? null,
       ph: t.photos.filter(p => p.kind === "fruit").length,
-      nd: needsFor(t),
+      nd: [...needsFor(t), ...threatNeeds(t)], ...points(t),
       ku: (t.rec.site && t.rec.site.key === `${t.lat},${t.lon}` && t.rec.site.kat && t.rec.site.kat.ku) || null,
     })).sort((a, b) => String(a.inv ?? "").localeCompare(String(b.inv ?? ""), "cs", { numeric: true })),
     // názvy všech stromů (i bez GPS) – telefon podle nich navrhne volný název nového stromu
@@ -65,11 +68,12 @@ export const OBS = {
   sugar: { label: "Cukernatost", icon: "🍯", photo: "fruit" },
   nofruit: { label: "Letos bez plodů", icon: "🍂", photo: "tree" },
   note: { label: "Poznámka", icon: "📝" },
+  threat: { label: "Ohrožení", icon: "🛡️", photo: "tree" },
   pos: { label: "Upřesnit polohu", icon: "📍" },
   gone: { label: "Zaniklý strom", icon: "🪦", photo: "tree" },
   mixed: { label: "Záznam", icon: "📋" },
 };
-export const OBS_ACTIONS = ["photo_tree", "photo_fruit", "photo_seed", "circ", "weight", "size", "sugar", "nofruit", "note", "pos", "gone"];
+export const OBS_ACTIONS = ["photo_tree", "photo_fruit", "photo_seed", "circ", "weight", "size", "sugar", "nofruit", "threat", "note", "pos", "gone"];
 // rozměry jednotlivých plodů [[šířka, délka], …] → průměry pro pozorování plodů (+ seznam pro kontrolu)
 export function sizesFrom(pairs) {
   const ok = pairs.map(([w, l]) => [w > 0 ? +w : null, l > 0 ? +l : null]).filter(([w, l]) => w != null || l != null);
@@ -101,6 +105,7 @@ export function obsValue(r) {
     case "size": return f.sizes?.length > 1 ? `ø ${f.width != null ? n1(f.width) : "?"} × ${f.length != null ? n1(f.length) : "?"} cm z ${f.sizes.length} plodů (${sizesText(f.sizes)})${ph}`
       : `${f.width != null ? n1(f.width) : "?"} × ${f.length != null ? n1(f.length) : "?"} cm${f.sizeN > 1 ? ` (${f.sizeN} pl.)` : ""}${ph}`;
     case "gone": case "nofruit": return `${r.note ? `„${r.note}“` : "bez komentáře"}${ph}`;
+    case "threat": return `${r.threat ? threatText(r.threat) : "bez hodnocení"}${ph}`;
     case "sugar": return `${n1(f.sugar)} °Bx${ph}`;
     case "note": return `„${r.note}“`;
     case "pos": return r.pos ? `± ${r.pos.acc} m${r.pos.n > 1 ? ` (z ${r.pos.n} měření)` : ""}` : "bez polohy";

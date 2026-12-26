@@ -2,8 +2,8 @@
 // Počítač je spočítá z celé historie (needsFor) a pošle v balíčku stromů; telefon je jen odfiltruje podle sezóny
 // plodů a podle toho, co už z něj bylo zapsáno (activeNeeds).
 //
-// Standardy (zatím pevně v kódu): poloha ± 5 m (neuvedená přesnost se nepočítá) a fotky stromu do 50 m od ní · existence nezpochybněná (zpochybní ji
-// stav nenalezený nebo poznámka typu „ověřit v terénu“) · obvod aspoň jednou za 5 let, přesně a věrohodně (vícekmen po kmenech) · fotka stromu ne starší 5 let ·
+// Standardy (zatím pevně v kódu): poloha ± 5 m (neuvedená přesnost se bere jako dostatečná) a fotky stromu do 50 m od ní · existence nezpochybněná (zpochybní ji
+// stav nenalezený nebo poznámka typu „ověřit v terénu“) · obvod změřený přesně a věrohodně (hlavní je první měření, opakování po 5 letech má nízkou prioritu) (vícekmen po kmenech) · fotka stromu ne starší 5 let ·
 // typ stanoviště a vícekmen vyplněné · poškozený strom zkontrolovaný jednou za 3 roky · hmotnost a rozměry plodů
 // ze 3 různých let, pokaždé aspoň z 10 plodů · fotka plodů ne starší 5 let · vlastnosti plodů, doba zrání a
 // plodnost zapsané · rok bez plodů se počítá jako úplný rok plodů (ale aspoň jeden rok se skutečným měřením) ·
@@ -21,6 +21,7 @@ export const NEED = {
   circ: { a: ["circ"] },
   ptree: { a: ["photo_tree"] },
   dmg: { a: ["photo_tree", "note"] },
+  threat: { a: ["threat"] }, // doplňuje threatNeeds (threat.js), do úplnosti se nepočítá
   wt: { a: ["weight"], s: 1 },
   sz: { a: ["size"], s: 1 },
   pfruit: { a: ["photo_fruit"], s: 1 },
@@ -58,11 +59,11 @@ export function needsFor(t, now = new Date()) {
 
   // obvod: změřený, ne starší 5 let, přesný a věrohodný
   const ms = t.meas, last = ms[ms.length - 1];
-  if (!last) add("circ", 1, "nikdy neměřeno", t.poly == null ? ["poly"] : null);
+  if (!last) add("circ", t.st.includes("mladá") ? 2 : 1, "nikdy neměřeno", t.poly == null ? ["poly"] : null);
   else {
     const q = ms.filter(m => m.eq && m.year), a = q[q.length - 2], b = q[q.length - 1];
     if (a && b && b !== a) { const dy = b.year - a.year; if (a.eq - b.eq > 15 || (dy > 0 && (b.eq - a.eq) / dy > 6)) add("circ", 1, `nevěrohodné: ${a.year} ${a.eq} → ${b.year} ${b.eq} cm`); }
-    if (!last.year || last.year < Y - 5) add("circ", 2, last.year ? `naposledy ${last.year}` : "rok měření neznámý");
+    if (!last.year || last.year < Y - 5) add("circ", last.year ? 3 : 2, last.year ? `naposledy ${last.year}` : "rok měření neznámý");
     if (last.approx || last.bound || /\d\s*[-–]\s*\d/.test(last.text || "")) add("circ", 2, `přibližně („${last.text}“)`);
     if (t.poly === true && (last.stems || []).length < 2 && !last.members) add("circ", 2, "vícekmen bez rozpisu kmenů");
   }
@@ -160,6 +161,10 @@ export const SCORE_BANDS = [[90, "#3f9b4f", "splňuje standardy"], [75, "#e8c31a
 export const scoreBand = sc => sc == null ? null : SCORE_BANDS.find(b => sc >= b[0]);
 const clamp01 = x => Math.max(0, Math.min(1, x));
 
+// Rozhodující je první obvod. Dnešní se z něj a z jeho stáří dá odhadnout, opakované měření proto ubírá málo:
+// do 5 let nic, do 15 let desetinu, pak pětinu. Bez roku se růst odhadnout nedá.
+const circAge = (y, Y) => !y ? .7 : y >= Y - 5 ? 1 : y >= Y - 15 ? .9 : .8;
+
 // t = odvozený strom → { score, parts: [{ k, label, w, got (0–1), why }] } nebo null
 export function scoreFor(t, now = new Date()) {
   if (t.archived || t.st.includes("zaniklá")) return null;
@@ -172,7 +177,7 @@ export function scoreFor(t, now = new Date()) {
   else {
     const far = ph("tree").filter(p => p.gps && p.gps.lat != null).map(p => hav(p.gps, t) * 1000).filter(d => d > 50);
     if (far.length) put("pos", 0, `fotka stromu ${Math.round(Math.max(...far))} m od polohy`);
-    else if (t.acc == null) put("pos", 10 / 12, "přesnost neuvedena");
+    else if (t.acc == null) put("pos", 1, "přesnost neuvedena"); // bere se jako dostatečná
     else if (t.acc <= 5) put("pos", 1, `± ${t.acc} m`);
     else put("pos", t.acc <= 10 ? .8 : t.acc <= 25 ? .5 : 0, `± ${t.acc} m, chceme ± 5 m`);
   }
@@ -183,14 +188,14 @@ export function scoreFor(t, now = new Date()) {
   else put("exist", 1, "bez pochybností");
   // obvod
   const ms = t.meas, last = ms[ms.length - 1];
-  if (!last) put("circ", 0, "nikdy neměřeno");
+  if (!last) t.st.includes("mladá") ? put("circ", circAge(null, Y), "nezměřeno, mladý strom") : put("circ", 0, "nikdy neměřeno"); // u mladého velikost zhruba známe
   else {
-    let g = last.year && last.year >= Y - 5 ? 1 : .5; const why = [last.year ? (g === 1 ? `naposledy ${last.year}` : `naposledy ${last.year}, chceme každých 5 let`) : "rok měření neznámý"];
+    let g = circAge(last.year, Y); const why = [last.year ? `naposledy ${last.year}${g === 1 ? "" : ", nové měření zpřesní růst"}` : "rok měření neznámý"];
     const q = ms.filter(m => m.eq && m.year), a = q[q.length - 2], b = q[q.length - 1];
     if (a && b) { const dy = b.year - a.year; if (a.eq - b.eq > 15 || (dy > 0 && (b.eq - a.eq) / dy > 6)) { g -= .5; why.push(`nevěrohodné ${a.eq} → ${b.eq} cm`); } }
     if (last.approx || last.bound || /\d\s*[-–]\s*\d/.test(last.text || "")) { g -= .3; why.push("přibližně"); }
     if (t.poly === true && (last.stems || []).length < 2 && !last.members) { g -= .3; why.push("vícekmen bez rozpisu kmenů"); }
-    put("circ", g, why.join(" · "));
+    put("circ", Math.round(g * 100) / 100, why.join(" · "));
   }
   // fotka stromu
   const pt = ph("tree"), ptY = maxY(pt.map(p => yr(p.date)));

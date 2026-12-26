@@ -14,6 +14,7 @@ Podklady (fotky, exporty chatu, tabulky přiřazení) patří do složky `import
 | `import-review.mjs` | nejisté fotky a otázky do seznamu **Ke kontrole** (záložka Kontrola dat) |
 | `fill-site.mjs` | hromadně doplní stanovištní údaje (výchozí klima a horizont) |
 | `normalize-names.mjs` | návrh sjednocení názvů stromů (dlouhý / krátký / doplňující název, jedinečná čísla) – tabulka ke kontrole `imports/prejmenovani.csv`, nic nezapisuje |
+| `threat-notes.mjs` | ohrožení převzaté z poznámek: hodnocení připravená po přečtení poznámek (`--from imports/….json`) uloží jako pozorování; nejdřív `--dry-run`, před zápisem záloha |
 | `telegram-setup.mjs` | výměna dat s telefony přes Telegram: z `$TELEGRAM_TOKEN` najde skupinu bota a zapíše `telegram.json` do katalogu, `--proxy` = adresa Cloudflare Workeru (`telegram-proxy.js`) pro stahování souborů (token se nevypisuje; klíč se při opakování ponechá) |
 
 ## Nový export chatu „Oskeruše, plody“

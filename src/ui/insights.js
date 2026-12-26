@@ -390,7 +390,7 @@ function renderFruit(T) {
     findings([
       ripe.length ? `Doba zrání: od <b>${ripe.reduce((a, r) => r.f.ripe.k < a.f.ripe.k ? r : a).f.ripe.lab}</b> do <b>${ripe.reduce((a, r) => r.f.ripe.k > a.f.ripe.k ? r : a).f.ripe.lab}</b>; nejčastěji ${Object.entries(ripe.reduce((m, r) => (m[r.f.ripe.lab] = (m[r.f.ripe.lab] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1])[0][0].replace(/\.$/, "")}.` : null,
       early.length >= 3 && late.length >= 3 ? `Raně zrající stromy (do zač. IX.) rostou v mediánu v ${Math.round(median(early))} m n. m., pozdní (od konce IX.) v ${Math.round(median(late))} m – ${Math.abs(median(late) - median(early)) < 15 ? "bez zřetelného rozdílu" : "jen naznačený rozdíl"} (${early.length} a ${late.length} stromů).` : null,
-      best.length ? `Kandidáti k množení, kteří ještě nejsou v sadu: ${best.slice(0, 6).map(r => treeLink(r.t)).join(", ")}.` : null,
+      best.length ? `Kandidáti k množení, kteří ještě nejsou ve výsadbě: ${best.slice(0, 6).map(r => treeLink(r.t)).join(", ")}.` : null,
       `Vlastnosti jsou vyčtené z poznámek a pole zrání, takže zachytí jen to, co někdo zapsal. U ${Math.round(noInfo * 100)} % stromů o plodech nevíme nic.`,
     ]) +
     `<div class="charts"><figure><h4>Kdy plody zrají</h4><p class="note">Každá tečka je strom, barva podle nadmořské výšky (světlá = níže). Kliknutím otevřete detail.</p><svg id="insRipeC"></svg></figure>
@@ -400,8 +400,8 @@ function renderFruit(T) {
       }).join("")}${ripe.length ? `<div><span class="muted">zrání:</span> ${["raná (do zač. IX.)", "pozdní (od konce IX.)"].map(l => `<button class="fchip${S.fruitTrait === l ? " on" : ""}" data-trait="${l}">${l}</button>`).join("")}</div>` : ""}</div></figure></div>
     ${candTable(T, inOrch)}
     <h4>Podle poznámek</h4>
-    <div class="ins-ctl"><label><input type="checkbox" id="insFruitOrch"${S.fruitNotInOrch ? " checked" : ""}> jen stromy, které nejsou v sadu</label>${S.fruitTrait ? `<span>Filtr: <b>${esc(S.fruitTrait)}</b> <a href="#" id="insTraitClr">zrušit</a></span>` : ""}<span class="muted">Řazeno podle hodnoty pro množení (velké, chutné, hojně plodící, neobvykle raná / pozdní).</span></div>
-    <div class="ins-scroll"><table class="tbl ins-tbl"><tr><th>Strom</th><th class="num">N. m.</th><th>Zrání</th><th>Vlastnosti</th><th class="num" title="Průměrná hmotnost, rozměry (šířka × délka) a cukernatost z pozorování plodů">Plod</th><th class="num" title="Fotky plodů">Foto</th><th>V sadu</th></tr>
+    <div class="ins-ctl"><label><input type="checkbox" id="insFruitOrch"${S.fruitNotInOrch ? " checked" : ""}> jen stromy, které nejsou ve výsadbě</label>${S.fruitTrait ? `<span>Filtr: <b>${esc(S.fruitTrait)}</b> <a href="#" id="insTraitClr">zrušit</a></span>` : ""}<span class="muted">Řazeno podle hodnoty pro množení (velké, chutné, hojně plodící, neobvykle raná / pozdní).</span></div>
+    <div class="ins-scroll"><table class="tbl ins-tbl"><tr><th>Strom</th><th class="num">N. m.</th><th>Zrání</th><th>Vlastnosti</th><th class="num" title="Průměrná hmotnost, rozměry (šířka × délka) a cukernatost z pozorování plodů">Plod</th><th class="num" title="Fotky plodů">Foto</th><th>Ve výsadbě</th></tr>
     ${withInfo.filter(r => (!S.fruitNotInOrch || !r.orch) && (!S.fruitTrait || (S.fruitTrait.startsWith("raná") ? r.f.ripe && r.f.ripe.k <= 5 : S.fruitTrait.startsWith("pozdní") ? r.f.ripe && r.f.ripe.k >= 8 : Object.keys(TRAITS).some(k => r.f[k].includes(S.fruitTrait)))))
       .sort((a, b) => b.score - a.score || (a.t.invNum ?? 1e9) - (b.t.invNum ?? 1e9))
       .map(r => `<tr data-sel="${r.t.id}" title="${esc(r.t.note || "")}"${r.gone ? ' class="ins-dim"' : ""}><td class="wrap">${esc(r.t.invLbl)} · ${esc(r.t.short)}${r.gone ? " (zaniklý)" : ""}<div class="muted" style="font-size:11.5px">${esc(r.t.area)}</div></td><td class="num">${r.t.alt ?? "—"}</td><td>${r.f.ripe ? esc(r.f.ripe.lab) : ""}</td>
@@ -425,7 +425,7 @@ function ripeChart(svg, ripe) {
   by.forEach((c, i) => {
     const cx = l + i * cw + cw / 2;
     c.rs.forEach((x, j) => {
-      const g = svgEl("g", { style: "cursor:pointer", "data-sel": x.t.id, "data-tip": `<b>${esc(x.t.invLbl)} · ${esc(x.t.short)}</b><br>zrání: ${esc(x.f.ripe.lab)}<br>${x.t.alt ?? "?"} m n. m.${x.orch ? "<br>v sadu: " + esc(x.orch) : ""}` }, svg);
+      const g = svgEl("g", { style: "cursor:pointer", "data-sel": x.t.id, "data-tip": `<b>${esc(x.t.invLbl)} · ${esc(x.t.short)}</b><br>zrání: ${esc(x.f.ripe.lab)}<br>${x.t.alt ?? "?"} m n. m.${x.orch ? "<br>ve výsadbě: " + esc(x.orch) : ""}` }, svg);
       svgEl("circle", { cx, cy: H - b - 8 - j * dot, r: 5.5, fill: x.t.alt != null ? ramp(R_ALT, (x.t.alt - a0) / (a1 - a0 || 1)) : "#ccc", stroke: x.orch ? INK : "#fffdf8", "stroke-width": x.orch ? 1.6 : 1 }, g);
     });
     const tl = svgEl("text", { x: cx, y: H - b + 14, "text-anchor": "middle", "font-size": 10.5, fill: AX }, svg); tl.textContent = c.lab.replace(" / zač. IX.", "/IX.");
@@ -457,9 +457,9 @@ function candTable(T, inOrch) {
       <label>šířka ≥ <input id="insCS" type="number" min="0" step="0.1" value="${S.cMinSize || ""}" style="width:56px"> cm</label>
       <label>cukr ≥ <input id="insCC" type="number" min="0" step="0.5" value="${S.cMinSugar || ""}" style="width:56px"> °Bx</label>
       <label>zrání <select id="insCR"><option value="">jakékoli</option><option value="early"${S.cRipe === "early" ? " selected" : ""}>raná (do zač. IX.)</option><option value="late"${S.cRipe === "late" ? " selected" : ""}>pozdní (od konce IX.)</option></select></label>
-      <label><input type="checkbox" id="insCO"${S.cNotOrch ? " checked" : ""}> jen mimo sad</label>
+      <label><input type="checkbox" id="insCO"${S.cNotOrch ? " checked" : ""}> jen mimo výsadby</label>
       <span class="muted">${F.length} z ${R.length}</span></div>
-    <div class="ins-scroll"><table class="tbl ins-tbl"><tr><th>Strom</th>${th("idx", "Index", "průměr percentilů naměřených veličin")}${th("w", "Hmotnost", "průměrná hmotnost jednoho plodu")}${th("s", "Šířka × délka", "průměrné rozměry plodu")}${th("c", "Cukr", "cukernatost (°Bx)")}${th("r", "Zrání", "doba zrání (pole zrání nebo poznámka)")}<th class="num">Foto</th><th>V sadu</th></tr>
+    <div class="ins-scroll"><table class="tbl ins-tbl"><tr><th>Strom</th>${th("idx", "Index", "průměr percentilů naměřených veličin")}${th("w", "Hmotnost", "průměrná hmotnost jednoho plodu")}${th("s", "Šířka × délka", "průměrné rozměry plodu")}${th("c", "Cukr", "cukernatost (°Bx)")}${th("r", "Zrání", "doba zrání (pole zrání nebo poznámka)")}<th class="num">Foto</th><th>Ve výsadbě</th></tr>
     ${F.map(r => `<tr data-sel="${r.t.id}"><td class="wrap">${esc(r.t.invLbl)} · ${esc(r.t.short)}<div class="muted" style="font-size:11.5px">${esc(r.t.area)} · ${plural(r.t.fobs.length, "pozorování", "pozorování", "pozorování")} ${yrs(r.t)}</div></td>
       <td class="num"><b>${r.idx == null ? "—" : Math.round(r.idx)}</b>${r.n < 2 ? `<div class="muted" style="font-size:11px">z ${r.n} veličiny</div>` : ""}</td>
       <td class="num">${r.t.fruitW != null ? fmt1(r.t.fruitW) + " g" : "—"}</td>

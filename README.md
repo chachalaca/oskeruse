@@ -1,6 +1,6 @@
-# Oskeruše – katalog stromů a sadů
+# Oskeruše – katalog stromů a výsadeb
 
-Aplikace (PWA) pro evidenci oskeruší Českého středohoří a výsadeb (sadů). Spojuje dřívější
+Aplikace (PWA) pro evidenci oskeruší Českého středohoří a jejich výsadeb. Spojuje dřívější
 `oskerusovy-katalog-ceske-stredohori.html` a `oskerusovy-sad-kostalov.html` do jedné aplikace.
 
 - **Data jsou ve složce na disku**, kterou mezi sebou sdílíte přes **Syncthing**. Žádný server ani cloud.
@@ -14,7 +14,7 @@ Aplikace (PWA) pro evidenci oskeruší Českého středohoří a výsadeb (sadů
 katalog/                     ← tuto složku sdílí Syncthing
   oskeruse.json              značka složky katalogu
   stromy/<id>.json           jeden soubor = jeden strom
-  sady/<id>.json             jeden soubor = jeden sad (řady, pozice, genotypy)
+  sady/<id>.json             jeden soubor = jedna výsadba (řady, pozice, genotypy)
   foto/<id stromu>/<id>.webp     fotografie (max. 2048 px)
   foto/<id stromu>/<id>.t.webp   náhled (400 px)
 ```
@@ -99,7 +99,7 @@ npm run build          # → dist/ (index.html, app.js, app.css, sw.js, manifest
 npm run serve          # http://localhost:8080 (na localhost jde aplikace i nainstalovat)
 npm test               # testy datového modelu, slučování a úložiště (Node)
 node test/e2e.mjs data # end-to-end test ve skutečném Chrome nad kopií složky `data` (~2,5 min)
-E2E_ONLY=detail,strom node test/e2e.mjs data   # jen vybrané sekce: cache, detail, sady, strom, poznatky, kontrola, teren
+E2E_ONLY=detail,strom node test/e2e.mjs data   # jen vybrané sekce: cache, detail, sady, strom, filtry, poznatky, plan, ohrozeni, kontrola, teren
 ```
 
 `dist/` je hotová aplikace – lze ji zveřejnit na GitHub Pages (workflow `.github/workflows/pages.yml`)
@@ -176,7 +176,11 @@ Výsledná složka `data/` je počáteční obsah sdílené složky katalogu –
 | `src/ui/catalog.js` | seznam, filtry, mapa (i husté oblasti), oblasti, grafy, tabulka, detail stromu |
 | `src/ui/filters.js` | filtry: ~40 kritérií v dialogu (Kde, Strom, Plody, Stanoviště, Záznamy, Výsadby) s živými počty, „není“, štítky aktivních filtrů, filtr v adrese (`#…&f=…`), **osobní uložené filtry** v prohlížeči (`localStorage`, výchozí ★) |
 | `src/core/clusters.js` | husté oblasti stromů (DBSCAN, obrysy); **oblasti** v katalogu = husté oblasti s výchozím nastavením (5 stromů / 300 m, sloučení pod 400 m), název z nejčastějších míst (≥ 20 % stromů); pole Lokalita zůstává u stromu jako název místa |
-| `src/ui/orchard.js` | sady: plán (jen k prohlížení), genotypy, grafy |
+| `src/core/threat.js`, `src/ui/threatform.js` | ohrožení stromu: zdravotní stav a vnější rizika (0–3, příčiny, platnost 1–5 let) jako datovaná pozorování, podezření ze stavu a poznámky, přednost starých (≥ 200 cm) a ohrožených pro záložku K návštěvě (vnitřní výpočet, v aplikaci jen důvody) |
+| `src/core/visits.js`, `src/ui/plan.js` | záložka K návštěvě: otevřené trasy (bez cesty zpět) s největším ziskem za jednu návštěvu z celého katalogu k dnešnímu dni (zisk = body údajů doplněných pozorováním nanečisto, u starých a ohrožených násobené plynule podle obvodu 100–300 cm a stupně; úkol posoudit ohrožení jen u starých a podezřelých, s velkou vahou jen při známce potíží; jediné nastavení je délka návštěvy; dvě sady po třech trasách – „Největší přínos“ a „Mimo hlavní lokality“ (stromy s málo dalšími v okolí) – a tlačítko na další, názvy podle katastrálních území; trasa a časy jen uvnitř výpočtu, ukazuje se plocha oříznutá na břehu řek a vybrané stromy; heuristika nad vzdušnou čarou, bez přechodu velkých řek), GPX |
+| `src/core/worth.js` | telefon: barvy stromů „stojí za cestu“ (nejlepších 10 %) a „když jdete kolem“ (dalších 30 %) podle bodů návštěvy z balíčku, po zápisu se body hned odečtou |
+| `src/core/rivers.js` | osy velkých řek (Labe, Ohře, Vltava, Bílina, Ploučnice, Jizera) z OpenStreetMap (ODbL); vytváří `tools/rivers.mjs` |
+| `src/ui/orchard.js` | výsadby: plán (jen k prohlížení), genotypy, grafy |
 | `tools/README.md` | postup importu (WhatsApp, fotky, pozorování plodů, Ke kontrole) a doplňování stanoviště |
 | `src/teren.html`, `src/teren.js`, `src/ui/field.js`, `src/ui/inbox.js`, `src/core/field.js`, `src/core/zip.js` | terénní aplikace pro telefon (adresa teren/, výzva k instalaci), záložka Z terénu (Telegram, zpracování záznamů z terénu), formát balíčku a záznamů, ZIP bez komprese |
 | `src/core/tg.js` | výměna dat přes Telegram: šifrování, pozvánka (QR), fronta záznamů v připnutých zprávách, balíček odkazovaný z popisu skupiny (test s falešným Telegramem: `test/fake-telegram.mjs`) |

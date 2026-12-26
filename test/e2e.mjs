@@ -19,6 +19,11 @@ for (const f of (await fs.readdir(path.join(DATA, "stromy"))).filter(f => f.ends
   const r = JSON.parse(await fs.readFile(path.join(DATA, "stromy", f), "utf8"));
   if (!r.archived && r.lat != null && r.site && r.site.key === `${r.lat},${r.lon}` && r.site.clim && !r.site.clim.err && r.site.terr) { delete r.site.clim; delete r.site.risk; NOCLIM.set("stromy/" + f, JSON.stringify(r, null, 1) + "\n"); }
 }
+// sekce ohrozeni začíná s neposouzenými stromy: skutečná hodnocení se z testovací kopie vynechají (data na disku se nemění)
+if (!process.env.E2E_ONLY || process.env.E2E_ONLY.split(",").map(x => x.trim()).includes("ohrozeni")) for (const f of (await fs.readdir(path.join(DATA, "stromy"))).filter(f => f.endsWith(".json"))) {
+  const k = "stromy/" + f, r = JSON.parse(NOCLIM.get(k) || await fs.readFile(path.join(DATA, k), "utf8"));
+  if ((r.obs || []).some(o => o.kind === "threat")) { r.obs = r.obs.filter(o => o.kind !== "threat"); NOCLIM.set(k, JSON.stringify(r, null, 1) + "\n"); }
+}
 const srv = http.createServer(async (req, res) => {
   const p = decodeURIComponent(new URL(req.url, "http://x").pathname);
   if (p === "/__seed") { res.writeHead(200, { "content-type": "text/html" }); res.end("<!doctype html><title>seed</title>"); return; }
@@ -124,7 +129,7 @@ await new Promise(r => setTimeout(r, 1500)); await shot("01-mapa");
 // E2E_ONLY=detail,teren… – spustí jen vybrané sekce (načtení katalogu běží vždy); bez proměnné vše:
 //   cache (3) · detail (4–7) · sady (8–9) · strom (10–10b) · filtry (10c) · poznatky (11: tabulka, přehled, poznatky) · kontrola (plody, Kontrola dat) · teren (12)
 const ONLY = (process.env.E2E_ONLY || "").split(",").map(s => s.trim()).filter(Boolean);
-const SECS = ["cache", "detail", "sady", "strom", "filtry", "poznatky", "kontrola", "teren"];
+const SECS = ["cache", "detail", "sady", "strom", "filtry", "poznatky", "plan", "ohrozeni", "kontrola", "teren"];
 for (const s of ONLY) if (!SECS.includes(s)) { console.error(`Neznámá sekce ${s}, možnosti: ${SECS.join(", ")}`); process.exit(2); }
 const on = s => !ONLY.length || ONLY.includes(s);
 // přidání pozorování v detailu stromu: záložka Měření → tlačítko druhu → formulář → uložit (detail se překreslí)
@@ -135,8 +140,19 @@ async function addObs(kind, fields = {}) {
   await page.click("#oForm button.primary"); await page.waitForFunction(() => !document.querySelector("#oForm"), { timeout: 10000 }).catch(() => {});
   return live;
 }
+// každá sekce začíná čerstvě načtenou aplikací (bez hledání, filtrů, otevřeného detailu a uložených předvoleb), aby šla
+// spustit sama i s ostatními; úpravy stromů z předchozích sekcí v testovací kopii zůstávají
+let started = false;
+async function fresh(name) {
+  if (started) {
+    await page.evaluate(() => localStorage.clear()); await page.goto(BASE + "/__seed"); await page.goto(BASE + "/index.html");
+    await page.waitForFunction(() => document.querySelectorAll("#list li[data-id]").length > 100 && document.getElementById("welcome").hidden && /\d\d:\d\d/.test(document.getElementById("syncSt").textContent), { timeout: 30000 });
+  }
+  started = true; console.log("  – " + name);
+}
 const tlText = () => page.$eval("#detail .tl", e => e.textContent).catch(() => "");
 if (on("cache")) {
+await fresh("cache");
 // 3) opětovné načtení z mezipaměti
 t0 = Date.now();
 await page.reload();
@@ -150,6 +166,7 @@ check("načtení z mezipaměti", warm < cold || warm < 1500, `zobrazeno za ${war
 }
 
 if (on("detail")) {
+await fresh("detail");
 // 4) detail stromu s fotkami
 await page.type("#q", "ohnivka"); await new Promise(r => setTimeout(r, 300)); await page.keyboard.press("Escape");
 await page.click("#list li[data-id]"); await page.waitForSelector("#detail .gal img[src^='blob:']", { timeout: 10000 });
@@ -171,6 +188,11 @@ await new Promise(r => setTimeout(r, 1200)); await shot("02-detail");
   check("detail: úplnost údajů (kroužek a co doplnit)", sc.ring && sc.ring === sc.sec && +sc.ring >= 0 && +sc.ring <= 100 && (sc.rows > 1 || +sc.ring === 100), JSON.stringify(sc)); }
 await page.evaluate(() => document.querySelector("#detail .gal button").click()); await page.waitForSelector("#lb.on #lbImg[src^='blob:']");
 await new Promise(r => setTimeout(r, 300)); await shot("03-lightbox");
+{ // potvrzení smazání je nad fotkou; Zpět fotku nesmaže a prohlížeč zůstane otevřený
+  const n = await page.evaluate(() => document.querySelectorAll("#detail .gal button").length); await page.click("#lbDel"); await page.waitForSelector("#cfOk"); await shot("03b-smazat-fotku");
+  const top = await page.evaluate(() => { const r = document.querySelector("#cfOk").getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.id; });
+  await page.evaluate(() => document.querySelector(".modal-bg [data-close]").click());
+  check("detail: potvrzení smazání fotky je nad prohlížečem", top === "cfOk" && await page.evaluate(n => !!document.querySelector("#lb.on") && !document.querySelector(".modal-bg") && document.querySelectorAll("#detail .gal button").length === n, n), String(top)); }
 await page.keyboard.press("Escape");
 
 { // „Co doplnit“ → formulář: „přidat měření“ přepne na Měření a otevře formulář obvodu; nabídka ⋯ u řádku
@@ -260,6 +282,7 @@ check("konflikt sloučen", after.names.length === 1 && after.ripening === "KONFL
 }
 
 if (on("sady")) {
+await fresh("sady");
 // 8) sady
 await page.click('.tab[data-v="vOrch"]'); await page.waitForSelector("#plan .pos");
 const nPos = await page.$$eval("#plan .pos", a => a.length);
@@ -295,6 +318,7 @@ await page.click("#oMap"); await new Promise(r => setTimeout(r, 1500)); await sh
 }
 
 if (on("strom")) {
+await fresh("strom");
 // 10) nový strom
 await page.click("#newTree"); await page.waitForSelector("#tf");
 await page.type("#tf [name=short]", "Testovací strom");
@@ -344,6 +368,7 @@ check("detail: doba zrání", (await page.$eval("#detail", d => d.textContent)).
 }
 
 if (on("filtry")) {
+await fresh("filtry");
 // 10c) filtry: dialog s živými počty, „není“, vrácení, štítky, adresa, uložené filtry (osobní)
 {
   const cnt = () => page.evaluate(() => window.oskeruse.hooks.filteredCount());
@@ -422,14 +447,14 @@ if (on("filtry")) {
   await page.click(".modal .mfoot .btn.primary"); await new Promise(r => setTimeout(r, 300));
   const c5 = await cnt(), hash = await page.evaluate(() => location.hash), chipTxt = await page.$eval("#fChips .achip", e => e.textContent);
   check("filtry: štítek aktivního filtru a filtr v adrese", c5 > 0 && c5 < total && /Hmotnost plodu/.test(chipTxt) && /f=/.test(hash), `${c5} · ${chipTxt.trim()} · ${hash.slice(0, 40)}`);
-  // karty řízené filtrem: odznak s počtem; na Sadech je filtr potlačený s vysvětlením
+  // karty řízené filtrem: odznak s počtem; na Výsadbách je filtr potlačený s vysvětlením
   const scope = async () => page.evaluate(() => ({ badges: [...document.querySelectorAll(".tab[data-f] .tbadge")].filter(b => b.offsetParent).map(b => +b.textContent),
     other: [...document.querySelectorAll(".tab:not([data-f]) .tbadge")].length, off: document.querySelector(".filters").classList.contains("foff"), note: document.querySelector("#fScope").hidden ? "" : document.querySelector("#fScope").textContent }));
   const s1 = await scope(); await page.click('.tab[data-v="vOrch"]'); await new Promise(r => setTimeout(r, 300));
   const s2 = await scope(); await page.screenshot({ path: path.join(SHOTS, "10c-filtry-karty.png") });
   await page.click('.tab[data-v="vMap"]'); await new Promise(r => setTimeout(r, 300));
   const s3 = await scope();
-  check("filtry: odznak na kartách řízených filtrem, jinde filtr potlačený s poznámkou", s1.badges.length === 4 && s1.badges.every(n => n === c5) && !s1.off && !s1.other && s2.off && /Sady.*celým katalogem/.test(s2.note) && !s3.off && !s3.note, JSON.stringify({ s1, s2, s3 }));
+  check("filtry: odznak na kartách řízených filtrem, jinde filtr potlačený s poznámkou", s1.badges.length === 4 && s1.badges.every(n => n === c5) && !s1.off && !s1.other && s2.off && /Výsadby.*celým katalogem/.test(s2.note) && !s3.off && !s3.note, JSON.stringify({ s1, s2, s3 }));
   // uložit, zrušit, znovu použít
   await page.select("#fSaved", "save"); await page.waitForSelector("#sf [name=name]"); await page.type("#sf [name=name]", "Test velké plody"); await page.click("#sfOk"); await new Promise(r => setTimeout(r, 300));
   await page.click("#fReset"); await new Promise(r => setTimeout(r, 300));
@@ -495,13 +520,15 @@ if (on("filtry")) {
 }
 
 if (on("poznatky")) {
+await fresh("poznatky");
 // 11) tabulka, přehled, kontrola dat
 await page.click('.tab[data-v="vTbl"]'); await new Promise(r => setTimeout(r, 400)); await shot("08-tabulka");
 check("tabulka (jen viditelné řádky)", (await page.$$eval("#tbl tbody tr[data-id]", a => a.length)) < 200);
 { // úplnost údajů: sloupec v tabulce (řazení sestupně), barvení mapy s legendou
   await page.evaluate(() => { const b = document.getElementById("fReset"); if (!b.disabled) b.click(); }); await new Promise(r => setTimeout(r, 300));
-  await page.click('#tbl th[data-k="score"]'); await new Promise(r => setTimeout(r, 200));
-  const v = await page.$$eval("#tbl tbody tr[data-id] .sc-n", a => a.slice(0, 30).map(e => +e.textContent));
+  // najít a kliknout najednou: tabulka se může mezitím překreslit
+  await page.$eval('#tbl th[data-k="score"]', e => e.click()); await new Promise(r => setTimeout(r, 200));
+  const v = await page.$$eval("#tbl tbody tr[data-id] .sc-n[title^='Úplnost']", a => a.slice(0, 30).map(e => +e.textContent));
   await page.select("#colorBy", "score"); await new Promise(r => setTimeout(r, 300));
   const lg = await page.$eval("#legend", e => e.textContent);
   await page.select("#colorBy", "obv");
@@ -529,7 +556,7 @@ await page.click('.tab[data-v="vLoc"]'); await new Promise(r => setTimeout(r, 40
   await page.click('.tab[data-v="vLoc"]'); await new Promise(r => setTimeout(r, 300));
   await page.setViewport({ width: 1440, height: 960 });
   await page.click("#zBack"); await new Promise(r => setTimeout(r, 300));
-  check("oblasti: detail – náhled obrysu, ukazatele, grafy jako v Přehledu, tabulka jako Tabulka, srovnání s jinou oblastí", z.trees > 20 && z.cols === 16 && z.rows > 20 && z.poly > 0 && z.dots > 20 && z.find > 0 && z.charts && z.n >= 12 && z.fruit && !z.leaflet && !z.bar && hdr === opt.slice(2) && await page.$eval("#zoneView", e => e.hidden) && await page.$eval("#locBar", e => !!e.offsetParent), JSON.stringify({ ...z, hdr })); }
+  check("oblasti: detail – náhled obrysu, ukazatele, grafy jako v Přehledu, tabulka jako Tabulka, srovnání s jinou oblastí", z.trees > 20 && z.cols === 17 && z.rows > 20 && z.poly > 0 && z.dots > 20 && z.find > 0 && z.charts && z.n >= 12 && z.fruit && !z.leaflet && !z.bar && hdr === opt.slice(2) && await page.$eval("#zoneView", e => e.hidden) && await page.$eval("#locBar", e => !!e.offsetParent), JSON.stringify({ ...z, hdr })); }
 await page.click('.tab[data-v="vOver"]'); await new Promise(r => setTimeout(r, 400)); await shot("09-prehled");
 { const o = await page.evaluate(() => ({ fruit: ["fwid", "flen", "fw", "fsug", "fripe"].map(k => document.querySelectorAll(`#overProfile svg[data-c=${k}] path`).length), age: document.querySelectorAll("#overProfile svg[data-c=age] path").length, hab: document.querySelectorAll("#overProfile svg[data-c=hab] path").length, k: document.querySelectorAll("#overProfile .p-fruit .kpi").length }));
   await page.setViewport({ width: 1440, height: 2800 }); await page.$eval("#overProfile .p-fruit", e => e.scrollIntoView()); await new Promise(r => setTimeout(r, 300)); await shot("09-prehled-plody"); await page.setViewport({ width: 1440, height: 960 });
@@ -576,11 +603,120 @@ await page.evaluate(() => window.oskeruse.hooks.setArea(window.oskeruse.trees.fi
 await page.click("#fReset");
 }
 
+if (on("plan")) {
+await fresh("plan");
+// plán návštěv: jediný posuvník délky, celý katalog bez ohledu na filtr, bez přechodu řek, vynechání stromu, GPX; do katalogu se nezapisuje
+const wait = () => page.waitForFunction(() => !document.getElementById("vPlan").dataset.busy && document.querySelector("#plOut .pl-card, #plOut b"), { timeout: 30000 });
+const recalc = async f => { await f(); await new Promise(r => setTimeout(r, 400)); await wait(); };
+const cards = () => page.$$eval(".pl-card", a => a.map(c => { const x = c.querySelector(".pl-bar").title + c.textContent; return { gain: +x.match(/\+(\d+)/)[1], n: +x.match(/(\d+) strom/)[1] }; }));
+const ids = () => page.$$eval(".pl-stops [data-stop]", a => a.map(e => e.dataset.stop));
+await page.evaluate(() => { const b = document.querySelector("#vMap [data-reset]"); if (!b.disabled) b.click(); });
+const before = await page.evaluate(() => JSON.stringify(window.oskeruse.trees.map(t => t.rec)).length);
+t0 = Date.now(); await recalc(() => page.click('.tab[data-v="vPlan"]'));
+let c = await cards(); check("plán: 2 × 3 návrhy", c.length === 6 && c.every(x => x.gain > 0), JSON.stringify(c[0]) + ` za ${Date.now() - t0} ms`);
+check("plán: druhá sada jen z odlehlých stromů", await page.evaluate(async () => { const b = [...document.querySelectorAll(".pl-set")].map(e => e.querySelectorAll(".pl-card").length); document.querySelector('[data-plan="3"]').click();
+  const st = [...document.querySelectorAll(".pl-stops [data-stop]")].map(e => window.oskeruse.trees.find(t => t.id === e.dataset.stop)), T = window.oskeruse.trees.filter(t => t.has && !t.archived && !t.st.includes("zaniklá"));
+  const n = a => T.filter(t => t !== a && Math.hypot((t.lat - a.lat) * 110.54, (t.lon - a.lon) * 70.8) < 1).length, few = st.filter(a => n(a) < 12).length; return b.join() === "3,3" && st.length > 2 && few === st.length; }));
+await shot("12c-plan-odlehle"); await page.click('[data-plan="0"]');
+check("plán: jediné nastavení je posuvník bez jednotek", await page.$$eval("#plBar input, #plBar select, #plBar button", a => a.map(e => e.id).join()) === "plLen" && !/\d|\bh\b|km/.test(await page.$eval("#plBar", e => e.innerText)));
+check("plán: ukazuje se jen plocha a stromy, ne trasa, pořadí, časy ani vzdálenosti", await page.evaluate(() => { const o = document.getElementById("plOut"), m = [...document.querySelectorAll("#plMap .leaflet-overlay-pane path")];
+  return ![...o.querySelectorAll(".pl-card, .pl-sum, .pl-stops")].some(e => /\d (min|h|km)\b|chůze|↑/.test(e.textContent)) && !document.querySelector(".pl-n") && m.filter(e => !e.classList.contains("pl-tree")).every(e => e.getAttribute("fill") !== "none") && m.filter(e => !e.classList.contains("pl-tree")).length === 6; }));
+check("plán: návrhy mají různé barvy, stejné na kartě, v pruzích i na mapě", await page.evaluate(() => { const C = [...document.querySelectorAll(".pl-card")].map(e => e.style.getPropertyValue("--pc").trim()), M = new Set([...document.querySelectorAll("#vPlan .leaflet-overlay-pane path")].map(e => e.getAttribute("stroke")));
+  const bg = (e, q) => getComputedStyle(e.querySelector(q)), hex = h => `rgb(${[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(", ")})`, bar = (e, c) => bg(e, ".pl-bar .f").backgroundColor === hex(c) && bg(e, ".pl-bar .p").backgroundImage.includes(hex(c));
+  return C.length === 6 && new Set(C).size === 6 && C.every(x => M.has(x)) && [...document.querySelectorAll(".pl-card")].every((e, i) => bar(e, C[i])) && bar(document.querySelector(".pl-stops li"), document.querySelector(".pl-card.on").style.getPropertyValue("--pc").trim()); }));
+{ // texty úkolu posoudit ohrožení ve všech návrzích; se sekcí ohrozeni nejsou v kopii žádná hodnocení
+  const L = []; for (let k = 0; k < c.length; k++) { await page.click(`[data-plan="${k}"]`); L.push(...await page.$$eval(".pl-stops [data-stop]", a => a.map(e => ({ d: [...e.querySelectorAll(".pl-do span")].map(x => x.textContent).find(x => /^(Posoudit|Ověřit stav)/.test(x)) || "", w: e.querySelector(".pl-why")?.textContent || "" })))); }
+  await page.click('[data-plan="0"]'); const rated = await page.evaluate(() => window.oskeruse.trees.some(t => t.tobs.some(o => o.kind === "threat"))), ver = L.filter(x => /^Ověřit/.test(x.d));
+  check("plán: důvod posoudit ohrožení jen při známce potíží", L.some(x => x.d === "Posoudit ohrožení") && L.every(x => !x.d || /^(Posoudit ohrožení( – (stav|poznámka): .+)?|Ověřit stav – (v roce \d{4} ohrožení (vysoké|kritické)|ohrožení (vysoké|kritické), bez data))$/.test(x.d) && !/prošl|neposouzený|obvod neznámý\.$/.test(x.w))
+    && ver.every(x => /ohrožení (vysoké|kritické) \((\d{4}, dlouho neaktualizováno|bez data)\)/.test(x.w)) && (!rated || ver.length > 0), `${ver.length} ověřit; ` + JSON.stringify(L.filter(x => x.d).slice(0, 4))); }
+check("plán: u stromů s předností jsou důvody, bez písmen priority", await page.evaluate(() => { const T = window.oskeruse.trees, L = [...document.querySelectorAll(".pl-stops [data-stop]")].map(e => { const t = T.find(t => t.id === e.dataset.stop);
+    return { old: t.obv >= 200, obv: t.obv, rated: t.tobs.some(o => o.kind === "threat"), p: /ohrožení \+[1-9]/.test(e.querySelector(".pl-bar").title), w: e.querySelector(".pl-why")?.textContent || "" }; });
+  return L.some(x => x.old) && L.every(x => (!x.old || /^Starý strom \(/.test(x.w)) && (!x.p || !x.obv || x.w) && (!x.w || /^Přednost/.test(x.w) || x.rated === /ohrožení (žádné|nízké|střední|vysoké|kritické)/.test(x.w))) && !/priorit/i.test(document.getElementById("vPlan").innerHTML); }));
+{ // body na kartě = součet bodů stromů v seznamu, zvlášť úplnost i stáří a ohrožení
+  const bad = []; for (let k = 0; k < c.length; k++) { await page.click(`[data-plan="${k}"]`); const x = await page.evaluate(() => { const P = e => e.title.match(/\+(\d+) bodů: úplnost \+(\d+), stáří a ohrožení \+(\d+)/).slice(1).map(Number), card = P(document.querySelector(".pl-card.on .pl-bar"));
+      const w = e => [...e.querySelectorAll("i")].reduce((s, i) => s + parseFloat(i.style.width), 0), B = q => [...document.querySelectorAll(q)].map(b => ({ w: w(b), n: P(b)[0] })), T = [...document.querySelectorAll(".pl-stops .pl-bar")], rows = T.map(P), trees = B(".pl-stops .pl-bar"), sets = [...document.querySelectorAll(".pl-set")].map(e => [...e.querySelectorAll(".pl-bar")].map(b => P(b)[0]));
+      const scale = L => { const m = Math.max(...L.map(b => b.n)); return L.every(b => Math.abs(b.w - b.n / m * 100) < .01); }, desc = a => a.every((v, i) => !i || v <= a[i - 1]);
+      return { card, sum: [0, 1, 2].map(i => rows.reduce((s, r) => s + r[i], 0)), tree: scale(trees) && desc(trees.map(b => b.n)), scale: scale(B(".pl-card .pl-bar")) && sets.every(desc), clean: !/\d bodů/.test(document.getElementById("plOut").textContent) }; });
+    if (x.card.join() !== x.sum.join() || !x.tree || !x.scale || !x.clean) bad.push(x); }
+  await page.click('[data-plan="0"]'); check("plán: pruhy odpovídají bodům i pořadí, návrh = součet stromů", !bad.length, JSON.stringify(bad.slice(0, 2))); }
+check("plán: karta K návštěvě hned vlevo od Z terénu, s popisem", await page.evaluate(() => { const t = document.querySelector('.tab[data-v="vPlan"]'), d = document.querySelector(".pl-about"); return t.textContent.trim() === "K návštěvě" && t.nextElementSibling.dataset.v === "vField" && d.offsetHeight > 0 && !d.querySelector("details").open; }));
+await page.click(".pl-about summary"); await shot("12f-plan-popis"); await page.click(".pl-about summary");
+check("plán: karta mimo skupinu řízenou filtrem", await page.evaluate(() => { const t = document.querySelector('.tab[data-v="vPlan"]'); return !t.hasAttribute("data-f") && ![...document.querySelectorAll(".tab[data-f]")].some(x => t.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING); }));
+check("plán: stromy v seznamu i na mapě", (await ids()).length === c[0].n && await page.$$eval("#plMap .pl-tree", a => a.length) === c[0].n);
+await new Promise(r => setTimeout(r, 1500)); await shot("12-plan"); await page.evaluate(() => document.querySelector(".pl-stops").scrollIntoView()); await shot("12e-plan-stromy");
+const s0 = await ids(); await page.click(".pl-stops li:nth-child(2) [data-drop]"); const s1 = await ids();
+check("plán: vynechaný strom zmizí, ostatní zůstanou", !s1.includes(s0[1]) && s0.filter((_, i) => i !== 1).every(i => s1.includes(i)));
+await recalc(() => page.click("#plUnskip")); check("plán: vrácení vynechaných", (await ids()).join() === s0.join());
+await page.click(".pl-stops li:nth-child(1) b"); check("plán: klik na strom otevře detail", await page.evaluate(() => window.oskeruse.sel) === s0[0]);
+const setLen = v => recalc(() => page.$eval("#plLen", (e, v) => { e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); }, v));
+{ // další návrhy: přidají se 3 do své sady, hotové zůstanou, nic se neopakuje
+  const all = async () => { const out = []; for (let k = 0; k < await page.$$eval(".pl-card", a => a.length); k++) { await page.click(`[data-plan="${k}"]`); out.push({ name: await page.$eval(".pl-card.on b", e => e.textContent), ids: await ids() }); } return out; };
+  const a0 = await all(); for (const m of ["1", "0"]) { await page.click(`[data-plmore="${m}"]`); await page.waitForFunction(() => !document.getElementById("vPlan").dataset.more, { timeout: 30000 }); }
+  const a1 = await all(), f = a1.flatMap(p => p.ids), nm = a1.map(p => p.name); await page.click('[data-plan="0"]'); await page.evaluate(() => { document.getElementById("plOut").scrollTop = 0; }); await shot("12d-plan-dalsi");
+  check("plán: další návrhy v obou sadách", a1.length === 12 && a0.every((p, k) => a1[k].ids.join() === p.ids.join()) && new Set(f).size === f.length && new Set(nm).size === 12 && a0.every((p, k) => p.name === nm[k]) && await page.$$eval(".pl-set", a => a.every(e => { const v = [...e.querySelectorAll(".pl-bar")].map(b => +b.title.match(/\d+/)[0]); return v.length === 6 && v.every((x, i) => !i || x <= v[i - 1]); })), nm.join(", "));
+  const own = await page.evaluate(() => { const T = window.oskeruse.trees, ku = [...document.querySelectorAll(".pl-stops [data-stop]")].map(e => T.find(t => t.id === e.dataset.stop).rec.site?.kat?.ku || ""); return ku.some(k => k.startsWith(document.querySelector(".pl-card.on b").textContent.split(" – ")[0])); });
+  const cl = await page.evaluate(() => [...document.querySelectorAll(".pl-card")].map(e => e.style.getPropertyValue("--pc").trim()));
+  check("plán: další návrhy mají nové barvy", cl.length === 12 && new Set(cl).size === 12, cl.join(" "));
+  check("plán: názvy podle katastrálních území", own && nm.every(n => !/^(Návrh|Mimo lokality) \d/.test(n))); }
+{ // ukazatel průběhu: během výpočtu vidět (i když se karta mezitím překreslí), po něm zmizí
+  const g = await page.evaluate(() => new Promise(res => { const v = document.getElementById("vPlan"), e = document.getElementById("plLen"), t0 = Date.now(); e.value = "8"; e.dispatchEvent(new Event("input", { bubbles: true }));
+    const h = setInterval(() => { if (!v.dataset.busy && Date.now() - t0 < 8000) return; clearInterval(h); window.oskeruse.hooks.renderPlan(); res({ spin: !!document.querySelector("#plOut .pl-spin"), bar: getComputedStyle(document.querySelector(".pl-prog"), "::before").visibility }); }, 5); }));
+  await shot("12b-plan-vypocet"); await wait();
+  check("plán: ukazatel průběhu výpočtu", g.spin && g.bar === "visible" && await page.evaluate(() => !document.querySelector(".pl-spin") && getComputedStyle(document.querySelector(".pl-prog"), "::before").visibility === "hidden"), JSON.stringify(g)); }
+await setLen("1"); const w = await cards(); check("plán: posuvník zkrátí návštěvu", w.length === 6 && w[0].n < c[0].n); await setLen("4");
+await page.evaluate(() => window.oskeruse.hooks.setFilter("old", true)); await new Promise(r => setTimeout(r, 500)); await wait();
+check("plán: filtr plán neovlivní", (await ids()).join() === s0.join() && await page.$eval("#fScope", e => !e.hidden)); await page.evaluate(() => window.oskeruse.hooks.setFilter("old", null));
+check("plán: posouzení ohrožení mezi úkoly, body zvlášť", await page.evaluate(() => /Posoudit ohrožení/.test(document.querySelector("#plOut").textContent) && /úplnost \+\d+, stáří a ohrožení \+\d+/.test(document.querySelector(".pl-card .pl-bar").title)));
+const gpx = await page.evaluate(async () => { let b; const o = URL.createObjectURL, k = HTMLAnchorElement.prototype.click; URL.createObjectURL = x => (b = x, o.call(URL, x)); HTMLAnchorElement.prototype.click = function () {};
+  document.getElementById("plGpx").click(); URL.createObjectURL = o; HTMLAnchorElement.prototype.click = k; const d = new DOMParser().parseFromString(await b.text(), "application/xml");
+  return { err: !!d.querySelector("parsererror"), n: d.querySelectorAll("wpt").length }; });
+check("plán: GPX", !gpx.err && gpx.n === (await ids()).length, `${gpx.n} bodů`);
+check("plán: katalog se nezměnil", before === await page.evaluate(() => JSON.stringify(window.oskeruse.trees.map(t => t.rec)).length));
+}
+
+if (on("ohrozeni")) {
+await fresh("ohrozeni");
+// ohrožení: výchozí stav, zápis v detailu, úprava, mapa, filtr, tabulka
+const wait = ms => new Promise(r => setTimeout(r, ms));
+await page.evaluate(() => { const b = document.querySelector("#vMap [data-reset]"); if (!b.disabled) b.click(); }); await page.click('.tab[data-v="vMap"]');
+const nOld = await page.evaluate(() => window.oskeruse.trees.filter(t => !t.archived && t.obv >= 200).length);
+check("ohrožení: priorita není v barvách mapy, řazení ani sloupcích", await page.evaluate(() => !document.querySelector('#colorBy [value="prio"], #sort [value="prio"], #tbl th[data-k="prio"]')));
+await page.select("#sort", "threat"); await wait(300);
+const top = await page.$$eval("#list li[data-id]", a => a.slice(0, 5).map(e => [e.dataset.id, e.innerText])); check("ohrožení: řazení začíná podezřelými od největšího obvodu", top.every(x => /podezření na ohrožení/.test(x[1])) && await page.evaluate(a => { const o = a.map(i => window.oskeruse.trees.find(t => t.id === i).obv || 0); return o.every((v, i) => !i || v <= o[i - 1]); }, top.map(x => x[0])));
+const id = top[0][0];
+await page.click("#list li[data-id]"); await page.waitForSelector("#detail"); await page.click('#detail [data-dtab="p"]');
+const chips = () => page.$$eval("#detail .th-chip", a => a.map(e => e.textContent.trim()).join(" | "));
+check("ohrožení: štítky starý strom a podezření", (await chips()) === "starý strom | podezření na ohrožení", await chips());
+await page.click('#dThreat [data-fix="add:threat"]'); await page.waitForSelector('#oForm[data-k="threat"]');
+check("ohrožení: nový formulář má rizika předvyplněná, zdraví ne", await page.$eval("#oForm", f => f.health.value === "" && f.ext.value === "0" && /nic nezpozorováno/.test(f.textContent)));
+await page.click("#oForm button.primary"); await wait(300); check("ohrožení: prázdný formulář nejde uložit", !!(await page.$("#oForm")) && /Vyplňte/.test(await page.$eval("#toast", e => e.textContent)));
+await page.click('#oForm [name=health][value="2"]'); await page.click('#oForm [value="dry"]'); await page.click('#oForm [name=ext][value="2"]'); await page.click('#oForm [value="owner"]');
+check("ohrožení: průběžný výsledek (2 + 2 = vysoké)", /celkové ohrožení: vysoké/.test(await page.$eval("#oLive", e => e.textContent)));
+await page.evaluate(() => document.querySelector("#oForm").scrollIntoView()); await shot("13b-ohrozeni-formular");
+await page.click("#oForm button.primary"); await page.waitForFunction(() => !document.querySelector("#oForm"), { timeout: 10000 }).catch(() => {});
+const disk = () => page.evaluate(async id => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getDirectoryHandle("stromy"); const r = JSON.parse(await (await (await d.getFileHandle(id + ".json")).getFile()).text()); return (r.obs || []).filter(o => o.kind === "threat" && !o.deleted); }, id);
+let o = await disk(); check("ohrožení: uloženo na disk jako datované pozorování", o.length === 1 && o[0].health === 2 && o[0].ext === 2 && o[0].causes.join() === "dry,owner" && /^\d{4}-\d\d-\d\d$/.test(o[0].date), JSON.stringify(o));
+check("ohrožení: na časové ose", /zdraví 2 – střední \(prosychání\)/.test(await tlText()));
+await page.click('#detail [data-dtab="p"]'); await page.evaluate(() => document.querySelector("#dThreat").scrollIntoView()); await shot("13c-ohrozeni-detail");
+const sec = await page.$eval("#dThreat", e => e.innerText); check("ohrožení: v detailu stupeň s platností, bez podezření a priority", /vysoké/.test(sec) && !/priorita/.test(sec) && (await chips()) === "starý strom | ohrožení vysoké" && /platí do/.test(sec) && !/podezření/.test(sec), sec.replace(/\s+/g, " ").slice(0, 200));
+await page.select("#colorBy", "threat"); await wait(200); check("ohrožení: legenda stupňů", /vysoké \(1\)/.test(await page.$eval("#legend", e => e.textContent)));
+await page.click('#detail [data-dtab="m"]'); await page.evaluate(() => document.querySelector('#detail [data-oed$=":threat"]').click()); await page.waitForSelector("#oForm");
+const pre = await page.$eval("#oForm", f => [f.health.value, f.ext.value, [...f.querySelectorAll("[name=causes]:checked")].map(c => c.value).join()].join("|"));
+await page.click('#oForm [name=ext][value="3"]'); await page.click("#oForm button.primary"); await page.waitForFunction(() => !document.querySelector("#oForm"), { timeout: 10000 }).catch(() => {});
+o = await disk(); check("ohrožení: úprava předvyplní a přepíše stejné pozorování", pre === "2|2|dry,owner" && o.length === 1 && o[0].ext === 3 && /kritické/.test(await page.$eval("#dThreat", e => e.textContent)), pre);
+await page.evaluate(() => window.oskeruse.hooks.setFilter("old", true)); await wait(300); const fOld = await page.$$eval("#list li[data-id]", a => a.length); await page.evaluate(() => window.oskeruse.hooks.setFilter("threat", { in: ["4"] })); await wait(300);
+check("ohrožení: filtr starý strom + stupeň", fOld === nOld && await page.$$eval("#list li[data-id]", a => a.map(e => e.dataset.id).join()) === id, `${fOld} / ${nOld}`);
+await page.evaluate(() => window.oskeruse.hooks.setFilter("old", null)); await page.evaluate(() => window.oskeruse.hooks.setFilter("threat", null)); await page.click('.tab[data-v="vTbl"]'); await wait(300); await page.$eval('#tbl th[data-k="threat"]', e => e.click()); await wait(300);
+const tr = await page.$eval("#tbl tbody tr[data-id]", e => [e.dataset.id, e.innerText]); check("ohrožení: tabulka řazená podle ohrožení", tr[0] === id && /kritické/.test(tr[1])); await shot("13d-ohrozeni-tabulka");
+await page.click('.tab[data-v="vMap"]'); await page.select("#colorBy", "obv"); await page.select("#sort", "inv");
+}
+
 if (on("kontrola")) {
+await fresh("kontrola");
 // pozorování plodů: přidání přes formulář v detailu stromu
 await page.type("#q", "V dolíku"); await new Promise(r => setTimeout(r, 400)); await page.keyboard.press("Escape");
 await page.click("#list li[data-id]"); await page.waitForSelector('#detail [data-dtab="m"]', { timeout: 10000 }); await page.click('#detail [data-dtab="m"]');
-check("Měření: tlačítka pro jednotlivé druhy, formulář zavřený", await page.$$eval("#detail [data-oadd]", a => a.map(b => b.dataset.oadd).join()) === "circ,height,crown,weight,size,sugar,nofruit" && !(await page.$("#oForm")));
+check("Měření: tlačítka pro jednotlivé druhy, formulář zavřený", await page.$$eval("#detail [data-oadd]", a => a.map(b => b.dataset.oadd).join()) === "circ,height,crown,threat,weight,size,sugar,nofruit" && !(await page.$("#oForm")));
 const fobs0 = await page.$$eval("#detail .tl tr[data-k]", a => a.length);
 const wLive = await addObs("weight", { weightTotal: "123", weightN: "10" });
 await addObs("sugar", { sugar: "19,5" });
@@ -645,6 +781,7 @@ if (rv0) {
 // 12) záložka Terén + Telegram: nastavení → QR kód → telefon (čistý prohlížeč) stáhne balíček, zapíše záznamy
 //     a odešle je do skupiny → počítač je vybere a uloží ke stromům
 if (on("teren")) {
+await fresh("teren");
   const OPFS = async (pg, ...names) => pg.evaluate(async ns => { let d = await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog"); for (const n of ns.slice(0, -1)) d = await d.getDirectoryHandle(n); return JSON.parse(await (await (await d.getFileHandle(ns[ns.length - 1])).getFile()).text()); }, names);
   // na počítači: strom 321 zanikl (komentář) – v telefonu se pak ukáže šedě se štítkem
   const T321 = await page.evaluate(() => window.oskeruse.trees.find(t => String(t.inv) === "321")?.id), T322 = await page.evaluate(() => window.oskeruse.trees.find(t => String(t.inv) === "322")?.id), T654 = await page.evaluate(() => window.oskeruse.trees.find(t => String(t.inv) === "654")?.id);
@@ -744,6 +881,10 @@ if (on("teren")) {
   await ph.setGeolocation({ latitude: tgt.lat + 0.0001, longitude: tgt.lon, accuracy: 8 });
   await ph.evaluate(() => { const q = document.getElementById("fdQ"); q.value = ""; q.dispatchEvent(new Event("input")); window.scrollTo(0, 0); }); await new Promise(r => setTimeout(r, 1800));
   const near = await ph.$eval("#fdList li", li => li.dataset.t);
+  { // barvy podle bodů návštěvy: legenda, u barevných stromů důvod, číslo zůstává
+    const w = await ph.evaluate(() => ({ leg: document.querySelector(".fd-leg")?.textContent, li: [...document.querySelectorAll("#fdList li")].map(e => ({ c: e.classList.contains("pri"), why: e.querySelector(".fd-why")?.textContent || "", n: e.querySelector(".fd-np")?.textContent || "" })) }));
+    await ph.screenshot({ path: path.join(SHOTS, "12e5-teren-barvy.png"), fullPage: true });
+    check("terén: barvy stromů podle bodů návštěvy – legenda a důvod", /stojí za cestu.*když jdete kolem/.test(w.leg) && w.li.length > 0 && w.li.every(x => x.c === !!x.why) && w.li.some(x => x.n), JSON.stringify(w).slice(0, 400)); }
   { const li = await ph.$eval(`#fdList li[data-t="${tgt.id}"]`, e => ({ n: e.querySelector(".dot")?.textContent, bg: e.querySelector(".dot")?.style.background, t: e.innerText })).catch(() => ({}));
     check("terén: seznam – číslo v kolečku barvy podle obvodu, poslední obvod", li.n === String(tgt.inv) && li.bg && !/214, 208, 196/.test(li.bg) && /obvod \d+ cm \(\d{4}\)/.test(li.t), JSON.stringify(li)); }
   await ph.type("#fdQ", "321"); await new Promise(r => setTimeout(r, 400));
@@ -760,7 +901,7 @@ if (on("teren")) {
   await ph.waitForSelector(".fd-acts"); const ttl = await ph.$eval(".fd-top b", e => e.textContent);
   check("terén: z mapy se otevře detail stromu", ttl.startsWith(String(tgt.inv)), ttl);
   const acts = await ph.$$eval("[data-add]", a => a.map(b => b.dataset.add).join(","));
-  check("terén: detail stromu – samostatné akce", acts === "photo_tree,photo_fruit,photo_seed,circ,weight,size,sugar,nofruit,note,pos,gone", acts);
+  check("terén: detail stromu – samostatné akce", acts === "photo_tree,photo_fruit,photo_seed,circ,weight,size,sugar,nofruit,threat,note,pos,gone", acts);
   { // priority sběru: tečka v seznamu, kroužek na mapě, odznak s důvodem u akce, „Chybí v katalogu“ ve formuláři
     const nd = await ph.evaluate(() => { const b = [...document.querySelectorAll(".fd-act.need")].map(e => ({ k: e.dataset.add, p: [...e.classList].find(c => /^p\d$/.test(c)), why: e.querySelector(".fd-need")?.textContent })); return b; });
     const first = nd[0];
@@ -768,7 +909,7 @@ if (on("teren")) {
     const miss = first ? await ph.$eval(".fd-miss", e => e.innerText).catch(() => "") : "";
     if (first) { await ph.screenshot({ path: path.join(SHOTS, "12e3-teren-chybi.png"), fullPage: true }); await ph.click("#fdBack"); await ph.waitForSelector(".fd-acts"); }
     await ph.screenshot({ path: path.join(SHOTS, "12e4-teren-priority.png"), fullPage: true });
-    check("terén: priority sběru – odznak s důvodem u akce, ve formuláři co v katalogu chybí", nd.length > 0 && nd.every(b => b.p && b.why) && /Chybí v katalogu/.test(miss) && /priorita/.test(miss), JSON.stringify({ nd, miss: miss.slice(0, 120) }));
+    check("terén: priority sběru – odznak s důvodem u akce, ve formuláři co v katalogu chybí", nd.length > 0 && nd.every(b => b.p && b.why) && /Chybí v katalogu/.test(miss) && !/priorit/i.test(miss + await ph.$eval("#field", e => e.innerHTML)), JSON.stringify({ nd, miss: miss.slice(0, 120) }));
     globalThis.__circNeed = nd.some(b => b.k === "circ"); }
   { const card = await ph.$eval(".fd-card", e => e.innerText), href = await ph.$eval('a[href*="mapy.com/fnc/v1/showmap"]', a => a.href).catch(() => "");
     check("terén: detail – odkaz na Mapy.com, bez nadm. výšky a obvodu", href.includes(`center=${tgt.lon},${tgt.lat}`) && !(await ph.$('a[href*="mapy.com/fnc/v1/route"]')) && !/m n\. m\.|fotek plodů|Navigovat/.test(card) && /obvod \d+ cm/.test(card) && !!(await ph.$(".fd-card .dot.big")), card.replace(/\s+/g, " ")); }
@@ -804,6 +945,13 @@ if (on("teren")) {
   await add("sugar", { sugar: "18.5" });
   await add("circ", { circ: "155" });
   await add("note", { note: "terénní test" });
+  { // ohrožení: bez hodnocení nejde uložit; zdraví 2 (dutina), rizika zůstanou předvyplněná
+    await ph.click('[data-add="threat"]'); await ph.waitForSelector("#fdForm .th-f"); await ph.click("#fdSave"); await new Promise(r => setTimeout(r, 200));
+    const blocked = !!(await ph.$("#fdForm .th-f"));
+    await ph.click('#fdForm [name=health][value="2"]'); await ph.click('#fdForm [value="rot"]'); await ph.$eval("#fdForm [name=note]", e => { e.value = "dutina u paty"; });
+    await ph.screenshot({ path: path.join(SHOTS, "12f4-teren-ohrozeni.png"), fullPage: true });
+    await ph.click("#fdSave"); await ph.waitForSelector(".fd-acts", { timeout: 10000 });
+    check("terén: ohrožení – prázdné nejde uložit, vyplněné ano", blocked && /zdraví 2 – střední \(dutina \/ hniloba\) · rizika 0 – nic nezpozorováno/.test(await ph.$eval("#field", e => e.innerText))); }
   check("terén: splněná potřeba zmizí hned po uložení (obvod)", !(await ph.$('[data-add="circ"] .fd-need')), String(globalThis.__circNeed));
   { // upřesnění polohy: průměr z GPS, posun proti katalogu
     await ph.setGeolocation({ latitude: tgt.lat + 0.00005, longitude: tgt.lon, accuracy: 4 });
@@ -845,7 +993,7 @@ if (on("teren")) {
   await ph.waitForFunction(() => /Vše je odesláno/.test(document.querySelector(".fd-syncst")?.textContent || ""), { timeout: 20000 }).catch(() => {});
   const syncTxt = await ph.$eval("#field", e => e.innerText);
   const nOk = await ph.$$eval(".fd-st.ok", a => a.length);
-  check("telegram: pozorování se odeslala sama, stránka Synchronizace ukazuje stav", /Vše je odesláno/.test(syncTxt) && nOk === 11 && /Seznam stromů aktualizován/.test(syncTxt) && !(await ph.$("#fdSend")), `${nOk} odesláno, připnutých ${TGF.S.pins.length}`);
+  check("telegram: pozorování se odeslala sama, stránka Synchronizace ukazuje stav", /Vše je odesláno/.test(syncTxt) && nOk === 12 && /Seznam stromů aktualizován/.test(syncTxt) && !(await ph.$("#fdSend")), `${nOk} odesláno, připnutých ${TGF.S.pins.length}`);
   await ph.screenshot({ path: path.join(SHOTS, "12g-telefon-synchronizace.png"), fullPage: true });
   const plain = [...TGF.S.files.values()].some(b => { const t = Buffer.from(b).toString("latin1"); return t.includes("terénní test") || t.includes("oskeruse-balicek") || t.includes("zaznamy.json") || t.includes(String(tgt.lat).slice(0, 7)); });
   check("telegram: ve skupině jsou jen šifrovaná data", !plain);
@@ -859,15 +1007,15 @@ if (on("teren")) {
   await page.bringToFront(); await page.waitForSelector("#tgPull", { timeout: 10000 }); await page.click("#tgPull");
   await page.waitForSelector(`#inboxWrap .in-tree[data-tid="${tgt.id}"]`, { timeout: 15000 }).catch(() => {});
   const grp = await page.$eval(`#inboxWrap .in-tree[data-tid="${tgt.id}"]`, e => ({ n: e.querySelectorAll("tr[data-rid]").length, a: e.querySelector(".in-meta")?.textContent, dot: e.querySelector(".in-th .dot")?.textContent })).catch(() => ({}));
-  check("telegram: počítač vybral pozorování, karta stromu (číslo v kolečku, autor v hlavičce)", TGF.S.pins.length === 0 && grp.n === 6 && /Terénní tester/.test(grp.a || "") && grp.dot === String(tgt.inv) && (await page.$$("#inboxWrap .in-tree")).length === 4, JSON.stringify(grp));
-  await page.waitForFunction(() => document.getElementById("fieldBadge").textContent === "11", { timeout: 5000 }).catch(() => {});
+  check("telegram: počítač vybral pozorování, karta stromu (číslo v kolečku, autor v hlavičce)", TGF.S.pins.length === 0 && grp.n === 7 && /Terénní tester/.test(grp.a || "") && grp.dot === String(tgt.inv) && (await page.$$("#inboxWrap .in-tree")).length === 4, JSON.stringify(grp));
+  await page.waitForFunction(() => document.getElementById("fieldBadge").textContent === "12", { timeout: 5000 }).catch(() => {});
   { // balíček po vybrání fronty uvádí nový strom jako čekající – telefony ho pak neschovají
     const { packRef, decrypt } = await import("../src/core/tg.js");
     for (let i = 0; i < 40; i++) { const ref = packRef(TGF.S.desc); if (ref && TGF.S.files.has(ref.file)) { const pk = JSON.parse(new TextDecoder().decode(await decrypt(cfgDisk.key, TGF.S.files.get(ref.file)))); if (pk.pending?.length) break; } await new Promise(r => setTimeout(r, 250)); }
     const ref = packRef(TGF.S.desc), pk = JSON.parse(new TextDecoder().decode(await decrypt(cfgDisk.key, TGF.S.files.get(ref.file))));
     check("terén: balíček uvádí nové stromy čekající na kontrolu", pk.pending?.length === 1 && !pk.trees.some(t => t.id === pk.pending[0]), JSON.stringify(pk.pending)); }
   check("terén: žádný „Neznámý strom“", !/Neznámý strom/.test(await page.$eval("#inboxWrap", e => e.innerText)));
-  check("terén: počet pozorování na záložce", await page.$eval("#fieldBadge", e => e.textContent) === "11", await page.$eval("#fieldBadge", e => e.textContent));
+  check("terén: počet pozorování na záložce", await page.$eval("#fieldBadge", e => e.textContent) === "12", await page.$eval("#fieldBadge", e => e.textContent));
   await new Promise(r => setTimeout(r, 1500)); // po vybrání fronty se seznam ještě jednou obnoví
   await page.$eval("#inboxWrap", e => e.scrollIntoView()); await page.screenshot({ path: path.join(SHOTS, "12h-teren-pocitac.png") });
   const rowOf = (tid, txt) => page.evaluateHandle((tid, txt) => [...document.querySelectorAll(`#inboxWrap .in-tree[data-tid="${tid}"] tr[data-rid]`)].find(tr => tr.querySelector(".in-k").textContent.includes(txt)), tid, txt).then(h => h.asElement());
@@ -889,7 +1037,7 @@ if (on("teren")) {
     const m1 = { nt: !!(await page.$(NT)), n: await cntT(), toast: await page.$eval("#toast", e => e.className + ": " + e.textContent) };
     await page.click("#tUndo").catch(() => {}); await page.waitForSelector(NT, { timeout: 5000 }).catch(() => {});
     const m2 = { nt: !!(await page.$(NT)), n: await cntT() };
-    check("terén: přiřadit nový strom k evidovanému stromu a vrátit", !m1.nt && m1.n === 7 && m2.nt && m2.n === 6, JSON.stringify({ m1, m2, err: errors.slice(-2) })); }
+    check("terén: přiřadit nový strom k evidovanému stromu a vrátit", !m1.nt && m1.n === 8 && m2.nt && m2.n === 7, JSON.stringify({ m1, m2, err: errors.slice(-2) })); }
   { // název a č. nového stromu přímo v hlavičce
     await page.click(`${NT} [data-ed="inv"]`); await page.waitForSelector(`${NT} .in-edit input`);
     await page.$eval(`${NT} .in-edit input`, e => { e.value = "9999"; }); await page.keyboard.press("Enter"); await new Promise(r => setTimeout(r, 1200));
@@ -936,15 +1084,24 @@ if (on("teren")) {
     const back = !!(await rowOf(tgt.id, "Poznámka"));
     await (await (await rowOf(tgt.id, "Poznámka")).$("[data-discard]")).click(); await new Promise(r => setTimeout(r, 1200));
     check("terén: zahodit pozorování a vrátit tlačítkem Zpět", gone && back && !(await rowOf(tgt.id, "Poznámka"))); }
+  { // ohrožení: úprava v řádku (klik na popisky nesmí úpravu předčasně uložit)
+    await (await (await rowOf(tgt.id, "Ohrožení")).$(".in-val")).click(); await page.waitForSelector(".in-edit .th-f");
+    await page.evaluate(() => document.querySelector(".in-edit").scrollIntoView({ block: "center" }));
+    for (const v of ['[name=ext][value="3"]', '[value="fell"]']) { const h = await page.evaluateHandle(v => document.querySelector(".in-edit " + v).closest("label").lastElementChild || document.querySelector(".in-edit " + v).closest("label"), v); await h.asElement().click(); await new Promise(r => setTimeout(r, 100)); }
+    const still = !!(await page.$(".in-edit .th-f")); await page.screenshot({ path: path.join(SHOTS, "12i2-teren-ohrozeni-uprava.png") });
+    await page.focus(".in-edit [name=note]"); await page.keyboard.press("Enter"); await page.waitForFunction(() => !document.querySelector(".in-edit"), { timeout: 10000 }).catch(() => {}); await new Promise(r => setTimeout(r, 600));
+    const row = await rowOf(tgt.id, "Ohrožení"), t = row ? await row.evaluate(e => e.innerText) : "";
+    check("terén: ohrožení – úprava při kontrole", still && /rizika 3 – vysoké \(kácení\)/.test(t), t.replace(/\s+/g, " ").slice(0, 160)); }
   // zbytek: Přidat vše do katalogu
   await page.click("#inAddAll"); await page.waitForSelector("#cfOk");
   const addAllMsg = await page.$eval(".modal .mbody", e => e.textContent);
   await page.click("#cfOk");
   await page.waitForFunction(() => !document.querySelector("#inboxWrap .in-tree"), { timeout: 60000 }).catch(() => {});
-  check("terén: Přidat vše do katalogu (souhrn v potvrzení)", /Přidat do katalogu 7 pozorování u 3 stromů, z toho založit 1 nový strom/.test(addAllMsg) && !(await page.$("#inboxWrap .in-tree")), addAllMsg);
+  check("terén: Přidat vše do katalogu (souhrn v potvrzení)", /Přidat do katalogu 8 pozorování u 3 stromů, z toho založit 1 nový strom/.test(addAllMsg) && !(await page.$("#inboxWrap .in-tree")), addAllMsg);
   const r = await OPFS(page, "stromy", tgt.id + ".json");
   const fo = r.fruitObs || [], w = fo.find(x => x.weightTotal === 123), sz = fo.find(x => x.width === 2.9 && x.length === 3.2 && x.sizeN === 2), su = fo.find(x => x.sugar != null && x.author === "Terénní tester"), m = (r.measurements || []).find(x => x.source === "terén");
   check("terén: pozorování uložena ke stromu (hmotnost s fotkou, rozměry, upravená cukernatost, obvod)", !!w && w.weightN === 10 && !!w.photo && !!sz && su?.sugar === 19.5 && m?.eq === 155 && (r.photos || []).some(p => p.original), JSON.stringify({ w: !!w, ph: w?.photo, sz: !!sz, sugar: su?.sugar, m: m?.eq }));
+  { const o = (r.obs || []).find(x => x.kind === "threat"); check("terén: ohrožení uložené jako pozorování, poznámka stromu beze změny", o?.health === 2 && o.ext === 3 && o.causes.join() === "rot,fell" && o.note === "dutina u paty" && o.author === "Terénní tester" && !(r.note || "").includes("dutina u paty"), JSON.stringify(o)); }
   check("terén: upřesněná poloha z telefonu zapsána po přidání do katalogu", Math.abs(r.lat - (tgt.lat + 0.00005)) < 1e-6 && r.acc != null && r.acc <= 5, `${r.lat} ${r.acc}`);
   check("terén: zahozená poznámka do katalogu nepřišla", !(r.note || "").includes("terénní test") && (await OPFS(page, "prichozi", "zpracovani.json").then(s => Object.values(s).some(x => x.st === "zahozeno"), () => false)));
   const newT = await page.evaluate(async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("katalog")).getDirectoryHandle("stromy"); for await (const e of d.values()) { const r = JSON.parse(await (await e.getFile()).text()); if (r.short === "Testovací strom z terénu") return r; } return null; });

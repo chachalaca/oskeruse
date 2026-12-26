@@ -118,7 +118,7 @@ export function openTreeForm(t, preset = {}, focus = null) {
   });
   m.el.querySelector("#tfDel")?.addEventListener("click", async () => {
     const nPh = live(r.photos).length, inOrch = app.orchards.filter(o => o.rows.some(row => row.positions.some(p => p.tree === t.id))).map(o => o.name);
-    if (!await confirmBox(`Smazat strom „${esc(t.short)}“ <b>natrvalo</b>? Smaže se jeho záznam${nPh ? ` i ${nPh} fotek` : ""} – na všech počítačích (Syncthing) a nejde to vrátit.${inOrch.length ? `<br><br>Strom je v plánu sadu: ${esc(inOrch.join(", "))} – pozice zůstanou bez stromu.` : ""}<br><br>Pokud strom jen zanikl nebo nebyl nalezen, použijte raději <b>Vyřadit z evidence</b>.`, "Smazat natrvalo", true)) return;
+    if (!await confirmBox(`Smazat strom „${esc(t.short)}“ <b>natrvalo</b>? Smaže se jeho záznam${nPh ? ` i ${nPh} fotek` : ""} – na všech počítačích (Syncthing) a nejde to vrátit.${inOrch.length ? `<br><br>Strom je v plánu výsadby: ${esc(inOrch.join(", "))} – pozice zůstanou bez stromu.` : ""}<br><br>Pokud strom jen zanikl nebo nebyl nalezen, použijte raději <b>Vyřadit z evidence</b>.`, "Smazat natrvalo", true)) return;
     try { await app.repo.remove("tree", t.id); m.close(); app.hooks.dataChanged(new Set([t.id])); toast("Strom smazán."); }
     catch (e) { toast("Smazání se nepodařilo: " + esc(e.message), "err"); }
   });

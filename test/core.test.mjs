@@ -287,8 +287,9 @@ test("potřeby sběru podle standardů katalogu", async () => {
   assert.deepEqual(c(T({ st: ["nenalezena"] })), ["exist1"]);
   assert.ok(c(T({ rec: { note: "nenalezen při poslední návštěvě", ripening: null } })).includes("exist1"));
   assert.ok(!c(T({ meas: [{ year: 2001, eq: 150, stems: [150], text: "150" }], fobs: [], photos: [] })).includes("exist1"), "starý záznam bez potřeby ověření");
-  assert.ok(c(T({ meas: [] })).includes("circ1"));
-  assert.ok(c(T({ meas: [{ year: 2019, eq: 150, stems: [150], text: "150" }] })).includes("circ2"), "obvod starší 5 let");
+  assert.ok(c(T({ meas: [] })).includes("circ1")); assert.ok(c(T({ st: ["mladá"], meas: [] })).includes("circ2"));
+  assert.ok(c(T({ meas: [{ year: 2019, eq: 150, stems: [150], text: "150" }] })).includes("circ3"), "obvod starší 5 let: nízká priorita");
+  assert.ok(c(T({ meas: [{ year: null, eq: 150, stems: [150], text: "150" }] })).includes("circ2"), "bez roku");
   assert.ok(c(T({ meas: [{ year: 2016, eq: 200, stems: [200], text: "200" }, { year: 2024, eq: 150, stems: [150], text: "150" }] })).includes("circ1"), "pokles obvodu = nevěrohodné");
   assert.ok(c(T({ meas: [{ year: 2024, eq: 150, stems: [150], text: "cca 150", approx: true }] })).includes("circ2"));
   assert.ok(c(T({ poly: true })).includes("circ2"), "vícekmen jedním číslem");
@@ -339,10 +340,13 @@ test("úplnost údajů stromu (skóre 0–100)", async () => {
   assert.ok(s({ st: ["nenalezena"] }) <= 30, "nenalezený nejvýš 30");
   assert.equal(part({ meas: [{ year: 2001, eq: 150, stems: [150], text: "150" }], fobs: [], photos: [] }, "exist").got, 1, "starý záznam existenci nezpochybní");
   assert.equal(part({ rec: { ...T().rec, note: "podle souřadnic, je potřeba v terénu ověřit" } }, "exist").got, 0, "poznámka žádá ověření");
-  assert.equal(s({ acc: null }), 98, "neuvedená přesnost = −2 body");
+  assert.equal(s({ acc: null }), 100, "neuvedená přesnost = dostatečná");
   assert.equal(part({ acc: 8 }, "pos").got, .8); assert.equal(part({ acc: 40 }, "pos").got, 0);
   assert.equal(s({ meas: [] }), 85, "bez obvodu −15");
-  assert.equal(part({ meas: [{ year: 2019, eq: 150, stems: [150], text: "cca 150", approx: true }] }, "circ").got, .2, "starý a přibližný");
+  const yc = scoreFor(T({ st: ["mladá"], meas: [] }), NOW).parts.find(p => p.k === "circ"); assert.deepEqual([yc.got, yc.why], [.7, "nezměřeno, mladý strom"], "mladý bez obvodu ztrácí jen 30 %");
+  assert.equal(part({ meas: [{ year: 2019, eq: 150, stems: [150], text: "cca 150", approx: true }] }, "circ").got, .6, "starý a přibližný");
+  const cy = y => part({ meas: [{ year: y, eq: 150, stems: [150], text: "150" }] }, "circ").got;
+  assert.deepEqual([NOW.getFullYear() - 5, NOW.getFullYear() - 6, NOW.getFullYear() - 16, null].map(cy), [1, .9, .8, .7], "opakované měření ubírá málo");
   assert.equal(part({ fobs: T().fobs.slice(0, 1) }, "wt").got, 1 / 3, "1 rok z 3");
   assert.equal(part({ fobs: [{ date: "2024-09-01", weight: 9, weightN: 4 }] }, "wt").got, 1 / 6, "rok s méně než 10 plody = půl roku");
   assert.equal(part({ photos: [{ kind: "tree", date: "2018-05-01" }] }, "ptree").got, .6);

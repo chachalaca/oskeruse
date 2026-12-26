@@ -1,4 +1,4 @@
-// Oskeruše – katalog stromů a sadů. Data jsou ve složce na disku (sdílené Syncthingem),
+// Oskeruše – katalog stromů a výsadeb. Data jsou ve složce na disku (sdílené Syncthingem),
 // aplikace je čte a zapisuje přes File System Access API.
 import "leaflet/dist/leaflet.css";
 import "./app.css";
@@ -14,6 +14,7 @@ import { initCheck, updateBadge } from "./ui/check.js";
 import { resetReview } from "./ui/review.js";
 import { schedulePack, resetInbox } from "./ui/inbox.js";
 import { registerSW } from "./ui/swreg.js";
+import { initPlan } from "./ui/plan.js";
 import { initInsights, resetInsightsData } from "./ui/insights.js";
 
 const VERSION = typeof __VERSION__ !== "undefined" ? __VERSION__ : "dev";
@@ -116,7 +117,7 @@ async function welcome(opt = {}) {
   else if (opt.create) body = `<p class="warn">${esc(opt.msg)}</p><div class="acts"><button class="btn primary" id="wCreate">Založit nový katalog ve složce „${esc(opt.create.name)}“</button><button class="btn" id="wPick">Vybrat jinou složku</button></div>`;
   else {
     const saved = FS ? await kv.get("folder") : null;
-    body = `<p>Katalog oskeruší a sadů. Data jsou ve složce na vašem počítači, kterou s ostatními sdílí <b>Syncthing</b> – změny se k ostatním dostanou samy.</p>
+    body = `<p>Katalog oskeruší a výsadeb. Data jsou ve složce na vašem počítači, kterou s ostatními sdílí <b>Syncthing</b> – změny se k ostatním dostanou samy.</p>
       ${opt.msg ? `<p class="warn">${esc(opt.msg)}</p>` : ""}
       <label style="font-size:13px;color:var(--muted)">Vaše jméno (zapisuje se ke změnám)<input id="wName" value="${esc(name)}" placeholder="např. Jana Nováková"></label>
       <div class="acts">
@@ -155,7 +156,7 @@ function openSettings() {
     <div class="mbody"><form class="form" id="sf">
       <label class="full">Vaše jméno<input name="user" value="${esc(app.user)}"></label>
       <div class="full" style="font-size:13px">Složka katalogu: <b>${esc(app.folderName)}</b>${app.readOnly ? " (jen pro čtení)" : ""}<br>
-        <span class="muted">${app.trees.length} stromů, ${app.orchards.length} sadů${lastScan ? ` · zkontrolováno ${lastScan.toLocaleTimeString("cs-CZ")}` : ""}</span></div>
+        <span class="muted">${app.trees.length} stromů, ${app.orchards.length} výsadeb${lastScan ? ` · zkontrolováno ${lastScan.toLocaleTimeString("cs-CZ")}` : ""}</span></div>
       <div class="full" style="display:flex;gap:8px;flex-wrap:wrap">${FS ? `<button type="button" class="btn" id="sPick">Otevřít jinou složku…</button>` : ""}<button type="button" class="btn" id="sRescan">Zkontrolovat změny</button><button type="button" class="btn" id="sCache">Načíst vše znovu</button></div>
       <p class="full muted" style="font-size:12px;margin:0">Aplikaci lze nainstalovat (v Chrome/Edge ikona v adresním řádku nebo menu → Nainstalovat). Pak běží ve vlastním okně a funguje i bez internetu – kromě mapových podkladů a stanovištních údajů. Verze ${esc(VERSION)}.</p>
     </form></div><div class="mfoot"><button class="btn" data-close>Zavřít</button><button class="btn primary" id="sSave">Uložit</button></div>`);
@@ -168,7 +169,7 @@ function openSettings() {
 /* ======================= START ======================= */
 window.oskeruse = app; // pro ladění z konzole
 async function main() {
-  initCatalog(); initLightbox(); initOrchards(); initCheck(); initInsights();
+  initCatalog(); initLightbox(); initOrchards(); initCheck(); initInsights(); initPlan();
   app.hooks.editTree = (t, focus) => openTreeForm(t, {}, focus); app.hooks.markGone = t => markGone(t);
   $("newTree").addEventListener("click", () => openTreeForm(null));
   $("settingsBtn").addEventListener("click", openSettings);

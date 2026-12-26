@@ -11,7 +11,10 @@ import { kuAt } from "../core/site.js";
 import { zipFiles } from "../core/zip.js";
 import { OBS, OBS_ACTIONS, obsKind, obsValue, derivedId, sizesFrom, localTreeVisible } from "../core/field.js";
 import { processImage } from "./photos.js";
-import { activeNeeds, topPri, badgeFor, PRI } from "../core/needs.js";
+import { threatObsFrom } from "../core/threat.js";
+import { threatFields, readThreat } from "./threatform.js";
+import { activeNeeds, badgeFor } from "../core/needs.js";
+import { WORTH, worthOf, worthLimits, worthLevel, worthWhy } from "../core/worth.js";
 import L from "leaflet";
 import jsQR from "jsqr";
 import { Tg, parseInvite, chunkBySize } from "../core/tg.js";
@@ -146,18 +149,21 @@ function treeInfo(t) {
   return { st: gone ? "zaniklý" : t.st || null, oc, obv: otxt ? `obvod ${otxt} cm${oy ? ` (${oy})` : ""}` : null };
 }
 // potřeby sběru: z balíčku, bez těch mimo sezónu plodů a těch, které už splnilo pozorování z tohoto telefonu
-function treeNeeds(t) {
-  if (!t.nd) return [];
-  const done = new Set(RECS.filter(r => (r.tree.id || derivedId(r.id, "tree", 10)) === t.id).map(obsKind));
-  return activeNeeds(t.nd, t.ripe, done);
+const doneOf = t => new Set(RECS.filter(r => (r.tree.id || derivedId(r.id, "tree", 10)) === t.id).map(obsKind));
+const treeNeeds = t => t.nd ? activeNeeds(t.nd, t.ripe, doneOf(t)) : [];
+// jestli strom stojí za cestu: { p: 0–2, why } podle bodů návštěvy z balíčku (starší balíček je nemá → bez barev)
+let LIM = { key: null, lim: null };
+function worth(t) {
+  const now = new Date(), key = `${PACK?.fetched}|${PACK?.trees.length}|${now.toDateString()}`; if (LIM.key !== key) LIM = { key, lim: worthLimits(PACK?.trees || [], now) };
+  if (!t.vp || !LIM.lim) return { p: 0 };
+  const done = doneOf(t), p = worthLevel(worthOf(t, done, now), LIM.lim); return { p, why: p ? worthWhy(t, done, now) : "" };
 }
-// štítek za názvem stromu: počet otevřených potřeb, barva podle nejvyšší priority, v title jejich důvody
-function needPill(act) {
-  const p = topPri(act); if (!p) return "";
-  const n = new Set(act.map(a => a[0])).size, why = [...new Set(act.sort((a, b) => a[1] - b[1]).map(a => a[2]))].join(" · ");
-  return `<em class="fd-np p${p}" title="Priorita sběru: ${PRI[p]} – ${esc(why)}">${n}</em>`;
+const legHTML = num => (PACK?.trees || []).some(t => t.vp) ? `<div class="fd-leg">${Object.values(WORTH).map(([l, c]) => `<span><i style="background:${c}"></i>${l}</span>`).join("")}${num ? `<span class="muted">číslo = kolik údajů chybí</span>` : ""}</div>` : "";
+// štítek za názvem stromu: kolik údajů chybí, barva podle toho, jestli strom stojí za cestu
+function needPill(act, p) {
+  const n = new Set(act.map(a => a[0])).size; if (!n) return "";
+  return `<em class="fd-np${p ? " p" + p : ""}" title="Chybí: ${esc([...new Set(act.sort((a, b) => a[1] - b[1]).map(a => a[2]))].join(" · "))}">${n}</em>`;
 }
-const PRI_COL = { 1: "#d63a2f", 2: "#f08c1a", 3: "#e8c31a" };
 const obvColor = oc => oc ? ramp(R_OBV, oc / OBV_MAX) : NODATA;
 // kolečko s číslem jako v katalogu na počítači – barva podle obvodu, zaniklé a vyřazené šedě přerušovaně
 function dotHTML(t, big) {
@@ -181,9 +187,9 @@ function treeItems() {
   let list = allTrees().map(t => ({ t, d: GPS && t.lat != null ? hav(GPS, t) : null }));
   if (q) list = list.filter(x => `${x.t.inv ?? ""} ${x.t.short} ${x.t.sub || ""}`.toLowerCase().includes(q));
   list.sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9) || String(a.t.inv ?? "").localeCompare(String(b.t.inv ?? ""), "cs", { numeric: true }));
-  return list.slice(0, q ? 40 : 10).map(x => { const i = treeInfo(x.t), act = treeNeeds(x.t), p = topPri(act);
-    return `<li data-t="${x.t.id}" class="fd-tr${i.st ? " dead" : ""}${p ? ` pri p${p}" title="Priorita sběru: ${PRI[p]}` : ""}">${dotHTML(x.t)}<span class="fd-tt"><b>${esc(x.t.short)}${x.t.sub ? ` <span class="sub">${esc(x.t.sub)}</span>` : ""}${x.t.local ? ` <em class="fd-new">nový</em>` : ""}${stTag(i.st)}</b>
-      <span>${[x.d != null ? `<b>${fmtDist(x.d)}</b>` : "poloha neznámá", i.obv ? esc(i.obv) : ""].filter(Boolean).join(" · ")}</span></span>${needPill(act)}</li>`; }).join("");
+  return list.slice(0, q ? 40 : 10).map(x => { const i = treeInfo(x.t), { p, why } = worth(x.t);
+    return `<li data-t="${x.t.id}" class="fd-tr${i.st ? " dead" : ""}${p ? ` pri p${p}` : ""}">${dotHTML(x.t)}<span class="fd-tt"><b>${esc(x.t.short)}${x.t.sub ? ` <span class="sub">${esc(x.t.sub)}</span>` : ""}${x.t.local ? ` <em class="fd-new">nový</em>` : ""}${stTag(i.st)}</b>
+      <span>${[x.d != null ? `<b>${fmtDist(x.d)}</b>` : "poloha neznámá", i.obv ? esc(i.obv) : ""].filter(Boolean).join(" · ")}</span>${why ? `<span class="fd-why">${esc(why)}</span>` : ""}</span>${needPill(treeNeeds(x.t), p)}</li>`; }).join("");
 }
 function renderPage(gpsOnly) {
   if (gpsOnly) {
@@ -201,11 +207,11 @@ function renderPage(gpsOnly) {
     body = `<button class="btn primary fd-btn" id="fdNew">+ Nový strom</button>${noPack}
       <div class="fd-gps" id="fdGps">${gpsTxt()}</div>
       <input type="search" id="fdQ" placeholder="Hledat inv. č. nebo název…" value="${esc(view.q)}">
-      <ul class="fd-list" id="fdList" data-h="${esc(items)}">${items}</ul>`;
+      ${legHTML(true)}<ul class="fd-list" id="fdList" data-h="${esc(items)}">${items}</ul>`;
   } else if (view.page === "map") {
     body = `${noPack}<div class="fd-gps" id="fdGps">${gpsTxt()}</div>
       <input type="search" id="fdQ" placeholder="Hledat inv. č. nebo název…" value="${esc(view.q)}">
-      <div id="fdMap" class="fd-map"></div><div class="fd-row"><button class="btn fd-btn" id="fdMe">◎ Moje poloha</button><button class="btn fd-btn" id="fdAll">Všechny stromy</button></div>
+      ${legHTML(false)}<div id="fdMap" class="fd-map"></div><div class="fd-row"><button class="btn fd-btn" id="fdMe">◎ Moje poloha</button><button class="btn fd-btn" id="fdAll">Všechny stromy</button></div>
       <div class="muted" style="font-size:12px">Mapa se ukládá do telefonu, kde jste ji prohlíželi – projděte si oblast předem se signálem, v terénu se pak zobrazí i bez něj.</div>`;
   } else body = syncHTML();
   root().innerHTML = pageTop() + body;
@@ -272,13 +278,13 @@ function drawTrees(fit) {
   const q = view.q.trim().toLowerCase(), pend = pendingIds();
   const list = allTrees().filter(t => t.lat != null && (!q || `${t.inv ?? ""} ${t.short}`.toLowerCase().includes(q)));
   for (const t of list) {
-    const has = pend.has(t.id), i = treeInfo(t), p = topPri(treeNeeds(t));
-    // priorita: barevný prstenec s bílým lemem, aby byl vidět na kruhu stromu i na podkladu mapy
+    const has = pend.has(t.id), i = treeInfo(t), { p, why } = worth(t);
+    // stojí za cestu: barevný prstenec s bílým lemem, aby byl vidět na kruhu stromu i na podkladu mapy
     if (p) { const r = has ? 8 : 7;
-      L.circleMarker([t.lat, t.lon], { radius: r + 5, weight: 3, color: PRI_COL[p], opacity: 1, fill: false, interactive: false }).addTo(fmapLayers);
+      L.circleMarker([t.lat, t.lon], { radius: r + 5, weight: 3, color: WORTH[p][1], opacity: 1, fill: false, interactive: false }).addTo(fmapLayers);
       L.circleMarker([t.lat, t.lon], { radius: r + 2, weight: 3, color: "#fff", opacity: 1, fill: false, interactive: false }).addTo(fmapLayers); }
     L.circleMarker([t.lat, t.lon], { radius: has ? 8 : 7, weight: has ? 3 : i.st ? 1.2 : 1.2, color: has ? "#2e8b57" : i.st ? "#666" : "#2b2a25", dashArray: i.st ? "2 2" : null, fillColor: i.st ? "#d6d0c4" : obvColor(i.oc), fillOpacity: i.st ? .5 : .9 })
-      .bindPopup(() => `<b>${esc(treeLbl(t))}</b>${stTag(i.st)}${i.obv ? `<br>${esc(i.obv)}` : ""}${GPS ? `<br>${fmtDist(hav(GPS, t))} od vás` : ""}${has ? "<br><i>neodeslaný záznam</i>" : ""}<br><button class="btn primary" data-open="${t.id}" style="margin-top:6px">Otevřít</button>`)
+      .bindPopup(() => `<b>${esc(treeLbl(t))}</b>${stTag(i.st)}${i.obv ? `<br>${esc(i.obv)}` : ""}${why ? `<br>${esc(why)}` : ""}${GPS ? `<br>${fmtDist(hav(GPS, t))} od vás` : ""}${has ? "<br><i>neodeslaný záznam</i>" : ""}<br><button class="btn primary" data-open="${t.id}" style="margin-top:6px">Otevřít</button>`)
       .on("popupopen", e => { e.popup.getElement().querySelector("[data-open]")?.addEventListener("click", () => go({ s: "tree", tree: t.id })); })
       .addTo(fmapLayers);
   }
@@ -360,7 +366,7 @@ function renderTree() {
       ${t.lat != null ? `<div class="fd-row"><a class="btn fd-btn" href="https://mapy.com/fnc/v1/showmap?mapset=outdoor&center=${t.lon},${t.lat}&zoom=17&marker=true" target="_blank" rel="noopener">🗺 Mapy.com</a>
         <button class="btn fd-btn" id="fdCmpBtn">🧭 Kompas</button></div><div id="fdCmp"></div>` : ""}</div>
     <div class="fd-acts">${OBS_ACTIONS.map(k => { const b = badgeFor(act, k);
-      return `<button class="fd-act${b ? " need p" + b.p : ""}" data-add="${k}"><span>${OBS[k].icon}</span>${esc(OBS[k].label)}${b ? `<em class="fd-need p${b.p}" title="Priorita ${PRI[b.p]}">${esc(b.why.join(" · "))}${k === "gone" ? " · nebo jakékoli pozorování" : ""}</em>` : ""}</button>`; }).join("")}</div>
+      return `<button class="fd-act${b ? " need p" + b.p : ""}" data-add="${k}"><span>${OBS[k].icon}</span>${esc(OBS[k].label)}${b ? `<em class="fd-need p${b.p}">${esc(b.why.join(" · "))}${k === "gone" ? " · nebo jakékoli pozorování" : ""}</em>` : ""}</button>`; }).join("")}</div>
     ${mine.length ? `<h4 class="fd-h">Zapsáno z tohoto telefonu</h4><ul class="fd-list fd-obs">${mine.slice().reverse().map(r => obsItem(r, false)).join("")}</ul>` : ""}`;
   $("fdBack").addEventListener("click", () => { cmp.on = false; go({ s: "page" }); });
   root().querySelectorAll("[data-add]").forEach(b => b.addEventListener("click", () => go({ s: "add", add: b.dataset.add })));
@@ -378,6 +384,7 @@ function fieldsHTML(k) {
       <p class="muted fd-hint">Každý plod zvlášť: šířka = menší rozměr, délka = od stopky ke kalichu (stačí jeden z nich). Uloží se průměr i jednotlivé rozměry.</p>`;
     case "gone": return `<p class="muted fd-hint">Strom se na počítači označí jako <b>zaniklý</b> (zůstane v katalogu).</p><label>Komentář (nepovinný)<textarea name="note" rows="3" placeholder="např. pokácen, vyvrácen, na místě jen pařez"></textarea></label>`;
     case "nofruit": return `<p class="muted fd-hint">Strom letos <b>nemá plody</b> (nebo jen ojediněle). </p><label>Komentář (nepovinný)<textarea name="note" rows="3" placeholder="např. jen pár plodů, opadaly, po mrazu"></textarea></label>`;
+    case "threat": return `<p class="muted fd-hint">Vyberte zdravotní stav. Vnější rizika změňte, jen když nějaké vidíte; při posuzování z fotky nebo po paměti zvolte „neposouzeno“.</p>${threatFields()}<label>Komentář (nepovinný)<textarea name="note" rows="3" placeholder="např. vlastník chce kácet, čerstvě zlomená větev"></textarea></label>`;
     case "sugar": return `<label>Cukernatost (°Bx)<input name="sugar" inputmode="decimal" required></label>`;
     case "note": return `<label>Poznámka<textarea name="note" rows="5" required></textarea></label>`;
     default: return "";
@@ -407,7 +414,7 @@ function renderAdd() {
 // co katalogu chybí a k čemu pozorování poslouží (podle potřeb sběru)
 function missHTML(t, k) {
   const b = badgeFor(treeNeeds(t), k); if (!b) return "";
-  return `<div class="fd-card fd-miss p${b.p}"><b>Chybí v katalogu</b> <span class="muted">· priorita ${PRI[b.p]}</span><ul>${b.why.map(w => `<li>${esc(w)}</li>`).join("")}</ul>
+  return `<div class="fd-card fd-miss p${b.p}"><b>Chybí v katalogu</b><ul>${b.why.map(w => `<li>${esc(w)}</li>`).join("")}</ul>
     ${b.miss.length ? `<div>Pomůže doplnit: <b>${b.miss.map(esc).join(", ")}</b></div>` : ""}</div>`;
 }
 // upřesnění polohy: průměr měření z GPS (jako u nového stromu), posun proti poloze v katalogu
@@ -437,7 +444,8 @@ async function saveObs(k, form, tree, extra = {}) {
   if (k === "sugar") { const s = num(fd.get("sugar")); if (!(s > 0 && s < 50)) return bad("Cukernatost je v °Bx (obvykle 10–30)."); fruit = { sugar: s }; }
   if (k === "circ") { circ = String(fd.get("circ") || "").trim(); if (!circ) return bad("Vyplňte obvod."); }
   if (k === "note") { note = String(fd.get("note") || "").trim(); if (!note) return bad("Poznámka je prázdná."); }
-  if (k === "gone" || k === "nofruit") note = String(fd.get("note") || "").trim() || null;
+  if (k === "threat") { const o = threatObsFrom(readThreat(form)); if (!o) return bad("Vyplňte zdravotní stav, nebo vyberte riziko, které jste zpozorovali."); extra = { ...extra, threat: { health: o.health, ext: o.ext, causes: o.causes } }; }
+  if (k === "gone" || k === "nofruit" || k === "threat") note = String(fd.get("note") || "").trim() || null;
   if (o.needPhoto && !draftPhotos.length) return bad("Přidejte fotku.");
   const id = newId(12), photos = [];
   for (const [i, p] of draftPhotos.entries()) {

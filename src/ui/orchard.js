@@ -16,7 +16,7 @@ async function saveOrch(id, patchFn, msg) {
 }
 export function refreshOrchardOptions() {
   const s = $("mapOrch"), v = s.value;
-  s.innerHTML = `<option value="">žádný</option>` + app.orchards.filter(o => !o.archived).map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join("");
+  s.innerHTML = `<option value="">žádná</option>` + app.orchards.filter(o => !o.archived).map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join("");
   s.value = app.byOrch[v] ? v : "";
 }
 
@@ -27,20 +27,20 @@ export function renderOrchards() {
   $("orchList").innerHTML = list.map(o => {
     const n = o.rows.reduce((s, r) => s + r.positions.filter(p => p.tree).length, 0);
     return `<div class="oc${o.id === app.orch ? " on" : ""}" data-o="${o.id}"><b>${esc(o.name)}</b><span>${plural(o.genotypes.length, "genotyp", "genotypy", "genotypů")} · ${plural(n, "strom", "stromy", "stromů")}</span></div>`;
-  }).join("") + (list.length ? "" : `<p class="muted" style="font-size:12.5px">Zatím není evidován žádný sad.</p>`);
+  }).join("") + (list.length ? "" : `<p class="muted" style="font-size:12.5px">Zatím není evidována žádná výsadba.</p>`);
   $("orchList").querySelectorAll("[data-o]").forEach(d => d.addEventListener("click", () => { app.orch = d.dataset.o; renderOrchards(); }));
   const o = cur(); const el = $("orchMain");
-  if (!o) { el.innerHTML = `<div class="muted" style="padding:20px">Vyberte sad.</div>`; return; }
+  if (!o) { el.innerHTML = `<div class="muted" style="padding:20px">Vyberte výsadbu.</div>`; return; }
   const placed = o.rows.reduce((s, r) => s + r.positions.filter(p => p.tree).length, 0), total = o.rows.reduce((s, r) => s + r.positions.length, 0);
   el.innerHTML = `
     <div class="ohead"><div><h2>${esc(o.name)}</h2><div class="muted" style="font-size:12.5px">${esc(o.note || "")}</div>
       <div class="muted" style="font-size:12.5px;margin-top:4px">${plural(o.genotypes.length, "genotyp", "genotypy", "genotypů")} · ${placed} z ${plural(total, "pozice", "pozic", "pozic")} osazeno${o.altRange ? ` · ${o.altRange[0]}–${o.altRange[1]} m n. m.` : ""}${o.lat != null ? ` · ${o.lat.toFixed(5)} N, ${o.lon.toFixed(5)} E` : ""}</div></div>
-      <div class="acts"><button class="btn" id="oMap">Na mapě</button>${app.readOnly ? "" : `<button class="btn" id="oEdit">Údaje sadu</button>`}</div></div>
+      <div class="acts"><button class="btn" id="oMap">Na mapě</button>${app.readOnly ? "" : `<button class="btn" id="oEdit">Údaje výsadby</button>`}</div></div>
     ${o.rows.length ? `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Kliknutím na strom v plánu otevřete detail matečného stromu a zvýrazníte všechny jeho výsadby.</p>
-    <div class="planwrap"><svg class="plan" id="plan"></svg></div>` : `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Sad nemá plán výsadby.</p>`}
+    <div class="planwrap"><svg class="plan" id="plan"></svg></div>` : `<p class="muted" style="font-size:12.5px;margin:10px 0 0">Výsadba nemá plán.</p>`}
     <h3>Genotypy</h3><div id="oGone"></div><div class="scrollv" style="padding:0;overflow:auto"><table class="tbl" id="oTbl"></table></div>
-    <h3>Stanoviště sadu vs. matečné stromy</h3><div id="oSite"></div>
-    <h3>Nadmořská výška matečných stromů vs. sad</h3><p class="note muted" style="font-size:12.5px">${o.altRange ? `Zelený pás = nadmořská výška sadu (${o.altRange[0]}–${o.altRange[1]} m n. m.). ` : ""}Body nalevo pocházejí z nižších, teplejších poloh.</p>
+    <h3>Stanoviště výsadby vs. matečné stromy</h3><div id="oSite"></div>
+    <h3>Nadmořská výška matečných stromů vs. výsadba</h3><p class="note muted" style="font-size:12.5px">${o.altRange ? `Zelený pás = nadmořská výška výsadby (${o.altRange[0]}–${o.altRange[1]} m n. m.). ` : ""}Body nalevo pocházejí z nižších, teplejších poloh.</p>
     <svg id="oAlt" width="100%"></svg>
     <h3>Terén stanovišť matečných stromů</h3><p class="note muted" style="font-size:12.5px" id="oTerrNote"></p>
     <div class="charts" style="display:flex;gap:28px;flex-wrap:wrap"><figure style="margin:0"><svg id="oRose" width="380" height="380"></svg><figcaption class="muted" style="font-size:12px;max-width:380px">Růžice expozic: směr = kam svah stromu směřuje, vzdálenost od středu = sklon.</figcaption></figure>
@@ -55,7 +55,7 @@ function fitOrch(o) {
   if (pts.length) setTimeout(() => app.hooks.fitPoints(pts), 80);
 }
 
-/* ---------- plán sadu ---------- */
+/* ---------- plán výsadby ---------- */
 function drawPlan(o) {
   if (o.rows.some(r => r.positions.some(p => p.lat != null))) return drawFreePlan(o);
   const svg = $("plan"); svg.innerHTML = "";
@@ -147,13 +147,13 @@ let gSort = { k: "inv", dir: 1 };
 const G_COLS = [
   ["inv", "Inv. č.", x => x.t?.invNum ?? 1e9],
   ["name", "Matečný strom", x => x.t ? x.t.short : "~"],
-  ["pos", "V sadu", x => -x.pos.length],
+  ["pos", "Ve výsadbě", x => -x.pos.length],
   ["ripe", "Zrání", x => x.t?.ripe ? x.t.ripe.from : 1e9],
   ["w", "Plod", x => x.t?.fruitW != null ? -x.t.fruitW : 1e9],
   ["sugar", "Cukr", x => x.t?.fruitSugar != null ? -x.t.fruitSugar : 1e9],
   ["obv", "Obvod", x => x.t?.obv ? -x.t.obv : 1e9],
   ["alt", "N. m.", x => x.t?.alt ?? 1e9],
-  ["dist", "Od sadu", x => x.dist ?? 1e9],
+  ["dist", "Od výsadby", x => x.dist ?? 1e9],
 ];
 const isGone = t => t && t.cat === "zaniklá";
 function renderGenoTable(o) {
@@ -161,14 +161,14 @@ function renderGenoTable(o) {
     pos: o.rows.flatMap(r => r.positions.map((p, i) => ({ code: r.id + i, ...p }))).filter(p => p.tree === g.tree) }; });
   const col = G_COLS.find(c => c[0] === gSort.k) || G_COLS[0];
   rows.sort((a, b) => { const va = col[2](a), vb = col[2](b); return (typeof va === "string" ? va.localeCompare(vb, "cs") : va - vb) * gSort.dir || (a.t?.invNum ?? 1e9) - (b.t?.invNum ?? 1e9); });
-  // genotypy, jejichž matečný strom zanikl – v sadu jsou jediné kopie
+  // genotypy, jejichž matečný strom zanikl – ve výsadbě jsou jediné kopie
   const gone = rows.filter(x => isGone(x.t));
   $("oGone").innerHTML = gone.length ? `<div class="o-gone">🪦 <b>${plural(gone.length, "matečný strom zanikl", "matečné stromy zanikly", "matečných stromů zaniklo")}</b> – genotyp přežívá jen ve výsadbách: ${gone.map(x => `<a href="#" data-sel="${x.t.id}">${esc(nameOf(x.t))} (${esc(x.t.invLbl)})</a>`).join(", ")}</div>` : "";
   $("oGone").querySelectorAll("[data-sel]").forEach(a => a.onclick = e => { e.preventDefault(); app.hooks.select(a.dataset.sel); });
   const arrow = k => gSort.k === k ? (gSort.dir > 0 ? " ▲" : " ▼") : "";
   $("oTbl").innerHTML = `<thead><tr>${G_COLS.map(([k, l]) => `<th data-sort="${k}">${l}${arrow(k)}</th>`).join("")}</tr></thead><tbody>${rows.map(({ g, t, pos, dist }) => `
     <tr data-id="${g.tree}" class="${app.sel === g.tree ? "active" : ""}${isGone(t) ? " gone" : ""}"><td><span class="dot sm" style="background:${g.color};color:${txtOn(g.color)}">${esc(t ? t.invLbl : "?")}</span></td>
-    <td>${t ? `${esc(t.short)}${t.sub ? ` <span class="sub">${esc(t.sub)}</span>` : ""}${isGone(t) ? ` <span class="o-badge" title="Matečný strom zanikl – genotyp je jen v sadu">zanikl</span>` : ""}` : `<span style="color:#a23b1b">strom chybí v katalogu</span>`}</td>
+    <td>${t ? `${esc(t.short)}${t.sub ? ` <span class="sub">${esc(t.sub)}</span>` : ""}${isGone(t) ? ` <span class="o-badge" title="Matečný strom zanikl – genotyp je jen ve výsadbě">zanikl</span>` : ""}` : `<span style="color:#a23b1b">strom chybí v katalogu</span>`}</td>
     <td title="${esc(pos.map(p => p.code).join(", "))}">${pos.length ? `${pos.length}× <span class="muted">${esc(pos.map(p => p.code).join(", "))}</span>` : "—"}</td>
     <td>${t?.zr ? esc(t.zr) : "—"}</td><td class="num">${t?.fruitW != null ? fmt1(t.fruitW) + " g" : "—"}</td><td class="num">${t?.fruitSugar != null ? fmt1(t.fruitSugar) + " °Bx" : "—"}</td>
     <td class="num">${t?.obv ? Math.round(t.obv) + " cm" : "—"}</td><td class="num">${t?.alt ?? "—"}</td>
@@ -179,8 +179,8 @@ function renderGenoTable(o) {
   };
 }
 
-/* ---------- stanoviště sadu vs. matečné stromy ---------- */
-// Údaje o stanovišti sadu (klima Open-Meteo, terén DMR 5G, půda, BPEJ) se zjistí stejně jako u stromu a uloží se do sadu.
+/* ---------- stanoviště výsadby vs. matečné stromy ---------- */
+// Údaje o stanovišti výsadby (klima Open-Meteo, terén DMR 5G, půda, BPEJ) se zjistí stejně jako u stromu a uloží se k výsadbě.
 const O_PARTS = ["terr", "clim", "soil", "bpej", "geo"], oBusy = {};
 const okv = v => v && !v.err ? v : null;
 const treeSite = t => { const s = t && t.rec.site; return s && s.key === siteKey(t) ? s : null; };
@@ -202,32 +202,32 @@ const pct = v => v == null ? "—" : Math.round(v * 100) + " %";
 const dayLbl = n => { if (n == null) return "—"; const d = new Date(Date.UTC(2025, 0, 1) + (Math.round(n) - 1) * 864e5); return `${d.getUTCDate()}. ${d.getUTCMonth() + 1}.`; };
 function renderSiteCmp(o) {
   const el = $("oSite"); if (!el) return;
-  if (o.lat == null) { el.innerHTML = `<p class="muted" style="font-size:12.5px">Sad nemá GPS – doplňte ji v Údajích sadu.</p>`; return; }
+  if (o.lat == null) { el.innerHTML = `<p class="muted" style="font-size:12.5px">Výsadba nemá GPS – doplňte ji v Údajích výsadby.</p>`; return; }
   const S = o.site && o.site.key === siteKey(o) ? o.site : null, busy = oBusy[o.id];
   const oc = okv(S?.clim), ot = okv(S?.terr), os = okv(S?.soil), ob = okv(S?.bpej);
   const items = o.genotypes.map(g => ({ g, t: app.byId[g.tree] })).filter(x => x.t).map(x => { const s = treeSite(x.t); return { ...x, c: okv(s?.clim), r: okv(s?.terr), so: okv(s?.soil), b: okv(s?.bpej) }; });
   const missing = items.filter(x => !x.c && x.t.has).length;
-  const head = !S ? `<p class="muted" style="font-size:12.5px">${busy ? "Zjišťuji klima, terén a půdu v místě sadu…" : `Stanoviště sadu zatím není zjištěné. ${app.readOnly ? "" : `<a href="#" id="oSiteGo" style="color:var(--accent)">Zjistit</a>`}`}</p>` : `
+  const head = !S ? `<p class="muted" style="font-size:12.5px">${busy ? "Zjišťuji klima, terén a půdu v místě výsadby…" : `Stanoviště výsadby zatím není zjištěné. ${app.readOnly ? "" : `<a href="#" id="oSiteGo" style="color:var(--accent)">Zjistit</a>`}`}</p>` : `
     <dl class="kv o-site">
       <dt>Pozdní mrazy</dt><dd>${oc ? `mráz po 20. 4. v <b>${pct(oc.prob)}</b> let, poslední mrazový den v průměru <b>${dayLbl(oc.last)}</b>` : `<span class="muted">${S.clim?.err ? "nezjištěno (" + esc(S.clim.err) + ")" : "—"}</span>`}</dd>
       <dt>Srážky</dt><dd>${oc?.precip != null ? `<b>${Math.round(oc.precip)} mm</b> za rok` : "—"} <span class="muted">(${oc ? `průměr ${oc.years} let, Open-Meteo` : ""})</span></dd>
       <dt>Terén</dt><dd>${ot ? `${Math.round(ot.elev)} m n. m. · sklon ${fmt1(ot.slope)}° · ${aspName(ot, true)} · ${esc(ot.pos)} · oslunění <b>${Math.round(ot.sun)} %</b>` : "—"}</dd>
       <dt>Půda</dt><dd>${os ? esc(os.typ || "—") + (soilRank(os.typ) != null ? ` <b>${soilRank(os.typ)}/5</b>` : "") + (os.substrat ? ` <span class="muted">(${esc(os.substrat)})</span>` : "") : "—"}${ob ? ` · BPEJ ${esc(ob.kod)} <span class="muted">${esc(ob.krTxt || "")}</span>` : ""}</dd>
     </dl>${busy ? `<p class="muted" style="font-size:12px">doplňuji…</p>` : ""}`;
-  // rozdíl proti sadu: mráz (+ = v sadu mrzne častěji), srážky (− = v sadu sušeji), oslunění, výška; upozornění jen na horší podmínky v sadu
+  // rozdíl proti výsadbě: mráz (+ = ve výsadbě mrzne častěji), srážky (− = ve výsadbě sušeji), oslunění, výška; upozornění jen na horší podmínky ve výsadbě
   const rows = items.map(x => {
     const dF = oc && x.c && x.c.prob != null && oc.prob != null ? oc.prob - x.c.prob : null, dP = oc && x.c && x.c.precip != null && oc.precip != null ? oc.precip - x.c.precip : null;
     const dE = ot && x.r ? ot.elev - x.r.elev : null, dS = ot && x.r ? ot.sun - x.r.sun : null;
-    const warn = []; if (dF != null && dF >= .2) warn.push("v sadu častější pozdní mrazy"); if (dP != null && dP <= -100) warn.push("v sadu sušeji");
- if (dS != null && dS <= -15) warn.push("v sadu méně slunce");
+    const warn = []; if (dF != null && dF >= .2) warn.push("ve výsadbě častější pozdní mrazy"); if (dP != null && dP <= -100) warn.push("ve výsadbě sušeji");
+ if (dS != null && dS <= -15) warn.push("ve výsadbě méně slunce");
     const sO = soilRank(os?.typ), sM = soilRank(x.so?.typ);
-    if (sO != null && sM != null && sO < sM) warn.push(`v sadu horší půda (${sO}/5 proti ${sM}/5)`);
+    if (sO != null && sM != null && sO < sM) warn.push(`ve výsadbě horší půda (${sO}/5 proti ${sM}/5)`);
     return { ...x, dF, dP, dE, dS, sM, warn, score: Math.abs(dF || 0) * 3 + Math.abs(dP || 0) / 150 + Math.abs(dE || 0) / 150 + Math.abs(dS || 0) / 30 };
   }).sort((a, b) => b.score - a.score);
   const sgn = (v, f) => v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "±") + f(Math.abs(v));
   const cls = (v, bad) => v == null ? "" : bad(v) ? ' class="num o-bad"' : ' class="num"';
   el.innerHTML = head + (S ? `
-    <p class="note muted" style="font-size:12.5px">Jak moc se domov genotypu liší od sadu. Seřazeno od největšího rozdílu; <span class="o-bad">červeně</span> = podmínky v sadu horší než doma.
+    <p class="note muted" style="font-size:12.5px">Jak moc se domov genotypu liší od výsadby. Seřazeno od největšího rozdílu; <span class="o-bad">červeně</span> = podmínky ve výsadbě horší než doma.
       Mráz = podíl let s mrazem po 20. 4. (${CLIM_TXT}). Půda = hrubé pořadí kvality podle půdního typu (hloubka, živiny, vláha): 5 černozem, hnědozem, fluvizem · 4 pararendzina, eutrofní kambizem · 3 kambizem · 2 mělká / kyselá kambizem, regozem · 1 ranker, glej, pseudoglej.${missing ? ` Klima chybí u ${missing} matečných stromů${app.readOnly ? "" : ` – <a href="#" id="oSiteTrees" style="color:var(--accent)">doplnit</a>`}.` : ""}</p>
     <div class="o-cmp"><svg id="oClim" width="100%"></svg></div>
     <div class="scrollv" style="padding:0;overflow:auto"><table class="tbl ins-tbl" id="oCmp"><thead><tr><th>Inv. č.</th><th>Matečný strom</th><th>Mráz doma</th><th>Δ mráz</th><th>Srážky doma</th><th>Δ srážky</th><th>Δ výška</th><th>Δ oslunění</th><th>Půda doma</th><th>Pozor</th></tr></thead><tbody>
@@ -245,7 +245,7 @@ function renderSiteCmp(o) {
   if (!busy && !app.readOnly && (!S || O_PARTS.some(p => !S[p]))) ensureOrchSite(o);
 }
 const CLIM_TXT = "Open-Meteo 2011–2025, teplota přepočtená na nadmořskou výšku";
-// mráz × srážky: matečné stromy jako body, sad jako hvězda
+// mráz × srážky: matečné stromy jako body, výsadba jako hvězda
 function drawClimChart(o, oc, items) {
   const svg = $("oClim"); svg.innerHTML = "";
   const pts = items.filter(x => x.c && x.c.prob != null && x.c.precip != null);
@@ -271,7 +271,7 @@ function drawClimChart(o, oc, items) {
   if (oc.precip != null && oc.prob != null) {
     const cx = X(oc.precip), cy = Y(oc.prob), star = [...Array(10)].map((_, k) => { const a = Math.PI / 5 * k - Math.PI / 2, rr = k % 2 ? 6 : 14; return `${cx + Math.cos(a) * rr},${cy + Math.sin(a) * rr}`; }).join(" ");
     svgEl("polygon", { points: star, fill: "#4f6b2c", stroke: "#fff", "stroke-width": 1.5 }, svg);
-    const t = svgEl("text", { x: cx + 16, y: cy - 8, "font-size": 12, "font-weight": 700, fill: "#4f6b2c" }, svg); t.textContent = "sad";
+    const t = svgEl("text", { x: cx + 16, y: cy - 8, "font-size": 12, "font-weight": 700, fill: "#4f6b2c" }, svg); t.textContent = "výsadba";
   }
 }
 
@@ -286,7 +286,7 @@ function drawAltChart(o) {
   const sx = a => left + (a - x0) / (x1 - x0) * (W - left - right);
   for (let a = x0; a <= x1; a += 25) { svgEl("line", { x1: sx(a), x2: sx(a), y1: top - 6, y2: H - 24, stroke: "#eee6d6" }, svg); const t = svgEl("text", { x: sx(a), y: H - 8, "text-anchor": "middle", "font-size": 11, fill: "#6f6a5e" }, svg); t.textContent = a; }
   if (o.altRange) { svgEl("rect", { x: sx(o.altRange[0]), y: top - 6, width: Math.max(2, sx(o.altRange[1]) - sx(o.altRange[0])), height: H - top - 18, fill: "rgba(79,107,44,.18)" }, svg);
-    const ol = svgEl("text", { x: sx((o.altRange[0] + o.altRange[1]) / 2), y: top - 12, "text-anchor": "middle", "font-size": 11, fill: "#4f6b2c", "font-weight": 600 }, svg); ol.textContent = "sad"; }
+    const ol = svgEl("text", { x: sx((o.altRange[0] + o.altRange[1]) / 2), y: top - 12, "text-anchor": "middle", "font-size": 11, fill: "#4f6b2c", "font-weight": 600 }, svg); ol.textContent = "výsadba"; }
   ts.forEach(({ g, t }, k) => {
     const y = top + k * rowH + rowH / 2, sel = app.sel === t.id;
     const gr = svgEl("g", { style: "cursor:pointer" }, svg); gr.addEventListener("click", () => app.hooks.select(t.id));
@@ -329,23 +329,23 @@ function drawTerr(o) {
 
 /* ---------- formuláře ---------- */
 function openOrchardForm(r) {
-  const m = modal(`<div class="mhead"><h3>Údaje sadu</h3><button class="btn icon" data-close>✕</button></div>
+  const m = modal(`<div class="mhead"><h3>Údaje výsadby</h3><button class="btn icon" data-close>✕</button></div>
     <div class="mbody"><form class="form" id="of">
       <label class="full">Název<input name="name" value="${esc(r.name)}" required placeholder="např. Oskerušový sad Košťálov"></label>
       <label>Obec / místo<input name="place" value="${esc(r.place || "")}"></label>
-      <label>Nadmořská výška sadu (m)<input name="alt" value="${r.altRange ? r.altRange.join("–") : ""}" placeholder="např. 295–305"></label>
-      <label class="full">GPS středu sadu<span class="row2"><input name="gps" value="${r.lat != null ? `${r.lat}, ${r.lon}` : ""}" style="flex:3"><button type="button" class="btn" id="ofPick">📍 v mapě</button></span></label>
+      <label>Nadmořská výška výsadby (m)<input name="alt" value="${r.altRange ? r.altRange.join("–") : ""}" placeholder="např. 295–305"></label>
+      <label class="full">GPS středu výsadby<span class="row2"><input name="gps" value="${r.lat != null ? `${r.lat}, ${r.lon}` : ""}" style="flex:3"><button type="button" class="btn" id="ofPick">📍 v mapě</button></span></label>
       <label class="full">Popis<textarea name="note">${esc(r.note || "")}</textarea></label>
     </form></div>
-    <div class="mfoot"><button class="btn danger left" id="ofArch">Vyřadit sad</button><button class="btn" data-close>Zrušit</button><button class="btn primary" id="ofSave">Uložit</button></div>`, { wide: true });
+    <div class="mfoot"><button class="btn danger left" id="ofArch">Vyřadit výsadbu</button><button class="btn" data-close>Zrušit</button><button class="btn primary" id="ofSave">Uložit</button></div>`, { wide: true });
   const f = m.el.querySelector("#of");
   m.el.querySelector("#ofPick").onclick = async () => { m.wrap.style.display = "none"; const p = await app.hooks.pickOnMap(); m.wrap.style.display = ""; if (p) f.gps.value = `${p.lat}, ${p.lon}`; };
   m.el.querySelector("#ofArch").addEventListener("click", async () => {
-    if (!await confirmBox(`Vyřadit sad „${esc(r.name)}“? Soubor zůstane ve složce katalogu.`, "Vyřadit", true)) return;
-    if (await saveOrch(r.id, () => ({ archived: true }), "Sad vyřazen.")) { m.close(); app.orch = null; renderOrchards(); }
+    if (!await confirmBox(`Vyřadit výsadbu „${esc(r.name)}“? Soubor zůstane ve složce katalogu.`, "Vyřadit", true)) return;
+    if (await saveOrch(r.id, () => ({ archived: true }), "Výsadba vyřazena.")) { m.close(); app.orch = null; renderOrchards(); }
   });
   m.el.querySelector("#ofSave").onclick = async () => {
-    const name = f.name.value.trim(); if (!name) { toast("Zadejte název sadu.", "err"); return; }
+    const name = f.name.value.trim(); if (!name) { toast("Zadejte název výsadby.", "err"); return; }
     const g = parseCoords(f.gps.value); if (f.gps.value.trim() && !g) { toast("Souřadnice se nepodařilo přečíst.", "err"); return; }
     const altM = f.alt.value.match(/(\d+)\D+(\d+)/) || f.alt.value.match(/(\d+)/);
     const altRange = altM ? [+altM[1], +(altM[2] || altM[1])] : null;

@@ -8,6 +8,7 @@ import { ageClass } from "./insights.js";
 import { norm } from "./search.js";
 import { hav } from "../core/model.js";
 import { scoreOf } from "../core/needs.js";
+import { threatOf, priorityOf, LEVELS, CAUSES, OLD_CM } from "../core/threat.js";
 
 // stav: q = hledání, c = { klíč: hodnota }; hodnota: multi {in:[…], not}, range {min, max, not}, bool true/false, near {inv, km}, days {n}
 export const FS = { q: "", c: {} };
@@ -40,6 +41,10 @@ const C = [
   ["typ", "Typ stanoviště", "Strom", "multi", t => [t.tg || "", ...(t.hab && t.hab.letters.includes("V") ? ["LV"] : [])], [...TYP_GROUPS.filter(([k]) => k !== "V").map(([k, l]) => [k, l]), ["LV", "LV – lesní výstavek"]], "Výstavek (V) jen jako lesní výstavek LV"],
   ["poly", "Polykormon / vícekmen", "Strom", "bool", t => t.poly === true],
   ["status", "Kategorie", "Strom", "multi", t => t.st, [["památná", "památné"], ["mladá", "mladé (výsadba)"], ["poškozená", "poškozené"], ["zaniklá", "zaniklé"], ["nenalezena", "nenalezené"]]],
+  ["old", "Starý strom", "Ohrožení", "bool", t => t.obv >= OLD_CM, null, `Poslední obvod aspoň ${OLD_CM} cm`],
+  ["threat", "Stupeň ohrožení", "Ohrožení", "multi", t => { if (!priorityOf(t)) return null; const l = threatOf(t).level; return l == null ? "none" : String(l); }, [["none", "neposouzeno"], ...LEVELS.map(([l], i) => [String(i), l])], "Poslední známý stupeň, i když je hodnocení dlouho neaktualizované"],
+  ["thrDue", "Posoudit ohrožení", "Ohrožení", "multi", t => { if (!priorityOf(t)) return null; const T = threatOf(t); return [T.due ? "due" : "ok", ...(T.stale ? ["stale"] : []), ...(T.hints.length ? ["susp"] : [])]; }, [["due", "chybí nebo dlouho neaktualizováno"], ["stale", "dlouho neaktualizováno"], ["susp", "podezření na ohrožení"], ["ok", "aktuální hodnocení"]]],
+  ["thrCause", "Příčina ohrožení", "Ohrožení", "multi", t => Object.values(threatOf(t).parts).flatMap(p => p ? p.causes : []), Object.entries(CAUSES).map(([k, c]) => [k, c[1]])],
   ["sub", "Má doplňující název", "Strom", "bool", t => !!t.sub],
   ["archived", "Vyřazené z evidence", "Strom", "bool", t => t.archived, null, "Bez filtru se vyřazené nezobrazují"],
   ["ripe", "Doba zrání", "Plody", "ripe", t => t.ripe],
@@ -301,7 +306,7 @@ export function savedList() { try { const v = JSON.parse(localStorage.getItem(SK
 function saveList(arr) { try { localStorage.setItem(SK, JSON.stringify(arr)); } catch (e) { toast("Uložení v prohlížeči se nepodařilo.", "err"); } }
 export function defaultSaved() { return savedList().find(s => s.def) || null; }
 export function applySaved(s, apply) {
-  setState(s.f || {}); if (s.sort && $("sort")) { $("sort").value = s.sort; $("sort").dispatchEvent(new Event("change")); } if (s.color && $("colorBy")) $("colorBy").value = s.color;
+  setState(s.f || {}); if (s.sort && $("sort") && [...$("sort").options].some(o => o.value === s.sort)) { $("sort").value = s.sort; $("sort").dispatchEvent(new Event("change")); } if (s.color && $("colorBy") && [...$("colorBy").options].some(o => o.value === s.color)) $("colorBy").value = s.color;
   apply(true); toast(`Filtr „${esc(s.name)}“`);
 }
 export function renderSaved(apply) {

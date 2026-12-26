@@ -6,15 +6,18 @@ import { app, esc, fmt1, fmtN, toast, confirmBox } from "./util.js";
 import { live, newId, parseCirc, circText, fruitObsFrom, treeObsFrom } from "../core/model.js";
 import { sizesFrom, parseSizes } from "../core/field.js";
 import { needsFor, badgeFor, PRI } from "../core/needs.js";
+import { threatObsFrom, threatText, threatNeeds, combine, LEVELS } from "../core/threat.js";
+import { threatFields, readThreat } from "./threatform.js";
 import { storePhotos } from "./photos.js";
 
 export const OBS_TYPES = {
   circ: { icon: "📏", label: "Obvod" }, weight: { icon: "⚖️", label: "Hmotnost" }, size: { icon: "📐", label: "Rozměry" }, sugar: { icon: "🍯", label: "Cukr" },
   height: { icon: "🌲", label: "Výška" }, crown: { icon: "🌿", label: "Koruna" }, nofruit: { icon: "🍂", label: "Bez plodů" },
+  threat: { icon: "🛡️", label: "Ohrožení" },
 };
 // k pozorování jde přiložit fotku (jako v telefonu): druh fotky podle druhu pozorování
-const PHOTO_K = { circ: "tree", weight: "fruit", size: "fruit", sugar: "fruit", fruit: "fruit", nofruit: "tree" };
-const GROUPS = [["all", "Vše"], ["circ", "Obvod"], ["fruit", "Plody"], ["tree", "Výška a koruna"], ["nofruit", "Bez plodů"]];
+const PHOTO_K = { circ: "tree", weight: "fruit", size: "fruit", sugar: "fruit", fruit: "fruit", nofruit: "tree", threat: "tree" };
+const GROUPS = [["all", "Vše"], ["circ", "Obvod"], ["fruit", "Plody"], ["tree", "Výška a koruna"], ["nofruit", "Bez plodů"], ["threat", "Ohrožení"]];
 const groupOf = k => k === "circ" ? "circ" : ["weight", "size", "sugar", "fruit"].includes(k) ? "fruit" : ["height", "crown"].includes(k) ? "tree" : k;
 let filt = "all";                                  // filtr časové osy (pamatuje se mezi stromy)
 let flashNext = false;                             // po „Uložit a další“ zvýraznit tlačítka pro další druh
@@ -67,7 +70,7 @@ function items(t) {
       o.width != null || o.length != null ? `<b>${o.width != null ? fmt1(o.width) : "?"} × ${o.length != null ? fmt1(o.length) : "?"} cm</b>${o.sizeN > 1 ? ` <span class="muted">(${o.sizeN} pl.)</span>` : ""}` : "",
       o.sugar != null ? `<b>${fmtN(o.sugar)} °Bx</b>` : ""].filter(Boolean).join(" · ");
     out.push({ k, src: "f", id: o.id, y: yearOf(o.date), d: o.date, v, meta: [o.author, o.note], photo: o.photo && t.photos.some(p => p.id === o.photo) ? o.photo : null }); }
-  for (const o of t.tobs) out.push({ k: o.kind, src: "o", id: o.id, y: yearOf(o.date), d: o.date, v: o.value != null ? `<b>${fmtN(o.value)} m</b>` : "", meta: [o.author, o.note], photo: o.photo && t.photos.some(p => p.id === o.photo) ? o.photo : null });
+  for (const o of t.tobs) out.push({ k: o.kind, src: "o", id: o.id, y: yearOf(o.date), d: o.date, v: o.kind === "threat" ? `<b>${esc(threatText(o))}</b>` : o.value != null ? `<b>${fmtN(o.value)} m</b>` : "", meta: [o.author, o.note], photo: o.photo && t.photos.some(p => p.id === o.photo) ? o.photo : null });
   for (const k of ["height", "crown"]) if (t.rec[k] != null) out.push({ k, src: "o", id: "legacy-" + k, y: null, d: null, v: `<b>${fmtN(t.rec[k])} m</b>`, meta: [] });
   return out.sort((a, b) => (b.y ?? -1) - (a.y ?? -1) || String(b.d || "").localeCompare(String(a.d || "")));
 }
@@ -78,7 +81,7 @@ export function measPane(t, ro) {
   const all = items(t), cnt = g => g === "all" ? all.length : all.filter(i => groupOf(i.k) === g).length;
   if (!GROUPS.some(([g]) => g === filt) || !cnt(filt)) filt = "all";
   const shown = all.filter(i => filt === "all" || groupOf(i.k) === filt);
-  const nd = ro ? [] : needsFor(t);
+  const nd = ro ? [] : [...needsFor(t), ...threatNeeds(t)];
   const btn = k => { const b = badgeFor(nd, k === "photo" ? "photo_tree" : k);
     return `<button class="oa${b ? " need p" + b.p : ""}" data-oadd="${k}" title="${b ? esc(`Priorita ${PRI[b.p]}: ${b.why.join(" · ")}`) : ""}"><b>+</b> ${OBS_TYPES[k].icon} ${OBS_TYPES[k].label}${b ? `<i class="oa-dot"></i>` : ""}</button>`; };
   let lastY;
@@ -90,7 +93,7 @@ export function measPane(t, ro) {
   const charts = [sparkMeas(t.meas), t.growth != null ? `<div style="font-size:12.5px;margin-top:2px">Průměrný přírůstek obvodu <b>${fmt1(t.growth)} cm/rok</b></div>` : "", yearsChart(t, "width", "cm", "Šířka plodu"), yearsChart(t, "weight", "g", "Hmotnost plodu")].join("");
   const fl = flashNext; flashNext = false;
   return `${ro ? "" : `<section class="oadd"><h4>Přidat pozorování</h4><div class="oa-rows${fl ? " hint" : ""}">
-      <div class="oa-row"><span class="oa-g">Strom</span><div class="oa-bs">${["circ", "height", "crown"].map(btn).join("")}</div></div>
+      <div class="oa-row"><span class="oa-g">Strom</span><div class="oa-bs">${["circ", "height", "crown", "threat"].map(btn).join("")}</div></div>
       <div class="oa-row"><span class="oa-g">Plody</span><div class="oa-bs">${["weight", "size", "sugar", "nofruit"].map(btn).join("")}</div></div>
       <div class="oa-row"><span class="oa-g"></span><div class="oa-bs"><button class="oa oa-link" data-goto="f">📷 Fotky stromu, plodů a semen →</button></div></div></div><div id="obsF"></div></section>`}
     ${charts.trim() ? `<section class="ocharts">${charts}</section>` : ""}
@@ -117,6 +120,7 @@ function formHTML(k, it) {
   if (k === "fruit") f = `${dateF}<label>Hmotnost (g)<input name="weightTotal" inputmode="decimal" value="${dec(o.weightTotal)}" style="width:70px"></label><label>Počet plodů<input name="weightN" type="number" min="1" value="${o.weightN ?? ""}" style="width:56px"></label>
       <label>Šířka (cm)<input name="width" inputmode="decimal" value="${dec(o.width)}" style="width:60px"></label><label>Délka (cm)<input name="length" inputmode="decimal" value="${dec(o.length)}" style="width:60px"></label><label>Cukernatost (°Bx)<input name="sugar" inputmode="decimal" value="${dec(o.sugar)}" style="width:60px"></label>${who}${note}`;
   if (k === "height" || k === "crown") f = `${yearF}<label>${k === "height" ? "Výška stromu" : "Nasazení koruny"} (m)<input name="value" inputmode="decimal" value="${dec(o.value)}" style="width:70px" required></label>${who}${note}`;
+  if (k === "threat") f = `<p class="muted" style="font-size:12px;margin:0;flex-basis:100%">Vyberte zdravotní stav. Vnější rizika změňte, jen když nějaké vidíte; při posuzování z fotky nebo po paměti zvolte „neposouzeno“.</p>${threatFields(it)}${dateF}${who}${note}`;
   if (k === "nofruit") f = `${yearF}<p class="muted" style="font-size:12px;margin:0;flex-basis:100%">Strom v tomto roce neměl plody (nebo jen ojediněle) – rok se počítá jako úplný rok pozorování plodů.</p>${who}${note}`;
   return `<form class="inline-form oform" id="oForm" data-k="${k}"${it ? ` data-edit="${it.src}:${it.id}"` : ""}>
     <div class="of-h">${ICON[k]} <b>${it ? "Úprava – " : ""}${esc(LBL[k])}</b><button type="button" class="of-x" title="Zavřít (Esc)">✕</button></div>
@@ -136,6 +140,7 @@ function liveCheck(form, t) {
     else if (pc && pc.eq) txt = `ekvivalentní obvod ${pc.eq} cm`; }
   if (k === "weight") { const w = num(fd.get("weightTotal")), n = num(fd.get("weightN")) || 1; if (w) { const a = w / n; txt = `= ${fmt1(a)} g/plod${a > 60 || a < 2 ? " – ⚠ neobvyklé" : ""}`; } }
   if (k === "size") { const s = readSizes(form); if (s) txt = `průměr ${s.width != null ? fmt1(s.width) : "?"} × ${s.length != null ? fmt1(s.length) : "?"} cm z ${s.sizeN} ${s.sizeN === 1 ? "plodu" : "plodů"}${(s.width || 0) > 6 || (s.length || 0) > 7 ? " – ⚠ neobvyklý rozměr" : ""}`; }
+  if (k === "threat") { const v = readThreat(form), c = combine(v.health, v.ext); if (c != null) txt = `celkové ohrožení: ${LEVELS[c][0]}`; }
   if (k === "sugar") { const s = num(fd.get("sugar")); if (s != null && (s < 5 || s > 35)) txt = "⚠ neobvyklá cukernatost (obvykle 10–30 °Bx)"; }
   out.textContent = txt; out.classList.toggle("warn", txt.startsWith("⚠"));
 }
@@ -166,7 +171,7 @@ export function bindMeasPane(el, t, { goTab, rerender }) {
     form.addEventListener("submit", e => { e.preventDefault(); submit(form, false); });
     form.querySelector("#oNext")?.addEventListener("click", () => form.reportValidity() && submit(form, true));
     box.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    setTimeout(() => form.querySelector(k === "circ" ? "[name=text]" : k === "weight" ? "[name=weightTotal]" : k === "size" ? "[name=w]" : k === "sugar" ? "[name=sugar]" : k === "height" || k === "crown" ? "[name=value]" : "[name=note]")?.focus(), 50);
+    setTimeout(() => form.querySelector(k === "circ" ? "[name=text]" : k === "weight" ? "[name=weightTotal]" : k === "size" ? "[name=w]" : k === "sugar" ? "[name=sugar]" : k === "height" || k === "crown" ? "[name=value]" : k === "threat" ? "[name=health]" : "[name=note]")?.focus(), 50);
   };
   const close = () => { if (box) box.innerHTML = ""; el.querySelectorAll("[data-oadd]").forEach(b => b.classList.remove("on")); };
   async function submit(form, next) {
@@ -199,8 +204,8 @@ export function bindMeasPane(el, t, { goTab, rerender }) {
       if (ok) last.date = date;
     } else {
       const legacy = id && id.startsWith("legacy-");
-      const o = treeObsFrom({ kind: k, date: fd.year || null, value: fd.value, author, note, photo: phId }, old && !legacy ? old.id : undefined);
-      if (!o) return toast("Zadejte hodnotu v metrech.", "err");
+      const o = k === "threat" ? threatObsFrom({ ...readThreat(form), date: fd.date || old?.date || today(), author, note, photo: phId }, old?.id || newId(8)) : treeObsFrom({ kind: k, date: fd.year || null, value: fd.value, author, note, photo: phId }, old && !legacy ? old.id : undefined);
+      if (!o) return toast(k === "threat" ? "Vyplňte zdravotní stav, nebo vyberte riziko, které jste zpozorovali." : "Zadejte hodnotu v metrech.", "err");
       ok = await save(r => withPh(r, { obs: old && !legacy ? live(r.obs).map(x => x.id === old.id ? o : x) : [...live(r.obs), o], ...(legacy ? { [id.slice(7)]: null } : {}) }), msg);
     }
     if (!ok) return;

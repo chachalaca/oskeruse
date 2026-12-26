@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Oskeruše – katalog a sady</title>
+<title>Oskeruše – katalog a výsadby</title>
 <meta name="description" content="Katalog oskeruší Českého středohoří a evidence výsadeb">
 <meta name="theme-color" content="#8a3b1f">
 <link rel="manifest" href="manifest.webmanifest">
@@ -20,7 +20,7 @@
   <div class="stats">
     <div class="stat"><b id="sAll">–</b><span>stromů</span></div>
     <div class="stat"><b id="sLoc">–</b><span>oblastí</span></div>
-    <div class="stat"><b id="sOrch">–</b><span>sadů</span></div>
+    <div class="stat"><b id="sOrch">–</b><span>výsadeb</span></div>
   </div>
   <div class="hdr-actions">
     <span class="syncst" id="syncSt" title="Stav složky katalogu"></span>
@@ -53,7 +53,8 @@
       <button class="tab" data-v="vTbl" data-f>Tabulka<span class="tbadge"></span></button>
       <span class="tabsep" title="Karty vlevo zobrazují stromy podle filtru v postranním panelu, karty vpravo pracují s celým katalogem"></span>
       <button class="tab" data-v="vIns">Poznatky</button>
-      <button class="tab" data-v="vOrch">Sady</button>
+      <button class="tab" data-v="vOrch">Výsadby</button>
+      <button class="tab" data-v="vPlan">K návštěvě</button>
       <button class="tab" data-v="vField">Z terénu <span class="badge" id="fieldBadge"></span></button>
       <button class="tab" data-v="vCheck">Kontrola dat <span class="badge" id="checkBadge"></span></button>
     </div>
@@ -70,11 +71,12 @@
             <option value="cat">kategorie</option>
             <option value="year">rok posledního měření</option>
             <option value="score">úplnost údajů</option>
-            <option value="orch">genotyp ve vybraném sadu</option>
+            <option value="threat">ohrožení</option>
+            <option value="orch">genotyp ve vybrané výsadbě</option>
           </select></label>
         <label>Vrstva terénu
           <select id="relief"><option value="">žádná</option><option value="dmr5g:GrayscaleHillshade">stínovaný reliéf</option><option value="dmr5g:SlopeRGBMap">sklonitost</option></select></label>
-        <label>Sad <select id="mapOrch"><option value="">žádný</option></select></label>
+        <label>Výsadba <select id="mapOrch"><option value="">žádná</option></select></label>
         <label><input type="checkbox" id="sizeObv" checked> velikost dle obvodu</label>
         <label><input type="checkbox" id="showLbl"> popisky</label>
         <label title="Oblasti s vysokou hustotou stromů (z vybraných, bez zaniklých)"><input type="checkbox" id="showDens"> husté oblasti</label>
@@ -136,6 +138,22 @@
         <button class="btn" id="csvBtn">Stáhnout vybrané (CSV)</button>
       </div>
       <div class="scrollv" id="tblWrap" style="padding:0 0 10px"><table class="tbl" id="tbl"></table></div>
+    </div>
+
+    <div class="view" id="vPlan">
+      <div class="toolbar" id="plBar">
+        <label class="pl-len">Délka návštěvy <span class="muted">krátká</span><input type="range" id="plLen" min="1" max="8" step="0.5" aria-label="Délka návštěvy"><span class="muted">dlouhá</span></label>
+      </div>
+      <div class="pl-about"><p>Kam se vypravit, aby jedna návštěva katalogu co nejvíc pomohla. Každý návrh je skupina stromů, které se dají obejít najednou, a u každého stromu je napsáno, co u něj zjistit.</p>
+        <details><summary>Jak návrhy vznikají</summary><ul>
+          <li>Vybírá se z celého katalogu podle dnešního stavu údajů, filtr se tu neuplatňuje. Délku návštěvy určuje posuvník.</li>
+          <li><b>Pruh</b> u návrhu i u stromu ukazuje, jak moc návštěva pomůže, a podle jeho délky jsou seřazené: plně, kolik chybějících údajů doplní, šrafovaně přednost starých a ohrožených stromů. Ta násobí to, co u stromu chybí: přibývá plynule s obvodem kmene od 100 do 300 cm a podle ohrožení. Velký strom, o kterém už skoro všechno víme, proto vysoko není. Posouzení ohrožení váží víc jen u stromů se známkou potíží: s podezřením v poznámce nebo s dřívějším vysokým či kritickým ohrožením. Nepočítá se, co jde doplnit doma z fotky. Přesné body jsou v popisku po najetí myší.</li>
+          <li><b>Pod stromem</b> je napsáno, proč dostal přednost: starý je strom s obvodem od 200 cm, ohrožení je poslední zapsaný stupeň. Mladý strom bez obvodu se nepočítá jako velký a chybějící obvod u něj váží méně.</li>
+          <li><b>Největší přínos</b> vychází hlavně tam, kde rostou stromy blízko sebe. Návrhy <b>Mimo hlavní lokality</b> jsou proto zvlášť, aby se dostalo i na místa s menším počtem stromů.</li>
+          <li>Stromy jednoho návrhu leží vždy na stejném břehu velkých řek a žádný strom není ve dvou návrzích.</li>
+          <li>Strom, který navštívit nechcete, vynechte křížkem a návrh se doplní jinými. Do katalogu se nic nezapisuje.</li></ul></details></div>
+      <div class="pl-prog" aria-hidden="true"></div>
+      <div class="pl-layout"><div class="pl-out" id="plOut"></div><div id="plMap"></div></div>
     </div>
 
     <div class="view" id="vOrch">

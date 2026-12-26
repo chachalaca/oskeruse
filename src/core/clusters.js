@@ -68,7 +68,7 @@ export function denseAreas(pts, { eps = DENS.eps, minPts = DENS.minPts, gap = DE
 }
 
 // konvexní obal (monotone chain)
-function hull(pts) {
+export function hull(pts) {
   const p = [...pts].sort((a, b) => a.x - b.x || a.y - b.y), cr = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
   const lo = [], up = [];
   for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }

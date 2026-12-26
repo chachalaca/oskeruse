@@ -1,3 +1,4 @@
+import { youngBare, YOUNG_TXT } from "../core/threat.js";
 import { live, circText, parseHabitat } from "../core/model.js";
 import { ripeLabel, ripeToK } from "../core/fruit.js";
 
@@ -25,7 +26,7 @@ export const OBV_MAX = 320, NODATA = "#d6d0c4";
 export const TYP_GROUPS = [["L", "L – lesní", "#2e8b57"], ["S", "S – solitéra", "#e0861a"], ["E", "E – ekotonový (okraj lesa, remízek)", "#3060c8"], ["V", "V – výstavek v lese", "#7a4fc0"], ["", "neuvedeno", "#cfc8b8"]];
 export const TYP_COL = Object.fromEntries(TYP_GROUPS.map(g => [g[0], g[2]]));
 export const CATS = [["památná", "památná", "#8a3b1f"], ["mladá", "mladý strom / výsadba", "#2e8b57"], ["zaniklá", "zaniklá / nenalezena", "#777"], ["", "ostatní", "#cfc8b8"]];
-// paleta pro genotypy v sadu (tab20, jako v původním plánu)
+// paleta pro genotypy ve výsadbě (tab20, jako v původním plánu)
 export const TAB20 = ["#1f77b4", "#aec7e8", "#ff7f0e", "#ffbb78", "#2ca02c", "#98df8a", "#d62728", "#ff9896", "#9467bd", "#c5b0d5", "#8c564b", "#c49c94", "#e377c2", "#f7b6d2", "#7f7f7f", "#c7c7c7", "#bcbd22", "#dbdb8d", "#17becf", "#9edae5"];
 function typGroup(typ) { return parseHabitat(typ)?.main || ""; }
 
@@ -66,7 +67,7 @@ export function derive(rec) {
   return t;
 }
 export function fmtGPS(t) { return `${t.lat.toFixed(7)}N, ${t.lon.toFixed(7)}E`; }
-export function obvStr(t) { return t.obv ? (t.stemsN > 1 || t.obvGroup ? `${t.obvTxt} cm` : `${t.obvApprox ? "cca " : ""}${Math.round(t.obv)} cm`) : "—"; }
+export function obvStr(t) { return t.obv ? (t.stemsN > 1 || t.obvGroup ? `${t.obvTxt} cm` : `${t.obvApprox ? "cca " : ""}${Math.round(t.obv)} cm`) : youngBare(t) ? YOUNG_TXT : "—"; }
 
 /* ---------- drobné UI ---------- */
 let toastT = null;
@@ -77,6 +78,7 @@ export function toast(msg, kind = "") {
 // modální dialog: vrací element obsahu; close() zavře
 export function modal(html, { wide = false, onClose } = {}) {
   const wrap = document.createElement("div"); wrap.className = "modal-bg";
+  if (document.querySelector(".lb.on")) wrap.style.zIndex = 4600; // okno otevřené z prohlížeče fotek patří nad něj (.lb má 4500)
   wrap.innerHTML = `<div class="modal${wide ? " wide" : ""}" role="dialog" aria-modal="true">${html}</div>`;
   document.body.appendChild(wrap);
   const close = () => { wrap.remove(); document.removeEventListener("keydown", key); onClose && onClose(); };
@@ -84,7 +86,7 @@ export function modal(html, { wide = false, onClose } = {}) {
   document.addEventListener("keydown", key);
   wrap.addEventListener("mousedown", e => { if (e.target === wrap) close(); });
   wrap.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", close));
-  const first = wrap.querySelector("input,select,textarea"); if (first) setTimeout(() => first.focus(), 30);
+  const first = wrap.querySelector("input,select,textarea"); if (first) setTimeout(() => { if (!wrap.contains(document.activeElement)) first.focus(); }, 30); // kdo už píše do jiného pole, tomu zaměření nebrat
   return { el: wrap.firstElementChild, close, wrap };
 }
 export function confirmBox(msg, ok = "Ano", danger = false) {

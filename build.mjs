@@ -22,7 +22,7 @@ async function finish(version) {
   await fs.mkdir(`${OUT}/icons`, { recursive: true });
   for (const f of await fs.readdir("src/icons")) await fs.copyFile(`src/icons/${f}`, `${OUT}/icons/${f}`);
   await fs.writeFile(`${OUT}/manifest.webmanifest`, JSON.stringify({
-    name: "Oskeruše – katalog a sady", short_name: "Oskeruše", lang: "cs", start_url: "./", scope: "./", display: "standalone",
+    name: "Oskeruše – katalog a výsadby", short_name: "Oskeruše", lang: "cs", start_url: "./", scope: "./", display: "standalone",
     background_color: "#f6f3ec", theme_color: "#8a3b1f", description: "Katalog oskeruší Českého středohoří a evidence výsadeb",
     icons: [{ src: "icons/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "icons/icon-512.png", sizes: "512x512", type: "image/png" },
       { src: "icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }],

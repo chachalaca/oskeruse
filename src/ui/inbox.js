@@ -7,13 +7,16 @@ import L from "leaflet";
 import { emptyTree, live, parseCirc, fruitObsFrom, treeObsFrom, PHOTO_KINDS, hav, longName, nextFreeName } from "../core/model.js";
 import { ripeLabel } from "../core/fruit.js";
 import { unzip } from "../core/zip.js";
+import { threatObsFrom, threatOf, LEVELS, staleText } from "../core/threat.js";
+import { threatFields, readThreat } from "./threatform.js";
+import { tripPoints } from "../core/visits.js";
 import { buildPack, derivedId, recordSummary, OBS, obsKind, obsValue, sizesFrom, sizesText, parseSizes, INBOX_DIR, DONE_DIR } from "../core/field.js";
 import { processImage } from "./photos.js";
 import { Tg, TG_FILE, inviteCode, findGroups, newKey, digest } from "../core/tg.js";
 import qrcode from "qrcode-generator";
 
 /* ---------- balíček pro telefony ---------- */
-function packJSON() { const p = buildPack(app.trees, app.folderName); return JSON.stringify(p); }
+function packJSON() { const p = buildPack(app.trees, app.folderName, tripPoints(app.trees)); return JSON.stringify(p); }
 const packCmp = p => JSON.stringify({ ...p, created: undefined, writer: undefined });
 // po změně katalogu (s odstupem, ať se úpravy nasbírají) – do skupiny jen tehdy, když se balíček opravdu liší
 export function schedulePack() { if (app.repo && !app.readOnly) scheduleTgPack(); }
@@ -196,7 +199,7 @@ const treeIdOf = r => r.tree.id || derivedId(r.id, "tree", 10);
 export function isApplied(r) {
   const t = app.byId[treeIdOf(r)]; if (!t) return false;
   const rec = t.rec, ids = new Set([...live(rec.photos).map(p => p.id), ...live(rec.fruitObs).map(o => o.id), ...live(rec.measurements).map(m => m.id), ...live(rec.obs).map(o => o.id)]);
-  const mine = [...r.photos.map((p, i) => derivedId(r.id, "ph" + i)), r.fruit ? derivedId(r.id, "obs") : null, r.circ ? derivedId(r.id, "m") : null, obsKind(r) === "nofruit" ? derivedId(r.id, "nof") : null].filter(Boolean);
+  const mine = [...r.photos.map((p, i) => derivedId(r.id, "ph" + i)), r.fruit ? derivedId(r.id, "obs") : null, r.circ ? derivedId(r.id, "m") : null, obsKind(r) === "nofruit" ? derivedId(r.id, "nof") : null, r.threat ? derivedId(r.id, "thr") : null].filter(Boolean);
   if (mine.length) return mine.every(id => ids.has(id));
   if (obsKind(r) === "pos") return !!(r.pos && rec.lat === r.pos.lat && rec.lon === r.pos.lon);
   return r.tree.new ? true : !!(r.note && (rec.note || "").includes(r.note)) || !!(r.ripe && rec.ripe && rec.ripe.src === "terén:" + r.id);
@@ -227,6 +230,7 @@ async function applyRecord(r, files) {
     if (r.ripe) patch.ripe = { from: r.ripe.from, to: r.ripe.to, src: "terén:" + r.id };
     if (obsKind(r) === "pos" && r.pos && r.pos.lat != null) { patch.lat = r.pos.lat; patch.lon = r.pos.lon; patch.acc = r.pos.acc ?? null; }
     if (obsKind(r) === "nofruit") { const id = derivedId(r.id, "nof"); if (!has(rec.obs, id)) patch.obs = [...live(rec.obs), treeObsFrom({ kind: "nofruit", date, author: who, note: r.note, photo: newPhotos[0]?.id }, id)]; }
+    else if (obsKind(r) === "threat") { const id = derivedId(r.id, "thr"), o = threatObsFrom({ ...r.threat, date, author: who, note: r.note, photo: newPhotos[0]?.id }, id); if (o && !has(rec.obs, id)) patch.obs = [...live(rec.obs), o]; }
     else if (obsKind(r) === "gone") { // strom zanikl: stav + poznámka s datem a autorem
       if (!(rec.status || []).includes("zaniklá")) patch.status = [...(rec.status || []), "zaniklá"];
       const line = `${date}${who ? " " + who : ""}: zaniklý${r.note ? " – " + r.note : ""}`; if (!(rec.note || "").includes(line)) patch.note = [rec.note, line].filter(Boolean).join(" | ");
@@ -301,7 +305,8 @@ function editFields(r) {
   else if (k === "size" || k === "mixed") out.push(inp("width", "Šířka (cm)", f.width, 70), inp("length", "Délka (cm)", f.length, 70), inp("sizeN", "Měřeno plodů", f.sizeN, 70));
   if (k === "sugar" || k === "mixed") out.push(inp("sugar", "Cukernatost (°Bx)", f.sugar, 70));
   if (k === "circ" || k === "mixed") out.push(inp("circ", "Obvod (cm)", r.circ, 140));
-  if (k === "note" || k === "mixed" || k === "gone" || k === "nofruit") out.push(`<label class="in-wide">Poznámka<textarea name="note" rows="2">${esc(r.note || "")}</textarea></label>`);
+  if (k === "threat") out.push(`<div class="in-wide">${threatFields(r.threat)}</div>`);
+  if (k === "note" || k === "mixed" || k === "gone" || k === "nofruit" || k === "threat") out.push(`<label class="in-wide">Poznámka<textarea name="note" rows="2">${esc(r.note || "")}</textarea></label>`);
   return out.join("");
 }
 function editedRecord(r, form) {
@@ -311,6 +316,7 @@ function editedRecord(r, form) {
   const fr = { weightTotal: nm("weightTotal"), weightN: nm("weightN"), width: nm("width"), length: nm("length"), sizeN: nm("sizeN"), sugar: nm("sugar") };
   if (Object.values(fr).some(v => v !== undefined)) { e.fruit = { ...(e.fruit || {}) }; for (const [k, v] of Object.entries(fr)) if (v !== undefined) e.fruit[k] = v; if (Object.values(e.fruit).every(v => v == null)) e.fruit = null; }
   if (g("sizes") !== undefined) { const sz = sizesFrom(parseSizes(g("sizes"))); e.fruit = sz ? { ...(e.fruit || {}), ...sz } : null; }
+  if (obsKind(r) === "threat") { const o = threatObsFrom(readThreat(form)); if (o) e.threat = { health: o.health, ext: o.ext, causes: o.causes }; } // bez hodnocení zůstane původní
   if (g("circ") !== undefined) e.circ = g("circ") || null;
   if (g("note") !== undefined) e.note = g("note") || null;
   return e;
@@ -346,6 +352,7 @@ function compare(r, t) {
     const y = r.at.slice(0, 4), same = t.fobs.filter(o => String(o.date || "").startsWith(y)).length;
     out.txt = `rok ${y} se u stromu započítá jako bez plodů`; if (same) out.warn = `v roce ${y} už jsou u stromu pozorování plodů (${same})`;
   }
+  if (k === "threat" && t) { const T = threatOf(t); out.txt = T.level == null ? "strom zatím není posouzený" : `dosud ${LEVELS[T.level][0]}${T.stale ? ` (${staleText(T)})` : ""}`; }
   if (k === "pos" && r.pos && t) {
     const d = t.has ? hav(r.pos, t) * 1000 : null;
     out.txt = d != null ? `posun ${distTxt(d)} · dosud ${t.acc != null ? "± " + t.acc + " m" : "přesnost neuvedena"}` : "strom zatím nemá polohu";
@@ -535,6 +542,8 @@ export async function renderInbox(el, force = false) {
     const form = host.querySelector(".in-edit"), first = form.querySelector("input,textarea"); first?.focus(); first?.select?.();
     let closed = false;
     const finish = async ok => { if (closed) return; closed = true; if (!ok) return renderInbox(el, true); await run(null, async () => { const e = build(form); if (JSON.stringify(e) !== JSON.stringify(rec.get(it.r.id))) await markState([it.r.id], "upraveno", e); }); };
+    // klik na popisek přepínače nesmí sebrat zaměření (jinak by se úprava hned uložila)
+    form.addEventListener("mousedown", e => { if (!e.target.matches("input,textarea,select")) e.preventDefault(); });
     form.addEventListener("submit", e => { e.preventDefault(); finish(true); });
     form.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); finish(false); } if (e.key === "Enter" && e.target.tagName === "TEXTAREA" && !e.shiftKey) { e.preventDefault(); finish(true); } });
     form.addEventListener("focusout", () => setTimeout(() => { if (!form.contains(document.activeElement)) finish(true); }, 0));

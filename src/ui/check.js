@@ -28,14 +28,14 @@ export function renderCheck() {
   const noGps = app.trees.filter(t => !t.archived && !t.has);
   const section = (title, items, okText) => `<h3>${title}</h3>${items.length ? `<ul>${items.join("")}</ul>` : `<p class="ok">✓ ${okText}</p>`}`;
   $("checkWrap").innerHTML = `<div class="check">
-    <p class="muted" style="font-size:12.5px;margin-top:4px">Složka: <b>${esc(app.folderName)}</b> · ${app.trees.length} souborů stromů · ${app.orchards.length} sadů${app.readOnly ? " · <b>jen pro čtení</b>" : ""}.
+    <p class="muted" style="font-size:12.5px;margin-top:4px">Složka: <b>${esc(app.folderName)}</b> · ${app.trees.length} souborů stromů · ${app.orchards.length} výsadeb${app.readOnly ? " · <b>jen pro čtení</b>" : ""}.
       Konfliktní kopie od Syncthingu se slučují automaticky při načtení; tady zůstávají jen ty, které sloučit nešlo.</p>
     <h3>Ke kontrole z importů${reviewOpen() ? ` (${reviewOpen()})` : ""}</h3><div id="reviewWrap"></div>
     <h3>Polykormon / vícekmen? (${polyCand().length})</h3><div id="polyWrap"></div>
     ${section("Soubory, které nejde načíst", R.errors.map(e => `<li><code>${esc(e.path)}</code> – ${esc(e.msg)}</li>`), "Všechny soubory jsou v pořádku.")}
     ${section("Nesloučené konfliktní kopie", R.conflicts.map(c => `<li><code>${esc(c.dir)}/${esc(c.name)}</code>${app.readOnly ? " (v režimu jen pro čtení se neslučují)" : ""}</li>`), "Žádné konflikty.")}
     ${section("Duplicitní inventární čísla", s.dups.map(([k, a]) => `<li>${esc(k)}: ${a.map(link).join(", ")}</li>`), "Inventární čísla jsou jedinečná.")}
-    ${section("Pozice v sadech s neexistujícím stromem", s.brokenRefs.map(b => `<li>${esc(b.o.name)}, pozice ${esc(b.code)}</li>`), "Všechny pozice odkazují na existující stromy.")}
+    ${section("Pozice ve výsadbách s neexistujícím stromem", s.brokenRefs.map(b => `<li>${esc(b.o.name)}, pozice ${esc(b.code)}</li>`), "Všechny pozice odkazují na existující stromy.")}
     ${section("Upozornění k údajům stromů", warn.slice(0, 200).map(x => `<li>${link(x.t)}: ${x.e.map(e => esc(e.msg)).join(" ")}</li>`), "Bez upozornění.")}
     <h3>Stromy bez GPS (${noGps.length})</h3>${noGps.length ? `<ul>${noGps.map(t => `<li>${link(t)}</li>`).join("")}</ul>` : `<p class="ok">✓ Všechny stromy mají souřadnice.</p>`}
     <h3>Soubory fotografií</h3><div id="phCheck">${photoReport ? photoReport : `<button class="btn" id="phCheckBtn">Zkontrolovat soubory fotek</button> <span class="muted" style="font-size:12.5px">porovná záznamy fotek se soubory ve složce <code>foto/</code></span>`}</div>
