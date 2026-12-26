@@ -124,8 +124,11 @@ test("strom založený v telefonu: vidět, dokud čeká; po zahození / smazán�
   assert.equal(localTreeVisible(r, { created: "2026-12-24T11:00:00Z", pending: [] }, id), false, "zahozen nebo smazán");
 });
 
-test("balíček: odesílá se 15 s po poslední úpravě, při stálých úpravách do 2 minut", () => {
-  assert.equal(packDelay(true, 0, 0), 60000, "po otevření katalogu");
-  assert.equal(packDelay(false, 1000, 1000), 15000); assert.equal(packDelay(false, 1000, 91000), 15000);
-  assert.equal(packDelay(false, 1000, 116000), 5000, "odklad jen do 2 minut od první úpravy"); assert.equal(packDelay(false, 1000, 500000), 0);
+test("balíček: první úprava hned, další 15 s po poslední, při stálých úpravách do 2 minut", () => {
+  const T = 1e6;
+  assert.equal(packDelay(true, 0, 0, T), 60000, "po otevření katalogu");
+  assert.equal(packDelay(false, 0, 0, T), 500, "první úprava"); assert.equal(packDelay(false, 0, T - 15000, T), 500, "první po klidu");
+  assert.equal(packDelay(false, 0, T - 3000, T), 15000, "další krátce po odeslané"); assert.equal(packDelay(false, T - 90000, T - 5000, T), 15000);
+  assert.equal(packDelay(false, T - 30000, T - 20000, T), 15000, "když už něco čeká, neposílá se zvlášť");
+  assert.equal(packDelay(false, T - 115000, T - 1000, T), 5000, "odklad jen do 2 minut od první neodeslané"); assert.equal(packDelay(false, T - 500000, T - 1000, T), 0);
 });

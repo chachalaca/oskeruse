@@ -12,7 +12,7 @@ import { threatFields, readThreat } from "./threatform.js";
 import { tripPoints } from "../core/visits.js";
 import { buildPack, derivedId, recordSummary, OBS, obsKind, obsValue, sizesFrom, sizesText, parseSizes, INBOX_DIR, DONE_DIR } from "../core/field.js";
 import { processImage } from "./photos.js";
-import { Tg, TG_FILE, inviteCode, findGroups, newKey, digest, packDelay } from "../core/tg.js";
+import { Tg, TG_FILE, inviteCode, findGroups, newKey, digest, packDelay, PACK_WAIT } from "../core/tg.js";
 import qrcode from "qrcode-generator";
 
 /* ---------- balíček pro telefony ---------- */
@@ -20,24 +20,25 @@ function packJSON() { const p = buildPack(app.trees, app.folderName, tripPoints(
 const packCmp = p => JSON.stringify({ ...p, created: undefined, writer: undefined });
 // po změně katalogu (s odstupem, ať se úpravy nasbírají) – do skupiny jen tehdy, když se balíček opravdu liší
 export function schedulePack() { if (app.repo && !app.readOnly) scheduleTgPack(); }
-export function resetInbox() { clearTimeout(tgPackTimer); tgPackTimer = null; tgPackSince = 0; loaded.clear(); tgState = { at: null, err: null, warn: [] }; tgPullT = 0; tgPackFirst = true; }
+export function resetInbox() { clearTimeout(tgPackTimer); tgPackTimer = null; tgPackSince = tgPackLast = 0; tgPackLead = false; loaded.clear(); tgState = { at: null, err: null, warn: [] }; tgPullT = 0; tgPackFirst = true; }
 
 /* ---------- Telegram: telefony posílají záznamy a stahují balíček přes soukromou skupinu ---------- */
 // Nastavení (token bota, skupina, šifrovací klíč) je v katalogu – telegram.json, sdílí ho všechny počítače.
 let tgState = { at: null, err: null, warn: [] }, tgPullT = 0, tgBusy = false, tgPackTimer = null;
 async function tgConf() { if (!app.repo) return null; const c = await app.repo.readAux(TG_FILE); return c && c.token && c.chat && c.key ? c : null; }
 const tgClient = c => new Tg(c, { onMigrate: async cfg => { if (!app.readOnly) await app.repo.writeAux(TG_FILE, cfg); } });
-// Balíček se posílá chvíli po poslední úpravě (packDelay v tg.js); když uživatel z katalogu odejde (jiná karta, zavření),
+// První úprava se posílá hned, další chvíli po poslední z nich (packDelay v tg.js); když uživatel z katalogu odejde (jiná karta, zavření),
 // hned. Bez připojení se to zkouší znovu po minutě. Telefon stahuje jen nejnovější verzi (asi 0,4 MB).
-let tgPackFirst = true, tgPackSince = 0, tgPackP = null, tgPackAgain = false;
+let tgPackFirst = true, tgPackSince = 0, tgPackLast = 0, tgPackLead = false, tgPackP = null, tgPackAgain = false;
 function scheduleTgPack() {
-  const now = Date.now(), wait = packDelay(tgPackFirst, tgPackSince ||= now, now); tgPackFirst = false;
-  clearTimeout(tgPackTimer); tgPackTimer = setTimeout(publishTgPack, wait);
+  const now = Date.now(), wait = packDelay(tgPackFirst, tgPackSince, tgPackLast, now); tgPackLast = now; tgPackSince ||= now; tgPackFirst = false;
+  if (tgPackLead) return; // první úprava odchází za okamžik i s touhle
+  tgPackLead = wait === PACK_WAIT.lead; clearTimeout(tgPackTimer); tgPackTimer = setTimeout(publishTgPack, wait);
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && tgPackTimer) publishTgPack(); });
 // najednou běží jen jedno odeslání; změna během něj spustí další
 async function publishTgPack() {
-  clearTimeout(tgPackTimer); tgPackTimer = null; tgPackSince = 0;
+  clearTimeout(tgPackTimer); tgPackTimer = null; tgPackSince = 0; tgPackLead = false;
   if (tgPackP) { tgPackAgain = true; return tgPackP; }
   tgPackP = publishOnce(); try { await tgPackP; } finally { tgPackP = null; }
   if (tgPackAgain) { tgPackAgain = false; return publishTgPack(); }
