@@ -183,10 +183,23 @@ function gpx() {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([x], { type: "application/gpx+xml" })); a.download = `navsteva-${today()}-${nameOf(plans[cur]).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.gpx`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
+// ostatní stromy katalogu (mimo vybraný návrh a seznam): malé šedé body, v popisku je, proč v návrhu nejsou
+function otherText(t, x) {
+  if (skip.has(t.id)) return "vynechaný z návrhů";
+  if (!x) return "návštěva teď nic nedoplní";
+  const p = plans.find(q => q.route.includes(items.indexOf(x)));
+  return `${p ? `v návrhu ${esc(nameOf(p))}` : "mimo návrhy"} · +${plural(ptsOf(x).sum, "bod", "body", "bodů")}<br>${x.tasks.map(k => esc(doing(x, k))).join(", ")}`;
+}
+function drawOthers() {
+  const mine = new Set(plans[cur].route.map(i => items[i].id)), by = new Map(items.map(x => [x.id, x]));
+  pool().filter(t => !mine.has(t.id) && !t.visit && !t.st.includes("zaniklá")).forEach(t => L.circleMarker([t.lat, t.lon], { radius: 4, weight: 1, color: "#fff", fillColor: "#7d776b", fillOpacity: .85, className: "pl-other" })
+    .bindTooltip(() => `<b>${esc(t.short)}</b><br>${otherText(t, by.get(t.id))}`).on("click", () => app.hooks.select(t.id)).addTo(layer));
+}
 function drawMap() {
   if (!map) return; layer.clearLayers(); if (pane === "trips") plans.forEach((p, k) => { const on = k === cur, col = colOf(p);
     L.polygon(areaOf(p), { color: col, weight: on ? 2.5 : 1.5, opacity: on ? 1 : .7, fillColor: col, fillOpacity: on ? .12 : .06, dashArray: on ? null : "5 4" })
       .bindTooltip(`${esc(nameOf(p))}: +${totalOf(p).sum} bodů`, { sticky: true }).on("click", () => { cur = k; draw(); }).addTo(layer); });
+  if (pane === "trips" && plans[cur]) drawOthers();
   listed().filter(t => t.has).forEach(t => L.circleMarker([t.lat, t.lon], { radius: 6, weight: 3, color: "#2b2a25", fillColor: "#fff", fillOpacity: 1, className: "pl-vis" })
     .bindTooltip(`<b>📌 ${esc(t.short)}</b>${t.visit.note ? `<br>${esc(t.visit.note)}` : ""}`).on("click", () => app.hooks.select(t.id)).addTo(layer));
   const p = plans[cur]; if (!p || pane !== "trips") return;
