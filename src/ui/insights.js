@@ -1,11 +1,12 @@
 // Poznatky: analytické přehledy počítané živě z dat katalogu (přepočítají se při každé změně dat i filtru).
 //   1) přírůstek obvodu a odhad stáří   2) obnova hustých oblastí (věková skladba)   3) vliv nadmořské výšky
-//   4) stanoviště: kde oskeruše rostou ve srovnání s okolím   5) vlastnosti plodů z poznámek
+//   4) stanoviště: kde oskeruše rostou ve srovnání s okolím   5) vlastnosti plodů z poznámek   6) na čem závisí objem plodu (insvol.js)
 import { app, $, esc, fmt1, plural, svgEl, ramp, R_ALT, toast } from "./util.js";
 import { setArea, showTab, select, fitAll } from "./catalog.js";
 import { fetchSite } from "../core/site.js";
 import { fruitTraits, fruitScore, TRAITS, RIPE_ORDER, ripeLabel1 } from "../core/fruit.js";
 import { OUTSIDE } from "../core/clusters.js";
+import { renderVolume } from "./insvol.js";
 
 const AX = "#6f6a5e", GRID = "#eee6d6", INK = "#2b2a25";
 const CLS = [["young", "mladé", "#2e8b57"], ["mature", "středně staré", "#d9a441"], ["old", "staré", "#8a3b1f"], ["unknown", "bez měření", "#cfc8b8"], ["gone", "zaniklé", "#8d8a82"]];
@@ -532,7 +533,7 @@ export function renderInsights() {
   for (const d of document.querySelectorAll("#vIns details.ins-sec")) if (d.open) SECTIONS[d.dataset.k](T);
   syncToggleAll();
 }
-const SECTIONS = { growth: renderGrowth, loc: renderLocs, elev: renderElev, site: renderSite, fruit: renderFruit, clim: renderClim };
+const SECTIONS = { growth: renderGrowth, loc: renderLocs, elev: renderElev, site: renderSite, fruit: renderFruit, vol: T => { const use = T.map(growthOf).filter(Boolean).filter(plausible), G = use.length >= 3 ? growthModel(use) : null; renderVolume(T, G && G.age(100) ? g => G.age(g) : null); }, clim: renderClim };
 const secs = () => [...document.querySelectorAll("#vIns details.ins-sec")];
 function syncToggleAll() { $("insToggleAll").textContent = secs().every(d => d.open) ? "Sbalit vše" : "Rozbalit vše"; }
 // při otevření jiné složky načíst srovnávací body znovu

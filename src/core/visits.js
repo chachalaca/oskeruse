@@ -18,7 +18,7 @@ export const TASKS = {
   threat: { label: "Posoudit ohrožení", k: [], min: 2 },
   ptree: { label: "Fotka stromu a stanoviště", k: ["ptree", "site"], min: 2 },
   fruit: { label: "Hmotnost a rozměry plodů", k: ["wt", "sz"], min: 8, s: 1 },
-  pfruit: { label: "Fotka, vlastnosti a chuť plodů", k: ["pfruit", "props", "seeds", "taste", "ripe", "yield"], min: 3, s: 1 },
+  pfruit: { label: "Fotka, semena a chuť plodů", k: ["pfruit", "seeds", "taste", "ripe", "yield"], min: 3, s: 1 },
 };
 // délka návštěvy z posuvníku (1 = krátká, 8 = celodenní) → minuty a kilometry
 export const tripOf = len => ({ budget: len * 60, km: len * 2.5 });
@@ -41,7 +41,7 @@ export function visitGain(t, { date = new Date(), tasks = Object.keys(TASKS), mi
   if (isLost) on.add("exist"); // bez nalezení stromu nejde nic dalšího
   const v = { ...t, rec: { ...t.rec }, photos: [...t.photos], meas: [...t.meas], fobs: [...t.fobs], fp: { ...t.fp } };
   if (on.has("exist")) { v.st = t.st.filter(s => s !== "nenalezena"); v.rec.note = null; }
-  if (on.has("pos")) { v.acc = Math.min(5, t.acc ?? 5); v.photos = v.photos.map(p => ({ ...p, gps: null })); }
+  if (on.has("pos")) { v.acc = Math.min(5, t.acc ?? 5); }
   if (on.has("circ") && before.circ < 1) {
     const last = t.meas[t.meas.length - 1], eq = [...t.meas].reverse().find(m => m.eq)?.eq || 100;
     v.meas.push({ year: Math.max(Y, last?.year || 0), eq, text: String(eq), stems: t.poly === true ? [eq * .7, eq * .7] : [eq] });
@@ -50,7 +50,7 @@ export function visitGain(t, { date = new Date(), tasks = Object.keys(TASKS), mi
   if (on.has("fruit")) v.fobs.push({ date: d, weight: 1, weightN: 10, width: 1, length: 1, sizeN: 10 });
   if (on.has("pfruit")) {
     v.photos.push({ kind: "fruit", date: d }, { kind: "seed", date: d }); v.ripe = t.ripe || { from: 27, to: 28 };
-    v.fp = { ...t.fp, shape: t.fp.shape || "?", colour: (t.fp.colour || []).length ? t.fp.colour : ["?"], taste: t.fp.taste || "?" };
+    v.fp = { ...t.fp, taste: t.fp.taste || "?" };
   }
   const a = Object.fromEntries((scoreFor(v, date)?.parts || []).map(p => [p.k, p.got]));
   // stejné složky jako před návštěvou; započte se jen to, co patří k vybraným pozorováním

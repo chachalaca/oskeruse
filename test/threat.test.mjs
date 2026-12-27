@@ -43,6 +43,7 @@ test("ohrožení: slučování záznamů dvou lidí a záznam z telefonu", () =>
   const b = emptyTree("t1"), A = applyPatch(b, { obs: [O("2026-01-01", 1, 0)] }, "A", "2026-01-01T10:00:00Z").rec, B = applyPatch(b, { obs: [O("2026-02-01", null, 3, ["fell"])] }, "B", "2026-02-01T10:00:00Z").rec;
   const m = live(mergeRecords(A, B).obs); assert.equal(m.length, 2); assert.deepEqual(m.find(o => o.ext === 3).causes, ["fell"]);
   const r = { kind: "threat", threat: { health: 2, ext: null, causes: ["dry"] }, photos: [], tree: { id: "t1" } };
+  assert.equal(obsValue({ kind: "size", fruit: null, photos: [{ kind: "fruit" }] }), "1 foto – rozměry se odečtou z fotky");
   assert.equal(obsKind(r), "threat"); assert.equal(obsValue(r), "zdraví 2 – střední (prosychání)");
 });
 

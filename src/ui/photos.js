@@ -1,5 +1,5 @@
 import { app, $, esc, toast, confirmBox, modal } from "./util.js";
-import { photoChecker } from "../core/photocheck.js";
+import { photoChecker, photoFar } from "../core/photocheck.js";
 import { newId, live, PHOTO_KINDS, nextKind, isTreePhoto, mainPhotoOf } from "../core/model.js";
 
 /* ---------- načítání obrázků ze složky ---------- */
@@ -20,6 +20,8 @@ export function hydrate(root) {
 }
 
 /* ---------- galerie v detailu stromu ---------- */
+const farTxt = (rec, p) => { const d = photoFar(rec, p); return d == null ? "" : `${d < 1000 ? Math.round(d) + " m" : (d / 1000).toFixed(1).replace(".", ",") + " km"} od polohy`; };
+const FAR_TIP = "Podle GPS byla fotka pořízená daleko od zapsané polohy stromu. Špatně může být poloha ve fotce, poloha stromu, nebo fotka patří jinému stromu.";
 const count = n => n === 1 ? "1 foto" : n < 5 ? `${n} fotky` : `${n} fotek`;
 export function photoSection(t) {
   const p = { tree: t.photos.filter(x => x.kind !== "fruit" && x.kind !== "seed"), fruit: t.photos.filter(x => x.kind === "fruit"), seed: t.photos.filter(x => x.kind === "seed") };
@@ -28,7 +30,7 @@ export function photoSection(t) {
     const a = p[k];
     if (!a.length) return `<div class="gal-h"><b>${PHOTO_KINDS[k]}</b><span>bez fotografie</span></div>`;
     return `<div class="gal-h"><b>${PHOTO_KINDS[k]}</b><span>${count(a.length)}</span></div>
-      <div class="gal ${a.length === 1 ? "one" : a.length === 2 ? "two" : ""}">${a.map(x => `<button data-ph="${x.id}" title="${esc([x === main ? "Hlavní fotka" : "", x.caption].filter(Boolean).join(" – "))}"${x === main ? ` class="main"` : ""}><img data-photo="${esc(a.length === 1 ? x.file : x.thumb || x.file)}" alt="${PHOTO_KINDS[k]}${x.caption ? " – " + esc(x.caption) : ""}" loading="lazy"></button>`).join("")}</div>`;
+      <div class="gal ${a.length === 1 ? "one" : a.length === 2 ? "two" : ""}">${a.map(x => `<button data-ph="${x.id}" title="${esc([x === main ? "Hlavní fotka" : "", x.caption].filter(Boolean).join(" – "))}"${x === main ? ` class="main"` : ""}><img data-photo="${esc(a.length === 1 ? x.file : x.thumb || x.file)}" alt="${PHOTO_KINDS[k]}${x.caption ? " – " + esc(x.caption) : ""}" loading="lazy">${farTxt(t.rec, x) ? `<span class="ph-far" title="${FAR_TIP}">${farTxt(t.rec, x)}</span>` : ""}</button>`).join("")}</div>`;
   };
   const drop = app.readOnly ? "" : `<div class="dropzone" id="phDrop">Přetáhněte sem fotky nebo <label>vyberte soubory<input type="file" id="phInput" accept="image/*" multiple hidden></label> · přidat jako
      <select id="phKind" style="font:inherit;font-size:12px;padding:1px 4px;border:1px solid var(--line);border-radius:5px"><option value="tree">strom</option><option value="fruit">plody</option><option value="seed">semena</option></select><div id="phProg" class="muted"></div></div>`;
@@ -141,9 +143,10 @@ function showLb() {
   const extra = x.caption && !(t.short + " " + t.name).toLowerCase().includes(x.caption.replace(/´/g, "").toLowerCase()) ? ` – ${esc(x.caption)}` : "";
   const nTree = lb.list.filter(isTreePhoto).length, isMain = nTree > 1 && mainPhotoOf(t.rec)?.id === x.id;
   $("lbCap").innerHTML = `<span><b>${PHOTO_KINDS[x.kind] || "Foto"}</b> · ${esc(t.invLbl)} ${esc(t.short)}${extra}${x.date ? ` · ${/^\d{4}$/.test(x.date) ? x.date : new Date(x.date).toLocaleDateString("cs-CZ")}` : ""}${x.author ? ` · ${esc(x.author)}` : ""}</span><span class="n">${lb.i + 1} / ${lb.list.length}</span>
-    ${isMain ? `<span class="lb-main" title="Velká fotka v Přehledu">★ hlavní fotka</span>` : ""}${app.readOnly ? "" : `${nTree > 1 && isTreePhoto(x) && !isMain ? `<button class="btn" id="lbMain" title="Zobrazí se velká v Přehledu">☆ nastavit jako hlavní</button>` : ""}<button class="btn" id="lbKind">změnit na ${PHOTO_KINDS[nextKind(x.kind)].toLowerCase()}</button><button class="btn" id="lbCaption">popis</button><button class="btn" id="lbMove">přesunout…</button><button class="btn" id="lbDel">smazat</button>`}`;
+    ${farTxt(t.rec, x) ? `<span class="ph-far" title="${FAR_TIP}">vyfoceno ${farTxt(t.rec, x)} stromu</span>` : ""}${isMain ? `<span class="lb-main" title="Velká fotka v Přehledu">★ hlavní fotka</span>` : ""}${app.readOnly ? "" : `${nTree > 1 && isTreePhoto(x) && !isMain ? `<button class="btn" id="lbMain" title="Zobrazí se velká v Přehledu">☆ nastavit jako hlavní</button>` : ""}${x.kind === "fruit" ? `<button class="btn" id="lbSize" title="Rozměry plodů z fotky s pravítkem, krok za krokem">📐 změřit plody</button>` : ""}<button class="btn" id="lbKind">změnit na ${PHOTO_KINDS[nextKind(x.kind)].toLowerCase()}</button><button class="btn" id="lbCaption">popis</button><button class="btn" id="lbMove">přesunout…</button><button class="btn" id="lbDel">smazat</button>`}`;
   $("lbPrev").style.display = $("lbNext").style.display = lb.list.length > 1 ? "" : "none";
   $("lbMain")?.addEventListener("click", async () => { if (await app.hooks.saveTree(lb.tree, () => ({ mainPhoto: x.id }))) reopen(x.id); });
+  $("lbSize")?.addEventListener("click", () => app.hooks.measureFruits(lb.tree, x.id));
   $("lbKind")?.addEventListener("click", () => updatePhoto(x.id, { kind: nextKind(x.kind) }));
   $("lbCaption")?.addEventListener("click", () => { const c = prompt("Popis fotografie:", x.caption || ""); if (c !== null) updatePhoto(x.id, { caption: c.trim() || null }); });
   $("lbDel")?.addEventListener("click", async () => {

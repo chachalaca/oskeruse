@@ -12,6 +12,12 @@ const alike = (b, words) => b.split(" ").filter(w => w.length >= 4).every(w => w
 const has = (txt, w) => !!w && ` ${txt} `.includes(` ${w} `);
 const dist = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2; return 12742000 * Math.asin(Math.sqrt(x)); };
 
+// fotka stromu vyfocená daleko od jeho zapsané polohy → vzdálenost v metrech, jinak null (upozornění u fotky; chybná může být poloha stromu i GPS fotky)
+export const WARN_M = 50;
+export function photoFar(rec, p) {
+  if (!isTreePhoto(p) || p.checked || p.gps?.lat == null || rec.lat == null) return null;
+  const d = dist(rec, p.gps); return d > WARN_M ? d : null;
+}
 // trees: záznamy stromů → funkce (strom, fotka) → { trees: [id navržených stromů], why } | null
 export function photoChecker(trees) {
   const T = trees.filter(r => !r.archived && r.short).map(r => ({ id: r.id, lat: r.lat, lon: r.lon, ...split(r.short) }));

@@ -1,6 +1,6 @@
 import { youngBare, YOUNG_TXT } from "../core/threat.js";
 import { live, circText, parseHabitat } from "../core/model.js";
-import { ripeLabel, ripeToK } from "../core/fruit.js";
+import { ripeLabel, ripeToK, withMeasured, measuredShape, autoSummary, sizeCategory } from "../core/fruit.js";
 
 // sdílený stav aplikace
 export const app = {
@@ -22,6 +22,7 @@ export const scoreColor = sc => ramp(R_SCORE, sc / 100);
 export const R_OBV = [[255, 247, 188], [254, 196, 79], [236, 112, 20], [153, 52, 4], [90, 30, 4]];
 export const R_ALT = [[255, 237, 160], [161, 218, 180], [65, 182, 196], [34, 94, 168], [12, 44, 132]];
 export const R_YEAR = [[237, 248, 233], [161, 217, 155], [65, 171, 93], [0, 90, 50]];
+export const R_VOL = [[252, 197, 192], [247, 104, 161], [197, 27, 138], [122, 1, 119], [60, 0, 90]], VOL_MIN = 4, VOL_MAX = 16; // objem plodu (cm³); růžovofialová se neplete s šedou „bez údaje“
 export const OBV_MAX = 320, NODATA = "#d6d0c4";
 export const TYP_GROUPS = [["L", "L – lesní", "#2e8b57"], ["S", "S – solitéra", "#e0861a"], ["E", "E – ekotonový (okraj lesa, remízek)", "#3060c8"], ["V", "V – výstavek v lese", "#7a4fc0"], ["", "neuvedeno", "#cfc8b8"]];
 export const TYP_COL = Object.fromEntries(TYP_GROUPS.map(g => [g[0], g[2]]));
@@ -57,10 +58,15 @@ export function derive(rec) {
   t.cat = CATS.find(c => c[0] && (t.st.includes(c[0]) || (c[0] === "zaniklá" && t.st.includes("nenalezena"))))?.[0] || "";
   t.fp = rec.fruit || {}; t.ripeK = ripeToK(t.ripe); t.tg = typGroup(t.typ); t.hab = parseHabitat(t.typ); t.poly = rec.poly ?? (t.hab && t.hab.poly ? true : null);
   t.photos = live(rec.photos);
-  t.fobs = live(rec.fruitObs).slice().sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+  t.fobs = live(rec.fruitObs).map(withMeasured).sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+  t.sizeCat = sizeCategory(t.fobs); // { cat: malé/střední/velké, by, m, n } nebo null
+  t.mshape = measuredShape(t.fobs); if (t.mshape) t.fp = { ...t.fp, shape: t.mshape }; // ručně zadaný tvar platí, jen když není nic změřeno
   // souhrn přes všechna pozorování (vážený počtem plodů)
   const wavg = (k, n, n1) => { const xs = t.fobs.filter(o => o[k] != null), c = o => o[n1] || o[n] || 1, s = xs.reduce((a, o) => a + c(o), 0); return s ? xs.reduce((a, o) => a + o[k] * c(o), 0) / s : null; };
   t.fruitW = wavg("weight", "weightN"); t.fruitSugar = wavg("sugar", "_"); t.fruitWidth = wavg("width", "sizeN"); t.fruitLen = wavg("length", "sizeN", "lengthN");
+  // průměry z plodů změřených z fotek (stejné jako v detailu): šířky u stopky a u kalichu (cm), protažení a zúžení
+  const dims = autoSummary({ fruits: t.fobs.flatMap(o => o.auto?.fruits || []) });
+  t.fruitWs = dims?.ws.m ?? null; t.fruitWc = dims?.wc.m ?? null; t.fruitTaper = dims?.taper.m ?? null; t.fruitElong = dims?.elong.m ?? (t.fruitLen && t.fruitWidth ? t.fruitLen / t.fruitWidth : null);
   // hledá se i v dlouhém názvu (nezobrazuje se), doplňujícím názvu a dřívějších názvech
   t.search = [t.invLbl, t.short, t.name, t.sub, ...t.former, t.note, t.area].filter(Boolean).join(" ").toLowerCase();
   t.searchN = t.search.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); // hledání bez ohledu na diakritiku
@@ -97,3 +103,11 @@ export function confirmBox(msg, ok = "Ano", danger = false) {
 }
 export const NS = "http://www.w3.org/2000/svg";
 export function svgEl(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) if (attrs[k] != null) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+// Percentil hodnoty stromu mezi všemi stromy katalogu, které údaj mají (včetně tohoto; stejné hodnoty se půlí). get(strom) → číslo nebo null; málo stromů → null
+export function percentile(t, get) {
+  const v = get(t); if (v == null) return null; let n = 1, less = 0, eq = 1;
+  for (const x of app.trees) { if (x.archived || x.id === t.id) continue; const y = get(x); if (y == null) continue; n++; if (y < v) less++; else if (y === v) eq++; }
+  return n < 10 ? null : { p: Math.min(99, Math.max(1, Math.round((less + eq / 2) / n * 100))), n };
+}
+export const pctTitle = c => `Percentil mezi ${c.n} stromy katalogu, které tento údaj mají: 50 = uprostřed, čím blíž 100, tím vyšší hodnota než u ostatních`;
+export const pctHtml = c => c ? `<span class="sc-pct" title="${pctTitle(c)}"><b>${c.p}.</b> percentil</span>` : "";

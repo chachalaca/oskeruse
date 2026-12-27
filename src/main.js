@@ -6,7 +6,7 @@ import { app, $, esc, derive, toast, modal } from "./ui/util.js";
 import { Repo } from "./core/repo.js";
 import { kv, idbCache } from "./core/idb.js";
 import { dirFromFileList } from "./core/filelist-dir.js";
-import { initCatalog, refreshCatalog, renderDetail, renderCurrentTab, select, fitAll, initFilterState } from "./ui/catalog.js";
+import { initCatalog, refreshCatalog, renderDetail, renderCurrentTab, select, fitAll, initFilterState, refreshCompare } from "./ui/catalog.js";
 import { initLightbox, forgetPhotoURLs } from "./ui/photos.js";
 import { openTreeForm, markGone } from "./ui/edit.js";
 import { initOrchards, refreshOrchardOptions } from "./ui/orchard.js";
@@ -14,6 +14,7 @@ import { initCheck, updateBadge } from "./ui/check.js";
 import { resetReview } from "./ui/review.js";
 import { schedulePack, resetInbox } from "./ui/inbox.js";
 import { registerSW } from "./ui/swreg.js";
+import { initFruitCat, updateFruitCats, catLeft } from "./ui/fruitcat.js";
 import { initPlan } from "./ui/plan.js";
 import { initInsights, resetInsightsData } from "./ui/insights.js";
 
@@ -30,8 +31,9 @@ function rebuild(changed, opts = {}) {
   refreshCatalog(); refreshOrchardOptions(); updateBadge();
   if (app.sel && !app.byId[app.sel]) select(null);
   else if (app.sel && !opts.keepDetail && (!changed || changed.has(app.sel))) { const s = $("detail").scrollTop; renderDetail(); $("detail").scrollTop = s; }
+  else if (app.sel) refreshCompare();
   renderCurrentTab();
-  schedulePack();
+  schedulePack(); updateFruitCats();
 }
 app.hooks.dataChanged = (changed, opts) => rebuild(changed, opts);
 
@@ -47,7 +49,7 @@ async function rescan(reason) {
     }
     lastScan = new Date();
     if (changed.size || removed.size) { rebuild(new Set([...changed, ...removed])); if (reason !== "start") toast(`Načteny změny ze složky: ${changed.size + removed.size} ${changed.size + removed.size === 1 ? "záznam" : "záznamů"}.`); }
-    else updateBadge();
+    else { updateBadge(); updateFruitCats(); }
     setSync(app.repo.errors.length ? "err" : app.readOnly ? "ro" : "", syncText());
   } catch (e) {
     console.error(e);
@@ -89,6 +91,7 @@ async function openFolder(handle, { readOnly = false } = {}) {
   if (!cached || merged || res.changed.size || res.removed.size) rebuild(cached ? new Set([...res.changed, ...res.removed]) : null); else updateBadge();
   hideWelcome(); if (!cached) startView(); perf("hotovo");
   setSync(repo.errors.length ? "err" : readOnly ? "ro" : "", syncText());
+  initFruitCat(repo, (readOnly ? "ro:" : "") + handle.name);
   if (repo.errors.length) toast(`${repo.errors.length} souborů nejde načíst – viz Kontrola dat.`, "err");
   clearInterval(polling);
   if (!readOnly) polling = setInterval(() => document.visibilityState === "visible" && rescan(), POLL_MS);
@@ -156,7 +159,7 @@ function openSettings() {
     <div class="mbody"><form class="form" id="sf">
       <label class="full">Vaše jméno<input name="user" value="${esc(app.user)}"></label>
       <div class="full" style="font-size:13px">Složka katalogu: <b>${esc(app.folderName)}</b>${app.readOnly ? " (jen pro čtení)" : ""}<br>
-        <span class="muted">${app.trees.length} stromů, ${app.orchards.length} výsadeb${lastScan ? ` · zkontrolováno ${lastScan.toLocaleTimeString("cs-CZ")}` : ""}</span></div>
+        <span class="muted">${app.trees.length} stromů, ${app.orchards.length} výsadeb${lastScan ? ` · zkontrolováno ${lastScan.toLocaleTimeString("cs-CZ")}` : ""}${catLeft() ? `<br>Kategorie vybarvení se počítá z fotek, zbývá ${catLeft()}.` : ""}</span></div>
       <div class="full" style="display:flex;gap:8px;flex-wrap:wrap">${FS ? `<button type="button" class="btn" id="sPick">Otevřít jinou složku…</button>` : ""}<button type="button" class="btn" id="sRescan">Zkontrolovat změny</button><button type="button" class="btn" id="sCache">Načíst vše znovu</button></div>
       <p class="full muted" style="font-size:12px;margin:0">Aplikaci lze nainstalovat (v Chrome/Edge ikona v adresním řádku nebo menu → Nainstalovat). Pak běží ve vlastním okně a funguje i bez internetu – kromě mapových podkladů a stanovištních údajů. Verze ${esc(VERSION)}.</p>
     </form></div><div class="mfoot"><button class="btn" data-close>Zavřít</button><button class="btn primary" id="sSave">Uložit</button></div>`);

@@ -9,7 +9,7 @@ import { kv } from "../core/idb.js";
 import { visitDone, hav, newId, parseCirc, nextFreeName } from "../core/model.js";
 import { kuAt } from "../core/site.js";
 import { zipFiles } from "../core/zip.js";
-import { OBS, OBS_ACTIONS, obsKind, obsValue, derivedId, sizesFrom, localTreeVisible } from "../core/field.js";
+import { SIZE_HOW, OBS, OBS_ACTIONS, obsKind, obsValue, derivedId, localTreeVisible } from "../core/field.js";
 import { processImage } from "./photos.js";
 import { threatObsFrom } from "../core/threat.js";
 import { threatFields, readThreat } from "./threatform.js";
@@ -394,16 +394,14 @@ function renderTree() {
   bindDel();
 }
 const num = v => v === "" || v == null ? null : +String(v).replace(",", ".");
-const sizeRow = n => `<div class="fd-grid fd-size"><label>${n}. plod – šířka (cm)<input name="w" inputmode="decimal"></label><label>délka (cm)<input name="l" inputmode="decimal"></label></div>`;
 // jak vybrat plody, aby průměr vypovídal o stromu
-const sampleHTML = k => `<div class="fd-card fd-how"><b>Jak na to</b><ol><li>Vezměte asi 20 plodů (aspoň 10) <b>tak, jak přijdou pod ruku</b> – ne ty nejhezčí.</li><li>Jen zralé, ne scvrklé ani nahnilé.</li>
-  ${k === "weight" ? "<li>Zvažte je <b>všechny najednou</b> a zadejte celkovou hmotnost a počet.</li>" : "<li>Při focení je položte <b>na bok</b>, vedle pravítko, a foťte kolmo shora.</li><li>Pokud můžete, plody i zvažte – hmotnost vypovídá o velikosti nejlépe.</li>"}</ol></div>`;
+const sampleHTML = () => `<div class="fd-card fd-how"><b>Jak na to</b><ol><li>Vezměte asi 20 plodů (aspoň 10) <b>tak, jak přijdou pod ruku</b> – ne ty nejhezčí.</li><li>Jen zralé, ne scvrklé ani nahnilé.</li>
+  <li>Zvažte je <b>všechny najednou</b> a zadejte celkovou hmotnost a počet.</li></ol></div>`;
 function fieldsHTML(k) {
   switch (k) {
     case "circ": return `<label>Obvod kmene (cm)<input name="circ" required placeholder="170 · 105+97 · do 20" autocomplete="off"></label><p class="muted fd-hint">Ve výšce 1,3 m; u vícekmene obvody jednotlivých kmenů oddělte +.</p>`;
-    case "weight": return `<div class="fd-grid"><label>Hmotnost plodů (g)<input name="weightTotal" inputmode="decimal" required></label><label>Počet vážených plodů<input name="weightN" inputmode="numeric" value="10"></label></div>${sampleHTML("weight")}`;
-    case "size": return `<div id="fdSizes">${sizeRow(1)}</div><button type="button" class="btn fd-btn" id="fdSizeAdd">+ Další plod</button>
-      <p class="muted fd-hint">Každý plod zvlášť: šířka = menší rozměr, délka = od stopky ke kalichu (stačí jeden z nich). Uloží se průměr a rozptyl mezi plody.</p>${sampleHTML("size")}`;
+    case "weight": return `<div class="fd-grid"><label>Hmotnost plodů (g)<input name="weightTotal" inputmode="decimal" required></label><label>Počet vážených plodů<input name="weightN" inputmode="numeric" value="10"></label></div>${sampleHTML()}`;
+    case "size": return `<div class="fd-card fd-how"><b>Stačí vyfotit plody s pravítkem</b>${SIZE_HOW}</div>`;
     case "gone": return `<p class="muted fd-hint">Strom se na počítači označí jako <b>zaniklý</b> (zůstane v katalogu).</p><label>Komentář (nepovinný)<textarea name="note" rows="3" placeholder="např. pokácen, vyvrácen, na místě jen pařez"></textarea></label>`;
     case "nofruit": return `<p class="muted fd-hint">Strom letos <b>nemá plody</b> (nebo jen ojediněle). </p><label>Komentář (nepovinný)<textarea name="note" rows="3" placeholder="např. jen pár plodů, opadaly, po mrazu"></textarea></label>`;
     case "threat": return `<p class="muted fd-hint">Vyberte zdravotní stav. Vnější rizika změňte, jen když nějaké vidíte; při posuzování z fotky nebo po paměti zvolte „neposouzeno“.</p>${threatFields()}<label>Komentář (nepovinný)<textarea name="note" rows="3" placeholder="např. vlastník chce kácet, čerstvě zlomená větev"></textarea></label>`;
@@ -427,7 +425,6 @@ function renderAdd() {
   draftPhotos = [];
   if (k === "pos") { FIXES = []; addFix(); }
   if (o.photo) bindPhotos();
-  $("fdSizeAdd")?.addEventListener("click", () => { const box = $("fdSizes"); box.insertAdjacentHTML("beforeend", sizeRow(box.children.length + 1)); box.lastElementChild.querySelector("input").focus(); });
   $("fdForm").addEventListener("submit", async e => { e.preventDefault();
     let extra = {};
     if (k === "pos") { const f = refinedFix(); if (!f) return bad("Poloha zatím není zjištěná."); extra = { pos: { lat: +f.lat.toFixed(7), lon: +f.lon.toFixed(7), acc: f.acc, n: f.n } }; }
@@ -462,7 +459,6 @@ async function saveObs(k, form, tree, extra = {}) {
   const fd = new FormData(form), o = OBS[k];
   let fruit = null, circ = null, note = null;
   if (k === "weight") { const wt = num(fd.get("weightTotal")); if (!(wt > 0)) return bad("Vyplňte hmotnost."); fruit = { weightTotal: wt, weightN: num(fd.get("weightN")) || 1 }; }
-  if (k === "size") { const ws = fd.getAll("w").map(num), ls = fd.getAll("l").map(num); fruit = sizesFrom(ws.map((w, i) => [w, ls[i]])); if (!fruit) return bad("Vyplňte šířku nebo délku aspoň jednoho plodu."); }
   if (k === "sugar") { const s = num(fd.get("sugar")); if (!(s > 0 && s < 50)) return bad("Cukernatost je v °Bx (obvykle 10–30)."); fruit = { sugar: s }; }
   if (k === "circ") { circ = String(fd.get("circ") || "").trim(); if (!circ) return bad("Vyplňte obvod."); }
   if (k === "note") { note = String(fd.get("note") || "").trim(); if (!note) return bad("Poznámka je prázdná."); }

@@ -3,9 +3,18 @@
 // aby mapa v terénu fungovala i bez signálu (nejvýš TILE_MAX dlaždic, nejstarší se vyřazují).
 const VERSION = "__VERSION__";
 const CACHE = "oskeruse-" + VERSION;
-const FILES = __FILES__;
-self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))));
-self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("oskeruse-") && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+// Terénní aplikace (teren/) se ukládá vždy, katalog jen tam, kde se používá: telefon by jinak s každou verzí zbytečně stahoval i celý katalog
+// s modely pro měření plodů. Použití katalogu = je právě otevřený, nebo už tu otevřený byl (značka v mezipaměti USED, přežije aktualizaci).
+const FIELD = __FIELD__, CATALOG = __CATALOG__, USED = "osk-katalog";
+const ROOT = new URL("./", self.location).pathname, isCatalog = url => [ROOT, ROOT + "index.html"].includes(new URL(url).pathname);
+const catalogUsed = async () => await caches.has(USED) || (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).some(w => isCatalog(w.url));
+async function addCatalog() { const c = await caches.open(CACHE); await caches.open(USED); if (!await c.match("app.js")) await c.addAll(CATALOG); }
+self.addEventListener("install", e => e.waitUntil((async () => { await (await caches.open(CACHE)).addAll(FIELD); if (await catalogUsed()) await addCatalog(); })()));
+self.addEventListener("activate", e => e.waitUntil((async () => {
+  if (await catalogUsed()) await addCatalog().catch(() => {}); // katalog otevřený až po instalaci této verze; bez signálu se doplní při příštím otevření
+  for (const k of await caches.keys()) if (k.startsWith("oskeruse-") && k !== CACHE) await caches.delete(k);
+  await self.clients.claim();
+})()));
 self.addEventListener("message", e => { if (e.data === "skipWaiting") self.skipWaiting(); });
 const TILES = "osk-dlazdice", TILE_MAX = 6000; let tilePuts = 0;
 async function tile(req) {
@@ -24,6 +33,7 @@ self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || u.origin !== location.origin) return;
   // teren bez lomítka → teren/ (jinak by stránka načetla app.js katalogu)
   if (e.request.mode === "navigate" && /\/teren$/.test(u.pathname)) return e.respondWith(Response.redirect(u.origin + u.pathname + "/" + u.search + u.hash, 301));
+  if (e.request.mode === "navigate" && isCatalog(u)) e.waitUntil(addCatalog().catch(() => {}));
   e.respondWith(caches.open(CACHE).then(async c => {
     const nav = e.request.mode === "navigate" ? (/\/teren(\/|$)/.test(u.pathname) ? "teren/index.html" : "index.html") : null;
     const hit = await c.match(e.request, { ignoreSearch: true }) || (nav ? await c.match(nav) : null);

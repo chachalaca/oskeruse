@@ -3,7 +3,9 @@
 import { app, $, esc, fmt1, plural, modal, toast, TYP_GROUPS } from "./util.js";
 import { OUTSIDE } from "../core/clusters.js";
 import { siteKey, soilRank } from "../core/site.js";
-import { ripeOptions, ripeLabel1, FRUIT_PROPS } from "../core/fruit.js";
+import { ripeOptions, ripeLabel1, FRUIT_PROPS, poolVolume } from "../core/fruit.js";
+import { CATEGORIES } from "../core/category-model.js";
+import { catName, catLeft, colourVal, lentVal, SCALES } from "./fruitcat.js";
 import { ageClass } from "./insights.js";
 import { norm } from "./search.js";
 import { hav } from "../core/model.js";
@@ -20,11 +22,38 @@ const ASP = ["S", "SV", "V", "JV", "J", "JZ", "Z", "SZ"];
 const days = iso => iso ? (Date.now() - Date.parse(iso)) / 864e5 : Infinity;
 const RIPE = ripeOptions();
 
-// [klíč, popis, skupina, druh, hodnota stromu, volby/jednotka, nápověda]
+// ---------- dopočítané hodnoty ----------
+// sousedé: vzdálenost k nejbližší jiné oskeruši a počet do 1 km (km vzdušnou čarou); jen stromy s GPS, bez zaniklých a vyřazených. Přepočte se, když se změní katalog (app.trees je pak nové pole).
+let nbOf = null, nb = null;
+const standing = t => t.has && !t.archived && !t.st.includes("zaniklá");
+function neighbours(t) {
+  if (nbOf !== app.trees) {
+    nbOf = app.trees; nb = new Map(); const G = app.trees.filter(standing); G.forEach(x => nb.set(x, { d: Infinity, n: 0 }));
+    for (let i = 0; i < G.length; i++) for (let j = i + 1; j < G.length; j++) { const d = hav(G[i], G[j]), a = nb.get(G[i]), b = nb.get(G[j]); if (d < a.d) a.d = d; if (d < b.d) b.d = d; if (d <= 1) { a.n++; b.n++; } }
+  }
+  return nb.get(t) || null;
+}
+const DIST = [["a", "do 50 m", .05], ["b", "50–200 m", .2], ["c", "200 m – 1 km", 1], ["d", "1–3 km", 3], ["e", "přes 3 km", Infinity]];
+// čím strom vyniká: horní desetina stromů, které údaj mají (od 10 stromů); vybarvení a lenticely se dopočítávají z fotek, proto závisí i na počtu zbývajících
+const TOP = [["w", "hmotnost", t => t.fruitW], ["v", "objem", t => poolVolume(t.fobs)?.m], ["s", "cukernatost", t => t.fruitSugar], ["e", "protáhlost", t => t.fruitElong], ["c", "vybarvení", t => colourVal(t)?.m], ["l", "lenticely", t => lentVal(t)?.m]];
+let topOf = null, topLeft = null, topSet = null;
+function topIn(t) {
+  if (topOf !== app.trees || topLeft !== catLeft()) {
+    topOf = app.trees; topLeft = catLeft(); topSet = new Map();
+    for (const [k, , get] of TOP) { const X = app.trees.filter(x => !x.archived).map(x => [x, get(x)]).filter(x => x[1] != null).sort((a, b) => b[1] - a[1]); if (X.length < 10) continue;
+      const lim = X[Math.floor(X.length / 10) - 1][1]; X.filter(x => x[1] >= lim).forEach(([x]) => topSet.set(x, [...(topSet.get(x) || []), k])); }
+  }
+  return topSet.get(t) || null;
+}
+// co stromu úplně chybí, podle složek Úplnosti údajů s nulou bodů
+const MISSING = [["circ", "obvod"], ["ptree", "fotka stromu"], ["pfruit", "fotka plodů"], ["wt", "vážení plodů"], ["sz", "rozměry plodů"], ["seeds", "semena"], ["taste", "chuť plodů"], ["ripe", "doba zrání"]];
+
+// [klíč, popis, skupina, druh, hodnota stromu, volby/jednotka, nápověda, nejmenší krok posuvníku]
 // multi: get vrací klíč volby nebo pole klíčů; volby = funkce (stromy) → [[klíč, popis]] nebo pevný seznam
 // rok z data ("2025", "2025-09-20", ISO) – 0, když chybí
 const yr = d => (d && +String(d).slice(0, 4)) || 0;
 const phK = (t, k) => t.photos.filter(p => k === "tree" ? p.kind !== "fruit" && p.kind !== "seed" : p.kind === k);
+const r2 = v => v == null ? null : Math.round(v * 100) / 100; // poměry se filtrují tak, jak se zobrazují
 const C = [
   ["zone", "Hustá oblast", "Kde", "multi", t => t.zone, ts => opts(ts, t => t.zone, z => z === OUTSIDE ? "~" : z)],
   ["place", "Místo (pole Lokalita)", "Kde", "multi", t => t.area, ts => opts(ts, t => t.area)],
@@ -33,6 +62,8 @@ const C = [
   ["acc", "Přesnost GPS", "Kde", "range", t => t.acc, "m", "± metrů"],
   ["view", "Jen v zobrazené části mapy", "Kde", "bool", t => { const b = app.hooks.mapBounds?.(); return !!(b && t.has && b.contains([t.lat, t.lon])); }, null, "Mění se s posunem mapy"],
   ["near", "Blízko stromu", "Kde", "near", null, null, "Strom z katalogu (inv. č. nebo název, jen stromy s GPS) a vzdálenost v km"],
+  ["nbd", "Vzdálenost k nejbližší oskeruši", "Kde", "multi", t => { const n = neighbours(t); return n && n.d < Infinity ? DIST.find(x => n.d <= x[2])[0] : null; }, DIST.map(([k, l]) => [k, l]), "Vzdušnou čarou k nejbližšímu jinému stromu katalogu s GPS, bez zaniklých a vyřazených"],
+  ["nbn", "Počet oskeruší do 1 km", "Kde", "range", t => neighbours(t)?.n ?? null, "", "Jiné stromy katalogu s GPS vzdušnou čarou do 1 km, bez zaniklých a vyřazených; 0 = osamocený strom"],
   ["obv", "Obvod kmene", "Strom", "range", t => t.obv, "cm"],
   ["h", "Výška stromu", "Strom", "range", t => t.h, "m"],
   ["kor", "Nasazení koruny", "Strom", "range", t => t.kor, "m"],
@@ -52,10 +83,18 @@ const C = [
   ["fw", "Hmotnost plodu", "Plody", "range", t => t.fruitW, "g"],
   ["fwid", "Šířka plodu", "Plody", "range", t => t.fruitWidth, "cm"],
   ["flen", "Délka plodu", "Plody", "range", t => t.fruitLen, "cm"],
+  ["fws", "Šířka plodu u stopky", "Plody", "range", t => t.fruitWs, "cm", "Ve čtvrtině délky od stopky; jen plody změřené z fotky"],
+  ["fwc", "Šířka plodu u kalichu", "Plody", "range", t => t.fruitWc, "cm", "Ve čtvrtině délky od kalichu; jen plody změřené z fotky"],
+  ["felong", "Protažení plodu", "Plody", "range", t => r2(t.fruitElong), "", "Délka ÷ šířka; 1 = stejně dlouhý jako široký, víc = protáhlý", .01],
+  ["ftaper", "Zúžení plodu", "Plody", "range", t => r2(t.fruitTaper), "", "Šířka u stopky ÷ šířka u kalichu; pod 1 = ke stopce užší; jen plody změřené z fotky", .01],
+  ["fvol", "Objem plodu (odhad)", "Plody", "range", t => poolVolume(t.fobs)?.m, "cm³", "Obrys plodu otočený kolem osy stopka–kalich; kde je jen šířka a délka, jako elipsoid"],
   ["sugar", "Cukernatost", "Plody", "range", t => t.fruitSugar, "°Bx"],
-  ["fmeas", "Změřené plody", "Plody", "bool", t => t.fruitW != null || t.fruitWidth != null || t.fruitLen != null || t.fruitSugar != null],
   ["fshape", "Tvar plodu", "Plody", "multi", t => t.fp.shape, FRUIT_PROPS.shape.opts.map(o => [o, o])],
-  ["fcolour", "Zbarvení plodu", "Plody", "multi", t => t.fp.colour || [], FRUIT_PROPS.colour.opts.map(o => [o, o])],
+  ["fsizecat", "Kategorie velikosti", "Plody", "multi", t => t.sizeCat?.cat, ["malé", "střední", "velké"].map(o => [o, o]), "Podle hmotnosti plodu, a kde chybí, podle objemu z fotek: malé pod 7, velké od 12 g (cm³)"],
+  ["ftop", "Vyniká v", "Plody", "multi", topIn, TOP.map(([k, l]) => [k, l]), "Horní desetina stromů katalogu, u kterých je údaj známý. Porovnává se jen s nimi, ne se všemi stromy."],
+  ["fcat", "Kategorie vybarvení", "Plody", "multi", catName, CATEGORIES.map(o => [o, o]), "Podle barvy, počítá se sama z fotek plodů"],
+  ["fcol", "Vybarvení plodů (0–10)", "Plody", "range", t => { const c = colourVal(t); return c ? SCALES.col.num(c.m) : null; }, "", "do 2 = zelenožluté, kolem 4 = meruňkové, od 6 červené líčko, 10 = celé červené; průměr plodů z fotek"],
+  ["flent", "Výraznost lenticel (0–10)", "Plody", "range", t => { const c = lentVal(t); return c ? SCALES.len.num(c.m) : null; }, "", "0 = hladké plody nebo sotva znatelné tečky, 10 = husté a kontrastní; průměr plodů z fotek"],
   ["fnice", "Pěkné / zajímavé plody", "Plody", "bool", t => t.fp.nice === true],
   ["fseeds", "Množství semen", "Plody", "multi", t => t.fp.seeds, FRUIT_PROPS.seeds.opts.map(o => [o, o])],
   ["ftaste", "Chuť plodů", "Plody", "multi", t => t.fp.taste, FRUIT_PROPS.taste.opts.map(o => [o, o])],
@@ -70,22 +109,16 @@ const C = [
   ["geo", "Hornina", "Stanoviště", "multi", t => ok(site(t)?.geo)?.typ, ts => opts(ts, t => ok(site(t)?.geo)?.typ)],
   // pozorování podle druhu: počty a rok posledního záznamu (0 = nikdy / bez data)
   ["score", "Úplnost údajů (0–100)", "Pozorování", "range", t => scoreOf(t)?.score ?? null, "", "jak blízko má strom ke standardům katalogu (poloha, obvod, fotky, plody …); zaniklé se nehodnotí"],
+  ["miss", "Co chybí", "Pozorování", "multi", t => { const s = scoreOf(t); return s ? s.parts.filter(p => p.got === 0).map(p => p.k) : null; }, MISSING, "Co u stromu není zapsané vůbec. Plody jen u stromů, u kterých se hodnotí (ne u mladých, tenkých a neplodících); rok bez plodů se počítá jako pozorování. Mladým stromům se neměřený obvod nevytýká, zaniklé se nehodnotí."],
   ["lastAny", "Poslední pozorování čehokoli (rok)", "Pozorování", "range", t => Math.max(0, t.lastYear || 0, ...t.fobs.map(o => yr(o.date)), ...t.photos.map(p => yr(p.date))) || null, "", "měření, plody i fotky (s datem)"],
   ["nmeas", "Počet měření obvodu", "Pozorování", "range", t => t.meas.length, ""],
   ["last", "Naposledy měřen obvod (rok)", "Pozorování", "range", t => t.lastYear || null, "", "neměřené stromy najdete filtrem Počet měření obvodu = 0"],
   ["nfobs", "Počet pozorování plodů", "Pozorování", "range", t => t.fobs.length, ""],
-  ["nfobsW", "Počet pozorování plodů s hmotností", "Pozorování", "range", t => t.fobs.filter(o => o.weight != null).length, ""],
-  ["nfobsS", "Počet pozorování plodů s rozměry", "Pozorování", "range", t => t.fobs.filter(o => o.width != null || o.length != null).length, ""],
-  ["nfobsB", "Počet pozorování plodů s cukernatostí", "Pozorování", "range", t => t.fobs.filter(o => o.sugar != null).length, ""],
   ["lastF", "Poslední pozorování plodů (rok)", "Pozorování", "range", t => Math.max(0, ...t.fobs.map(o => yr(o.date))) || null, "", "jen datovaná pozorování"],
   ["photo", "Má fotky", "Pozorování", "multi", t => [...new Set(t.photos.map(p => p.kind || "tree"))], [["tree", "strom"], ["fruit", "plody"], ["seed", "semena"]]],
   ["nph", "Počet fotek celkem", "Pozorování", "range", t => t.photos.length, "", "bez fotek = 0"],
-  ["nphT", "Počet fotek stromu", "Pozorování", "range", t => phK(t, "tree").length, ""],
-  ["nphF", "Počet fotek plodů", "Pozorování", "range", t => phK(t, "fruit").length, ""],
-  ["nphS", "Počet fotek semen", "Pozorování", "range", t => phK(t, "seed").length, ""],
   ["lastPT", "Poslední fotka stromu (rok pořízení)", "Pozorování", "range", t => Math.max(0, ...phK(t, "tree").map(p => yr(p.date))) || null, "", "jen fotky s datem pořízení"],
   ["lastPF", "Poslední fotka plodů (rok pořízení)", "Pozorování", "range", t => Math.max(0, ...phK(t, "fruit").map(p => yr(p.date))) || null, "", "jen fotky s datem pořízení"],
-  ["lastPS", "Poslední fotka semen (rok pořízení)", "Pozorování", "range", t => Math.max(0, ...phK(t, "seed").map(p => yr(p.date))) || null, "", "jen fotky s datem pořízení"],
   ["upd", "Změněno za posledních", "Záznamy", "days", t => days(t.rec.updated)],
   ["new", "Přidáno za posledních", "Záznamy", "days", t => days(t.rec.created)],
   ["orch", "Ve výsadbě", "Výsadby", "multi", t => app.orchards.filter(o => !o.archived && o.genotypes.some(g => g.tree === t.id)).map(o => o.id), () => app.orchards.filter(o => !o.archived).map(o => [o.id, o.name])],
@@ -221,7 +254,7 @@ function bounds(c, all) {
   const xs = all.map(c[4]).filter(x => x != null && isFinite(x)); if (!xs.length) return null;
   let mn = Math.min(...xs), mx = Math.max(...xs); if (mx === mn) mx = mn + 1;
   const ints = xs.every(x => Number.isInteger(x)), raw = (mx - mn) / 200, p = 10 ** Math.floor(Math.log10(raw));
-  let step = [1, 2, 5, 10].map(m => m * p).find(v => v >= raw); if (ints) step = Math.max(1, Math.round(step));
+  let step = [1, 2, 5, 10].map(m => m * p).find(v => v >= raw); if (ints) step = Math.max(1, Math.round(step)); if (c[7]) step = Math.max(c[7], step);
   const dec = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)), r = v => +v.toFixed(dec);
   return { lo: r(Math.floor(mn / step) * step), hi: r(Math.ceil(mx / step) * step), step, dec };
 }

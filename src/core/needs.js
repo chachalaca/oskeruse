@@ -2,13 +2,12 @@
 // Počítač je spočítá z celé historie (needsFor) a pošle v balíčku stromů; telefon je jen odfiltruje podle sezóny
 // plodů a podle toho, co už z něj bylo zapsáno (activeNeeds).
 //
-// Standardy (zatím pevně v kódu): poloha ± 5 m (neuvedená přesnost se bere jako dostatečná) a fotky stromu do 50 m od ní · existence nezpochybněná (zpochybní ji
+// Standardy (zatím pevně v kódu): poloha ± 5 m (neuvedená přesnost se bere jako dostatečná) · existence nezpochybněná (zpochybní ji
 // stav nenalezený nebo poznámka typu „ověřit v terénu“) · obvod změřený přesně a věrohodně (hlavní je první měření, opakování po 5 letech má nízkou prioritu) (vícekmen po kmenech) · fotka stromu ne starší 5 let ·
 // typ stanoviště a vícekmen vyplněné · poškozený strom zkontrolovaný jednou za 3 roky · hmotnost a rozměry plodů
-// ze 3 různých let, pokaždé aspoň z 10 plodů · fotka plodů ne starší 5 let · vlastnosti plodů, doba zrání a
-// plodnost zapsané · rok bez plodů se počítá jako úplný rok plodů (ale aspoň jeden rok se skutečným měřením) ·
+// ze 3 různých let, pokaždé aspoň z 10 plodů · fotka plodů ne starší 5 let a focení aspoň ve 2 různých dnech
+// (z fotek se samo počítá vybarvení a lenticely, z rozměrů tvar – ručně se nic z toho nedoplňuje) · doba zrání a plodnost zapsané · rok bez plodů se počítá jako úplný rok plodů (ale aspoň jeden rok se skutečným měřením) ·
 // neplodný = nikdy plody a aspoň 2 roky bez plodů za posledních 5 sezón (pak se plody nehodnotí).
-import { hav } from "./model.js";
 import { fruitTraits } from "./fruit.js";
 import { siteKey } from "./site.js";
 
@@ -24,7 +23,6 @@ export const NEED = {
   wt: { a: ["weight"], s: 1 },
   sz: { a: ["size"], s: 1 },
   pfruit: { a: ["photo_fruit"], s: 1 },
-  props: { a: ["photo_fruit", "note"], s: 1 },
   seeds: { a: ["photo_seed"], s: 1 },
   taste: { a: ["note"], s: 1 },
   ripe: { a: ["photo_fruit", "note"], s: 1 },
@@ -32,7 +30,7 @@ export const NEED = {
   fcheck: { a: ["nofruit", "photo_fruit", "note"], s: 1 },
 };
 // hodnoty katalogu, které se z pozorování dají později doplnit (zobrazí se ve formuláři v telefonu)
-export const MISS = { typ: "typ stanoviště", poly: "vícekmen (ano / ne)", shape: "tvar plodu", colour: "zbarvení plodu", seeds: "množství semen", taste: "chuť plodů", ripe: "doba zrání", yield: "plodnost" };
+export const MISS = { typ: "typ stanoviště", poly: "vícekmen (ano / ne)", seeds: "množství semen", taste: "chuť plodů", ripe: "doba zrání", yield: "plodnost" };
 
 const yr = d => (d && +String(d).slice(0, 4)) || 0;
 const maxY = a => Math.max(0, ...a);
@@ -47,11 +45,9 @@ export function needsFor(t, now = new Date()) {
   if (t.st.includes("nenalezena")) { add("exist", 1, "nenalezený strom"); return out; }
   { const d = existDoubt(t); if (d) add("exist", 1, `poznámka: „…${d}…“`); }
 
-  // poloha: přesnost a fotky stromu daleko od zapsané polohy
+  // poloha: jen přesnost; fotka vyfocená daleko od stromu se hlásí na počítači přímo u fotky (photoFar v photocheck.js)
   if (t.has) {
-    const far = ph("tree").filter(p => p.gps && p.gps.lat != null).map(p => hav(p.gps, t) * 1000).filter(d => d > 50);
-    if (far.length) add("pos", 1, `fotka stromu ${Math.round(Math.max(...far))} m od polohy`);
-    else if (t.acc > 25) add("pos", 1, `± ${t.acc} m`);
+    if (t.acc > 25) add("pos", 1, `± ${t.acc} m`);
     else if (t.acc > 10) add("pos", 2, `± ${t.acc} m`);
     else if (t.acc > 5) add("pos", 3, `± ${t.acc} m`);
   }
@@ -88,15 +84,19 @@ export function needsFor(t, now = new Date()) {
     else if (n < 3) add(c, n === 1 ? 2 : 3, `jen ${ys.length ? ys.join(", ") : "bez data"} – chceme 3 roky`);
     else if (!os.length) add(c, 3, "jen roky bez plodů – chceme aspoň jeden rok s měřením");
   }
-  const pf = ph("fruit"), pfY = maxY([...pf.map(p => yr(p.date)), ...[...nf].map(Number).filter(Boolean)]), fm = [!t.fp.shape && "shape", !(t.fp.colour || []).length && "colour"].filter(Boolean);
-  if (!pf.length && !nf.size) add("pfruit", 1, "žádná fotka plodů", fm);
-  else if (!pfY || pfY < Y - 5) { add("pfruit", 3, pfY ? `poslední fotka ${pfY}` : "fotka bez data"); if (fm.length) add("props", 2, "vlastnosti plodů nezapsané", fm); }
+  const pf = ph("fruit"), pfY = maxY([...pf.map(p => yr(p.date)), ...[...nf].map(Number).filter(Boolean)]);
+  if (!pf.length && !nf.size) add("pfruit", 1, "žádná fotka plodů");
+  else if (!pfY || pfY < Y - 5) add("pfruit", 3, pfY ? `poslední fotka ${pfY}` : "fotka bez data");
+  else if (fruitDays(pf, nf) < 2) add("pfruit", 3, "plody focené jen v jednom dni – chceme 2");
   if (!t.fp.seeds && !ph("seed").length) add("seeds", 3, "žádná fotka semen", ["seeds"]);
   if (!t.fp.taste) add("taste", 3, "chuť nezapsaná", ["taste"]);
   if (!t.ripe) add("ripe", 3, "doba zrání neznámá", ["ripe"]);
   if (!tr.yield.length && !t.fobs.length && !nf.size) add("yield", 3, "plodnost nezapsaná", ["yield"]);
   return out;
 }
+
+// kolik různých dnů se plody fotily (rok bez plodů se počítá jako den focení); z jediného dne je vybarvení jen orientační, protože zralost a světlo posunou celou fotku
+const fruitDays = (pf, nf) => new Set([...pf.map(p => String(p.date || "").slice(0, 10)).filter(Boolean), ...[...nf].filter(y => y !== "?")]).size;
 
 // sezóna plodů: třetina měsíce před začátkem zrání stromu až třetina po konci; bez doby zrání 20. 8. – 31. 10.
 const thirdOf = d => (d.getMonth() + 1) * 3 + (d.getDate() <= 10 ? 0 : d.getDate() <= 20 ? 1 : 2);
@@ -115,7 +115,7 @@ export const topPri = act => act.length ? Math.min(...act.map(n => n[1])) : 0;
 // odznak u tlačítka: nejvyšší priorita a důvody potřeb, které tlačítko splní
 export function badgeFor(act, kind) {
   const ns = act.filter(([c]) => NEED[c].a.includes(kind)); if (!ns.length) return null;
-  return { p: Math.min(...ns.map(n => n[1])), why: [...new Set(ns.map(n => n[2]))], miss: [...new Set(ns.flatMap(n => n[3] || []))].map(m => MISS[m] || m) };
+  return { p: Math.min(...ns.map(n => n[1])), why: [...new Set(ns.map(n => n[2]))], miss: [...new Set(ns.flatMap(n => n[3] || []))].map(m => MISS[m]).filter(Boolean) }; // co se už neshání (tvar a zbarvení ve starším balíčku), se neukáže
 }
 
 // neplodný strom: plody nikdy nezapsané a aspoň 2 roky bez plodů za posledních 5 sezón (jeden prázdný rok je
@@ -153,8 +153,8 @@ export const existDoubt = t => { const m = (t.rec.note || "").match(DOUBT); retu
 // Každý standard má váhu (u plodícího stromu dohromady 100) a částečné splnění 0–1; skóre = získané / možné body.
 // Mladé, neplodící a tenké (obvod pod 63 cm, bez zapsaných plodů) stromy se plody nehodnotí (počítá se z 57 bodů), zaniklé a vyřazené nemají skóre (null),
 // nenalezené mají nejvýš 30.
-export const SCORE_W = { pos: 12, exist: 10, circ: 15, ptree: 12, site: 8, wt: 10, sz: 8, pfruit: 8, props: 7, seeds: 3, taste: 3, ripe: 2, yield: 2 };
-export const SCORE_LBL = { pos: "Poloha", exist: "Existence", circ: "Obvod kmene", ptree: "Fotka stromu", site: "Stanoviště", wt: "Hmotnost plodů", sz: "Rozměry plodů", pfruit: "Fotka plodů", props: "Vlastnosti plodů", seeds: "Semena", taste: "Chuť plodů", ripe: "Doba zrání", yield: "Plodnost" };
+export const SCORE_W = { pos: 12, exist: 10, circ: 15, ptree: 12, site: 8, wt: 10, sz: 10, pfruit: 13, seeds: 3, taste: 3, ripe: 2, yield: 2 };
+export const SCORE_LBL = { pos: "Poloha", exist: "Existence", circ: "Obvod kmene", ptree: "Fotka stromu", site: "Stanoviště", wt: "Hmotnost plodů", sz: "Rozměry plodů", pfruit: "Fotka plodů", seeds: "Semena", taste: "Chuť plodů", ripe: "Doba zrání", yield: "Plodnost" };
 // pásma: [od, barva, popis]
 export const SCORE_BANDS = [[90, "#3f9b4f", "splňuje standardy"], [75, "#e8c31a", "drobné mezery"], [50, "#f08c1a", "chybí podstatné údaje"], [0, "#d63a2f", "velké mezery"]];
 export const scoreBand = sc => sc == null ? null : SCORE_BANDS.find(b => sc >= b[0]);
@@ -174,9 +174,7 @@ export function scoreFor(t, now = new Date()) {
   // poloha
   if (!t.has) put("pos", 0, "bez GPS");
   else {
-    const far = ph("tree").filter(p => p.gps && p.gps.lat != null).map(p => hav(p.gps, t) * 1000).filter(d => d > 50);
-    if (far.length) put("pos", 0, `fotka stromu ${Math.round(Math.max(...far))} m od polohy`);
-    else if (t.acc == null) put("pos", 1, "přesnost neuvedena"); // bere se jako dostatečná
+    if (t.acc == null) put("pos", 1, "přesnost neuvedena"); // bere se jako dostatečná
     else if (t.acc <= 5) put("pos", 1, `± ${t.acc} m`);
     else put("pos", t.acc <= 10 ? .8 : t.acc <= 25 ? .5 : 0, `± ${t.acc} m, chceme ± 5 m`);
   }
@@ -218,12 +216,14 @@ export function scoreFor(t, now = new Date()) {
       const real = t.fobs.some(has), ys = Object.keys(by), full = ys.filter(y => by[y] >= 10).length, cr = Math.min(real ? 1 : 2 / 3, Math.min(3, full + (ys.length - full) * .5) / 3);
       put(c, cr, !ys.length ? (c === "wt" ? "nikdy nevážené" : "nikdy neměřené") : `${ys.sort().map(y => `${y === "?" ? "bez data" : y} (${nf.has(y) && !t.fobs.some(o => has(o) && (yr(o.date) || "?") == y) ? "bez plodů" : by[y] + " pl."})`).join(", ")}${!real && ys.length >= 2 ? " – chceme aspoň jeden rok s měřením" : cr < 1 ? " – chceme 3 roky po 10 plodech" : ""}`);
     }
-    // fotka plodů: rok bez plodů se počítá jako rok s fotkou
+    // fotka plodů: 70 % za nedávnou fotku, 30 % za focení ve 2 různých dnech; rok bez plodů se počítá jako rok s fotkou.
+    // Tvar a zbarvení nemají vlastní body: tvar vychází ze změřených rozměrů, vybarvení a lenticely z fotek.
     const pf = ph("fruit"), nfY = maxY([...nf].map(Number).filter(Boolean)), pfY = maxY([...pf.map(p => yr(p.date)), nfY]);
     if (!pf.length && !nf.size) put("pfruit", 0, "žádná fotka plodů");
-    else put("pfruit", pfY && pfY >= Y - 5 ? 1 : .5, pfY ? (pfY === nfY && !pf.some(p => yr(p.date) === pfY) ? `${pfY} bez plodů` : `poslední ${pfY}`) : "fotka bez data");
-    const pm = [!t.fp.shape && "tvar", !(t.fp.colour || []).length && "zbarvení"].filter(Boolean);
-    put("props", (2 - pm.length) / 2, pm.length ? "chybí " + pm.join(", ") : "vyplněno");
+    else {
+      const fresh = pfY >= Y - 5, two = fruitDays(pf, nf) >= 2, last = !pfY ? "fotka bez data" : pfY === nfY && !pf.some(p => yr(p.date) === pfY) ? `${pfY} bez plodů` : `poslední ${pfY}`;
+      put("pfruit", two ? fresh ? 1 : .65 : fresh ? .7 : .35, [last + (pfY && !fresh ? ", chceme ne starší 5 let" : ""), !two && pfY && "jen jeden den focení, chceme 2"].filter(Boolean).join(" · "));
+    }
     put("seeds", t.fp.seeds || ph("seed").length ? 1 : 0, t.fp.seeds ? t.fp.seeds : ph("seed").length ? "fotka semen" : "nezapsáno, žádná fotka semen");
     put("taste", t.fp.taste ? 1 : 0, t.fp.taste || "nezapsaná");
     put("ripe", t.ripe ? 1 : 0, t.ripe ? "zapsaná" : "neznámá");

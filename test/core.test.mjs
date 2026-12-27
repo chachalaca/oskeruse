@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { photoFar } from "../src/core/photocheck.js";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -287,7 +288,7 @@ test("potřeby sběru podle standardů katalogu", async () => {
     fp: { shape: "hruškovitý", colour: ["žlutý"], seeds: "běžně (2–4)", taste: "dobrá" }, rec: { note: "plodí", ripening: null },
     meas: [{ year: 2024, eq: 150, stems: [150], text: "150" }],
     fobs: [2022, 2023, 2024].map(y => ({ date: `${y}-09-10`, weight: 10, weightN: 10, width: 2, length: 2, sizeN: 10 })),
-    photos: [{ kind: "tree", date: "2025-05-01" }, { kind: "fruit", date: "2025-09-01" }, { kind: "seed", date: "2024-09-01" }], ...o });
+    photos: [{ kind: "tree", date: "2025-05-01" }, { kind: "fruit", date: "2025-09-01" }, { kind: "fruit", date: "2024-09-10" }, { kind: "seed", date: "2024-09-01" }], ...o });
   const c = t => needsFor(t, NOW).map(n => `${n[0]}${n[1]}`);
   assert.deepEqual(c(T()), [], "strom podle standardů nemá potřeby");
   assert.deepEqual(c(T({ st: ["zaniklá"] })), []); assert.deepEqual(c(T({ archived: true })), []);
@@ -300,9 +301,12 @@ test("potřeby sběru podle standardů katalogu", async () => {
   assert.ok(c(T({ meas: [{ year: 2016, eq: 200, stems: [200], text: "200" }, { year: 2024, eq: 150, stems: [150], text: "150" }] })).includes("circ1"), "pokles obvodu = nevěrohodné");
   assert.ok(c(T({ meas: [{ year: 2024, eq: 150, stems: [150], text: "cca 150", approx: true }] })).includes("circ2"));
   assert.ok(c(T({ poly: true })).includes("circ2"), "vícekmen jedním číslem");
-  // poloha podle přesnosti a fotky daleko od polohy
+  // poloha podle přesnosti
   assert.ok(c(T({ acc: 40 })).includes("pos1")); assert.ok(c(T({ acc: 15 })).includes("pos2")); assert.ok(!c(T({ acc: null })).some(x => x.startsWith("pos")), "neuvedená přesnost bez potřeby"); assert.ok(c(T({ acc: 8 })).includes("pos3"));
-  assert.ok(c(T({ photos: [{ kind: "tree", date: "2025-05-01", gps: { lat: 50.502, lon: 14 } }, ...T().photos.slice(1)] })).includes("pos1"));
+  { const far = { kind: "tree", date: "2025-05-01", gps: { lat: 50.502, lon: 14 } }; // fotka daleko od stromu není důvod upřesňovat polohu, hlásí se u fotky
+    assert.ok(!c(T({ photos: [far, ...T().photos.slice(1)] })).some(x => x.startsWith("pos")));
+    const at = { lat: 50.5, lon: 14 }; assert.ok(Math.abs(photoFar(at, far) - 222) < 3);
+    assert.equal(photoFar(at, { ...far, kind: "fruit" }), null); assert.equal(photoFar(at, { ...far, checked: true }), null); assert.equal(photoFar(at, { ...far, gps: { lat: 50.5003, lon: 14 } }), null); }
   // fotka stromu: žádná vysoká, >10 let střední, 5–10 let nízká; s chybějícím typem stanoviště
   const noPh = needsFor(T({ typ: null, photos: T().photos.slice(1) }), NOW).find(n => n[0] === "ptree");
   assert.equal(noPh[1], 1); assert.deepEqual(noPh[3], ["typ"]);
@@ -313,6 +317,10 @@ test("potřeby sběru podle standardů katalogu", async () => {
   assert.ok(c(T({ fobs: [...T().fobs, { date: "2026-09-01", weight: 9, weightN: 4 }] })).includes("wt3"), "letos jen 4 plody");
   assert.ok(!c(T({ st: ["mladá"], fobs: [] })).includes("wt2"), "mladý strom bez plodů");
   assert.ok(!c(T({ meas: [{ year: 2024, eq: 30, stems: [30], text: "30" }], fobs: [], photos: [{ kind: "tree", date: "2025-05-01" }] })).some(x => /^(wt|sz|pfruit)/.test(x)), "obvod pod 40 cm bez plodů");
+  // tvar a zbarvení se počítají z rozměrů a fotek: ručně se neshánějí; plody chceme focené aspoň ve 2 dnech
+  assert.deepEqual(c(T({ fp: { seeds: "běžně (2–4)", taste: "dobrá" } })), [], "bez ručně zadaného tvaru a zbarvení nic nechybí");
+  assert.deepEqual(c(T({ photos: T().photos.filter(p => p.date !== "2024-09-10") })), ["pfruit3"], "jen jeden den focení");
+  assert.deepEqual(badgeFor([["pfruit", 1, "žádná fotka plodů", ["shape", "colour"]]], "photo_fruit").miss, [], "starší balíček v telefonu");
   // sezóna: zrání IX. → od kon. VIII. do zač. X.; bez doby zrání 20. 8. – 31. 10.
   assert.equal(inSeason({ from: 27, to: 29 }, new Date("2026-08-25")), true); assert.equal(inSeason({ from: 27, to: 29 }, new Date("2026-10-15")), false);
   assert.equal(inSeason(null, new Date("2026-10-30")), true); assert.equal(inSeason(null, new Date("2026-07-01")), false);
@@ -334,13 +342,13 @@ test("potřeby sběru podle standardů katalogu", async () => {
 });
 
 test("úplnost údajů stromu (skóre 0–100)", async () => {
-  const { scoreFor, scoreBand } = await import("../src/core/needs.js");
+  const { scoreFor, scoreBand, SCORE_W } = await import("../src/core/needs.js");
   const NOW = new Date("2026-09-20");
   const T = (o = {}) => ({ archived: false, st: [], has: true, lat: 50.5, lon: 14, acc: 3, poly: false, typ: "S", ripe: { from: 27, to: 29 },
     fp: { shape: "hruškovitý", colour: ["žlutý"], seeds: "běžně (2–4)", taste: "dobrá" }, rec: { note: "plodí", ripening: null, site: { key: "50.5,14", soil: { typ: "kambizem" } } },
     meas: [{ year: 2024, eq: 150, stems: [150], text: "150" }],
     fobs: [2022, 2023, 2024].map(y => ({ date: `${y}-09-10`, weight: 10, weightN: 10, width: 2, length: 2, sizeN: 10 })),
-    photos: [{ kind: "tree", date: "2025-05-01" }, { kind: "fruit", date: "2025-09-01" }, { kind: "seed", date: "2024-09-01" }], ...o });
+    photos: [{ kind: "tree", date: "2025-05-01" }, { kind: "fruit", date: "2025-09-01" }, { kind: "fruit", date: "2024-09-10" }, { kind: "seed", date: "2024-09-01" }], ...o });
   const s = o => scoreFor(T(o), NOW).score, part = (o, k) => scoreFor(T(o), NOW).parts.find(p => p.k === k);
   assert.equal(s(), 100, "strom podle standardů");
   assert.equal(scoreFor(T({ st: ["zaniklá"] }), NOW), null); assert.equal(scoreFor(T({ archived: true }), NOW), null);
@@ -358,6 +366,11 @@ test("úplnost údajů stromu (skóre 0–100)", async () => {
   assert.equal(part({ fobs: [{ date: "2024-09-01", weight: 9, weightN: 4 }] }, "wt").got, 1 / 6, "rok s méně než 10 plody = půl roku");
   assert.equal(part({ photos: [{ kind: "tree", date: "2018-05-01" }] }, "ptree").got, .6);
   assert.equal(part({ typ: null, rec: { note: "plodí" } }, "site").got, 1 / 3, "chybí typ a půda");
+  // plody: tvar a zbarvení bez vlastních bodů, fotka 70 % za stáří a 30 % za 2 dny focení
+  assert.equal(s({ fp: { seeds: "běžně (2–4)", taste: "dobrá" } }), 100, "chybějící ruční tvar a zbarvení neubírá");
+  { const pf = (...d) => part({ photos: d.map(date => ({ kind: "fruit", date })) }, "pfruit").got;
+    assert.deepEqual([pf(), pf("2025-09-01"), pf("2025-09-01", "2025-09-01"), pf("2025-09-01", "2025-09-20"), pf("2015-09-01"), pf("2015-09-01", "2016-09-01"), pf(null)], [0, .7, .7, 1, .35, .65, .35]); }
+  assert.equal(Object.values(SCORE_W).reduce((a, b) => a + b, 0), 100, "váhy dohromady 100");
   // mladý strom se plody nehodnotí: skóre z 57 bodů
   const y = scoreFor(T({ st: ["mladá"], fobs: [], photos: [{ kind: "tree", date: "2025-05-01" }] }), NOW);
   assert.equal(y.score, 100); assert.ok(!y.parts.some(p => p.k === "wt"));
@@ -389,4 +402,39 @@ test("hlavní fotka: vybraná, jinak nejnovější fotka stromu", () => {
   assert.equal(mainPhotoOf({ photos: ph, mainPhoto: "c" }).id, "b", "plody hlavní být nemohou");
   assert.equal(mainPhotoOf({ photos: [{ ...ph[0], deleted: true }, ph[1]], mainPhoto: "a" }).id, "b", "smazaná");
   assert.equal(mainPhotoOf({ photos: [ph[2]] }), null); assert.equal(mainPhotoOf({}), null);
+});
+test("plody změřené programem z fotky: zůstanou u pozorování s fotkou, souhrn velikosti a tvaru", async () => {
+  const { autoSummary, fruitOutline, withMeasured } = await import("../src/core/fruit.js"), f = (w, len, st = .9) => ({ len, w, ws: w * .9 * st, wc: w * .9, min: w, max: len, x: 1, y: 1 });
+  const auto = { v: 4, px: 8, fruits: [f(24, 28, .8), f(26, 30, .8), f(25, 26, .95), f(25, 28, .85)] };
+  assert.deepEqual(fruitObsFrom({ width: 2.5, length: 2.8, sizeN: 4, photo: "p1", auto }, "o1").auto, auto);
+  assert.ok(!("auto" in fruitObsFrom({ width: 2.5, sizeN: 4, auto }, "o1")), "bez fotky se neukládají");
+  const s = autoSummary(auto); assert.equal(s.n, 4); assert.equal(s.w.m.toFixed(2), "2.50"); assert.equal(s.len.m.toFixed(2), "2.80"); assert.equal(s.shape, "hruškovitý");
+  assert.equal(autoSummary({ fruits: [f(25, 28), f(25, 28)] }).shape, "oválný"); assert.equal(autoSummary({ fruits: [f(25, 26), f(25, 25)] }).shape, "kulatý"); assert.equal(autoSummary(null), null);
+  const up = autoSummary({ fruits: [{ len: 26, w: 25, ws: 24, wc: 18 }, { len: 26, w: 25, ws: 18, wc: 24 }] }); assert.deepEqual(up.fruits.map(x => [x.ws, x.wc]), [[18, 24], [18, 24]], "u starších měření je užší konec nahoře"); assert.deepEqual(autoSummary({ fruits: [{ len: 26, w: 25, ws: 24, wc: 18, up: 1 }] }).fruits.map(x => [x.ws, x.wc]), [[24, 18]], "změřený směr ke stopce se neotáčí"); assert.equal(up.taper.m, .75); assert.equal(up.shape, "hruškovitý");
+  const { measuredShape } = await import("../src/core/fruit.js"); assert.equal(measuredShape([{ weight: 9 }]), null); assert.equal(measuredShape([{ auto: { fruits: [f(25, 26)] } }, { auto: { fruits: [f(25, 25)] } }]), "jablkovitý / kulatý");
+  assert.equal(autoSummary({ fruits: [f(25, 26, .8), f(25, 26, 1), f(25, 26, 1)] }).shape, "kulatý", "rozhoduje průměr, ne jednotlivý plod");
+  const w = withMeasured({ id: "o", width: 3.3, length: 3.4, sizeN: 5, lengthN: 2, auto }); assert.deepEqual([w.width, w.length, w.sizeN, w.widthSd, "lengthN" in w], [2.5, 2.8, 4, .08, false]); assert.equal(withMeasured(w.x = { width: 3 }), w.x);
+  // obrys složený ze čtyř rozměrů jimi prochází
+  for (const o of [{ len: 30, w: 26, ws: 20, wc: 24.5 }, { len: 28, w: 29, ws: 25, wc: 25 }, { len: 30, w: 25, ws: 24.5, wc: 18 }]) { const h = fruitOutline(o), T = Array.from({ length: 99 }, (_, i) => h((i + 1) / 100) * 2 * o.len), near = (a, b) => assert.ok(Math.abs(a - b) < .15, `${a} místo ${b}`);
+    near(T[24], o.ws); near(T[74], o.wc); near(Math.max(...T), o.w); assert.equal(h(0), 0); assert.equal(h(1), 0); }
+});
+test("odhad objemu plodu: koule, hruškovitý plod, ruční rozměry a souhrn stromu", async () => {
+  const { fruitVolume, obsVolume, poolVolume } = await import("../src/core/fruit.js"), q = Math.sqrt(3) / 2, near = (a, b, e) => assert.ok(Math.abs(a - b) < e, `${a} místo ${b}`);
+  const ball = { len: 20, w: 20, ws: 20 * q, wc: 20 * q }, pear = { len: 30, w: 26, ws: 18, wc: 25 };
+  near(fruitVolume(ball), 4 / 3 * Math.PI, .03); near(fruitVolume(pear), fruitVolume({ ...pear, ws: 25, wc: 18 }), 1e-3); assert.ok(fruitVolume(pear) < Math.PI / 6 * 26 * 26 * 30 / 1000);
+  const a = { auto: { fruits: [ball, { ...ball }] } }, b = { width: 3, length: 3, sizeN: 2 };
+  assert.equal(obsVolume({ width: 3 }), null); assert.equal(obsVolume({ weight: 9 }), null); near(obsVolume(a).sd, 0, 1e-9); near(obsVolume(b).m, 13.85, .02);
+  const p = poolVolume([a, b, { sugar: 20 }]); assert.equal(p.n, 4); near(p.m, (obsVolume(a).m + obsVolume(b).m) / 2, 1e-9); assert.equal(p.sd, null); assert.equal(poolVolume([{ sugar: 20 }]), null);
+});
+test("kategorie velikosti: přednost má hmotnost, objem jen když se nevážilo nebo se vážilo málo plodů", async () => {
+  const { sizeCategory: c } = await import("../src/core/fruit.js"), w = (weight, weightN) => ({ weight, weightN }), v = n => ({ width: 3, length: 3, sizeN: n }); // objem asi 13,9 cm³ = velké
+  assert.equal(c([]), null); assert.equal(c([{ sugar: 20 }]), null);
+  assert.deepEqual([6.9, 6.96, 7, 11.9, 12].map(m => c([w(m, 10)]).cat), ["malé", "střední", "střední", "střední", "velké"]);
+  assert.deepEqual([[w(8, 10), v(20)], [w(8, 5), v(20)], [w(8, 4), v(20)], [w(8, 4), v(9)], [v(3)]].map(o => c(o)).map(x => [x.by, x.cat]), [["weight", "střední"], ["weight", "střední"], ["volume", "velké"], ["weight", "střední"], ["volume", "velké"]]);
+});
+test("souhrn plodů přes víc pozorování: vážený průměr a rozptyl všech plodů", async () => {
+  const { poolObs } = await import("../src/core/fruit.js"), A = [2, 3, 4], B = [5, 6], sd = v => { const m = v.reduce((a, b) => a + b) / v.length; return Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / (v.length - 1)); };
+  const o = (v, x = {}) => ({ length: v.reduce((a, b) => a + b) / v.length, sizeN: v.length, lengthSd: sd(v), ...x }), p = poolObs([o(A), o(B), { sugar: 20 }], "length");
+  assert.equal(p.n, 5); assert.equal(p.obs, 2); assert.ok(Math.abs(p.m - 4) < 1e-9); assert.ok(Math.abs(p.sd - sd([...A, ...B])) < 1e-9);
+  assert.equal(poolObs([o(A), o(B, { lengthSd: null })], "length").sd, null); assert.equal(poolObs([o(A)], "weight"), null); assert.equal(poolObs([{ weight: 10, weightN: 9 }, { weight: 20, weightN: 1 }], "weight").m, 11);
 });

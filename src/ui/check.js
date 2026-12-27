@@ -4,6 +4,8 @@ import { suspectPhotos } from "../core/photocheck.js";
 import { hydrate, openLightbox, movePhoto, movePhotoDialog, removePhoto, sameFile } from "./photos.js";
 import { renderReview, reviewOpen, reviewLoaded, loadReview, REVIEW_DIR } from "./review.js";
 import { renderInbox, inboxCount } from "./inbox.js";
+import { renderMeasured, fmOpen } from "./measure.js";
+import "./measure-tool.js";
 let inboxN = 0, inboxT = 0;
 
 let photoReport = null, dupes = null; // dupes: skupiny stejných snímků [[{ tree, pid }]]
@@ -14,7 +16,7 @@ export function checkSummary() {
   const dups = [...inv.entries()].filter(([, a]) => a.length > 1);
   const brokenRefs = [];
   app.orchards.forEach(o => o.rows.forEach(r => r.positions.forEach((p, i) => { if (p.tree && !app.byId[p.tree]) brokenRefs.push({ o, code: p.code || r.id + i }); })));
-  const n = R.errors.length + R.conflicts.length + dups.length + brokenRefs.length + reviewOpen();
+  const n = R.errors.length + R.conflicts.length + dups.length + brokenRefs.length + reviewOpen() + fmOpen().length;
   return { n, dups, brokenRefs };
 }
 export function updateBadge() {
@@ -32,6 +34,7 @@ export function renderCheck() {
   $("checkWrap").innerHTML = `<div class="check">
     <p class="muted" style="font-size:12.5px;margin-top:4px">Složka: <b>${esc(app.folderName)}</b> · ${app.trees.length} souborů stromů · ${app.orchards.length} výsadeb${app.readOnly ? " · <b>jen pro čtení</b>" : ""}.
       Konfliktní kopie od Syncthingu se slučují automaticky při načtení; tady zůstávají jen ty, které sloučit nešlo.</p>
+    <h3 id="fmH">Rozměry plodů z fotek${fmOpen().length ? ` (${fmOpen().length})` : ""}</h3><div id="fmWrap"></div>
     <h3>Ke kontrole z importů${reviewOpen() ? ` (${reviewOpen()})` : ""}</h3><div id="reviewWrap"></div>
     <h3>Polykormon / vícekmen? (${polyCand().length})</h3><div id="polyWrap"></div>
     ${section("Soubory, které nejde načíst", R.errors.map(e => `<li><code>${esc(e.path)}</code> – ${esc(e.msg)}</li>`), "Všechny soubory jsou v pořádku.")}
@@ -43,8 +46,8 @@ export function renderCheck() {
     <h3 id="phTreeH">Fotky u nesprávného stromu?</h3><div id="phTree"></div>
     <h3>Soubory fotografií</h3><div id="phCheck">${photoReport ? photoReport : `<button class="btn" id="phCheckBtn">Zkontrolovat soubory fotek</button> <span class="muted" style="font-size:12.5px">porovná záznamy fotek se soubory ve složce <code>foto/</code></span>`}</div>
   </div>`;
-  renderReview($("reviewWrap")); renderPoly($("polyWrap")); renderPhotoCheck($("phTree"));
-  [...$("checkWrap").querySelectorAll("a[data-id]")].filter(a => !a.closest("#reviewWrap, #polyWrap, #phTree")).forEach(a => a.addEventListener("click", () => app.hooks.select(a.dataset.id, { fly: false })));
+  renderMeasured($("fmWrap")); renderReview($("reviewWrap")); renderPoly($("polyWrap")); renderPhotoCheck($("phTree"));
+  [...$("checkWrap").querySelectorAll("a[data-id]")].filter(a => !a.closest("#fmWrap, #reviewWrap, #polyWrap, #phTree")).forEach(a => a.addEventListener("click", () => app.hooks.select(a.dataset.id, { fly: false })));
   $("phCheckBtn")?.addEventListener("click", async () => {
     $("phCheck").textContent = "Kontroluji…";
     const files = new Set(await R.listPhotoFiles());

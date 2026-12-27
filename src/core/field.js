@@ -67,7 +67,7 @@ export const OBS = {
   photo_seed: { label: "Fotka semen", icon: "🌰", photo: "seed", needPhoto: true },
   circ: { label: "Obvod kmene", icon: "📏", photo: "tree" },
   weight: { label: "Hmotnost plodů", icon: "⚖️", photo: "fruit" },
-  size: { label: "Rozměry plodů", icon: "📐", photo: "fruit" },
+  size: { label: "Rozměry plodů", icon: "📐", photo: "fruit", needPhoto: true }, // jen fotka s pravítkem, rozměry se z ní odečtou při přidání do katalogu (ui/measure.js)
   sugar: { label: "Cukernatost", icon: "🍯", photo: "fruit" },
   nofruit: { label: "Letos bez plodů", icon: "🍂", photo: "tree" },
   note: { label: "Poznámka", icon: "📝" },
@@ -77,6 +77,10 @@ export const OBS = {
   visited: { label: "Navštíveno", icon: "✔️" }, // jen strom ze seznamu k návštěvě, bez dalších údajů
   mixed: { label: "Záznam", icon: "📋" },
 };
+// návod k fotce, ze které jdou odečíst rozměry (odpovídá podmínkám ve fruit-measure.js); telefon i počítač
+export const SIZE_HOW = `<ol><li>Vezměte asi 20 zralých plodů (aspoň 10) <b>tak, jak přijdou pod ruku</b>, jen ne scvrklé ani nahnilé.</li>
+      <li>Na <b>bílý papír nebo talíř</b> položte do řady <b>5 až 8 plodů</b>, na bok, stopkou od pravítka a <b>s mezerami</b>.</li><li>Pod ně dejte rovné <b>pravítko s milimetry</b>. Když ho nemáte, položte mezi plody <b>českou minci</b>, nejlépe 10, 20 nebo 50 Kč.</li>
+      <li>Foťte kolmo shora. Zbylé plody vyfoťte stejně na další fotku.</li></ol><div>Nic neměřte ani nepište, rozměry se z fotek odečtou samy.</div>`;
 export const OBS_ACTIONS = ["photo_tree", "photo_fruit", "photo_seed", "circ", "weight", "size", "sugar", "nofruit", "threat", "note", "pos", "gone"];
 // rozměry jednotlivých plodů [[šířka, délka], …] → průměry pro pozorování plodů (+ seznam pro kontrolu)
 export function sizesFrom(pairs) {
@@ -106,7 +110,8 @@ export function obsValue(r) {
     case "photo_tree": case "photo_fruit": case "photo_seed": return `${r.photos.length} foto`;
     case "circ": return `${r.circ} cm${ph}`;
     case "weight": return `${n1(f.weightTotal)} g / ${f.weightN || 1} pl. = ${n1(f.weightTotal / (f.weightN || 1))} g/plod${ph}`;
-    case "size": return f.sizes?.length > 1 ? `ø ${f.width != null ? n1(f.width) : "?"} × ${f.length != null ? n1(f.length) : "?"} cm z ${f.sizes.length} plodů (${sizesText(f.sizes)})${ph}`
+    case "size": if (f.width == null && f.length == null) return `${r.photos?.length || 0} foto – rozměry se odečtou z fotky`;
+      return f.sizes?.length > 1 ? `ø ${f.width != null ? n1(f.width) : "?"} × ${f.length != null ? n1(f.length) : "?"} cm z ${f.sizes.length} plodů (${sizesText(f.sizes)})${ph}`
       : `${f.width != null ? n1(f.width) : "?"} × ${f.length != null ? n1(f.length) : "?"} cm${f.sizeN > 1 ? ` (${f.sizeN} pl.)` : ""}${ph}`;
     case "gone": case "nofruit": return `${r.note ? `„${r.note}“` : "bez komentáře"}${ph}`;
     case "threat": return `${r.threat ? threatText(r.threat) : "bez hodnocení"}${ph}`;

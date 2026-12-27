@@ -28,6 +28,71 @@ export function normFruit(f) {
     nice: f.nice === true ? true : null, seeds: FRUIT_PROPS.seeds.opts.includes(f.seeds) ? f.seeds : null, taste: FRUIT_PROPS.taste.opts.includes(f.taste) ? f.taste : null };
   return o.shape || o.colour.length || o.nice || o.seeds || o.taste ? o : null;
 }
+// Souhrn plodů změřených programem z fotky (pozorování.auto): průměry a SD (cm) a tvar podle průměrného protažení a zúžení.
+// Meze tvaru: zúžení (šířka u stopky ÷ u kalichu) pod taper = hruškovitý, jinak protažení (délka ÷ šířka) od elong = oválný, jinak kulatý.
+export const SHAPE_LIMITS = { taper: .88, elong: 1.08 };
+// Nahoře je stopka. Kde ji měření opravdu našlo (up), platí změřený směr; u starších měření se za konec u stopky bere užší, uložená data se nemění
+export const narrowUp = f => !f.up && f.ws > f.wc ? { ...f, ws: f.wc, wc: f.ws } : f;
+export function autoSummary(auto) {
+  const F = (auto?.fruits || []).filter(f => f.len && f.w && f.ws && f.wc).map(narrowUp); if (!F.length) return null;
+  const st = g => { const v = F.map(g), m = v.reduce((a, b) => a + b, 0) / v.length; return { m, sd: v.length > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / (v.length - 1)) : null }; };
+  const elong = st(f => f.len / f.w), taper = st(f => f.ws / f.wc), r2 = v => Math.round(v * 100) / 100; // porovnává se zaokrouhlené, jak se zobrazuje
+  return { n: F.length, fruits: F, len: st(f => f.len / 10), w: st(f => f.w / 10), ws: st(f => f.ws / 10), wc: st(f => f.wc / 10), elong, taper,
+    shape: r2(taper.m) < SHAPE_LIMITS.taper ? "hruškovitý" : r2(elong.m) >= SHAPE_LIMITS.elong ? "oválný" : "kulatý" };
+}
+// Tvar plodu podle všech změřených plodů stromu, zapsaný stejně jako volby pole „Tvar plodu“; null = nic změřeného, platí ručně zadaný tvar
+export function measuredShape(obs) {
+  const s = autoSummary({ fruits: (obs || []).flatMap(o => o.auto?.fruits || []) });
+  return s ? { "kulatý": "jablkovitý / kulatý", "oválný": "oválný / protáhlý" }[s.shape] || s.shape : null;
+}
+// Pozorování s plody změřenými z fotky: jako rozměry platí průměry programu, dřívější ručně odečtené se nepoužijí
+export function withMeasured(o) {
+  const s = autoSummary(o.auto); if (!s) return o;
+  const r2 = v => v == null ? null : Math.round(v * 100) / 100, { widthSd, lengthSd, lengthN, ...x } = o;
+  return { ...x, width: r2(s.w.m), length: r2(s.len.m), sizeN: s.n, ...(s.n > 1 ? { widthSd: r2(s.w.sd), lengthSd: r2(s.len.sd) } : {}) };
+}
+// Souhrn hodnoty k přes víc pozorování: průměr vážený počtem plodů a SD všech plodů dohromady (uvnitř pozorování i mezi nimi);
+// sd = null, když u některého pozorování s víc plody rozptyl není známý
+export function poolObs(obs, k) {
+  const N = o => (k === "weight" ? o.weightN : k === "length" ? o.lengthN || o.sizeN : k === "width" || k === "volume" ? o.sizeN : 1) || 1, X = obs.filter(o => o[k] != null); if (!X.length) return null;
+  const n = X.reduce((a, o) => a + N(o), 0), m = X.reduce((a, o) => a + o[k] * N(o), 0) / n, sd = o => N(o) > 1 ? o[k + "Sd"] : 0;
+  return { n, m, obs: X.length, sd: n > 1 && X.every(o => sd(o) != null) ? Math.sqrt(X.reduce((a, o) => a + (N(o) - 1) * sd(o) ** 2 + N(o) * (o[k] - m) ** 2, 0) / (n - 1)) : null };
+}
+// Obrys plodu složený ze čtyř rozměrů: polovina šířky v místě t (0 = stopka, 1 = kalich) v násobcích délky.
+// Elipsa √(t(1−t)) krát parabola, která projde oběma šířkami ve čtvrtinách a jejíž největší šířka je w; souměrný podle osy.
+export function fruitOutline({ len, w, ws, wc }) {
+  const e = t => Math.sqrt(Math.max(0, t * (1 - t))), a = ws / len / 2 / e(.25), c = wc / len / 2 / e(.75), W = w / len / 2;
+  const h = b => t => { const u = (t - .5) / .25; return e(t) * Math.max(0, b + (c - a) / 2 * u + ((a + c) / 2 - b) * u * u); }; // u = −1 a 1 ve čtvrtinách
+  const top = b => { const f = h(b); let m = 0; for (let t = .04; t < .97; t += .02) m = Math.max(m, f(t)); return m; };
+  // největší šířka v závislosti na b nejdřív klesá (nadmuté konce), pak roste (břicho uprostřed); hledá se řešení na rostoucí straně
+  let p = 0, q = 4 * W; for (let i = 0; i < 40; i++) { const x = p + (q - p) / 3, y = q - (q - p) / 3; if (top(x) < top(y)) q = y; else p = x; }
+  let lo = p, hi = 4 * W; for (let i = 0; i < 30; i++) { const b = (lo + hi) / 2; if (top(b) < W) lo = b; else hi = b; }
+  return h((lo + hi) / 2);
+}
+// Odhad objemu plodu (cm³): těleso vzniklé otočením složeného obrysu kolem osy stopka–kalich (rozměry v mm). Skládání obrysu chvíli trvá, výsledek se pamatuje.
+const VOL = new WeakMap();
+export function fruitVolume(f) {
+  let v = VOL.get(f); if (v != null) return v;
+  const h = fruitOutline(f), K = 32; let s = 0; for (let i = 0; i < K; i++) s += h((i + .5) / K) ** 2;
+  VOL.set(f, v = Math.PI * s / K * f.len ** 3 / 1000); return v;
+}
+// Objem u pozorování: z plodů změřených z fotky průměr a SD; kde je ručně odečtená jen šířka a délka, elipsoid z průměrů × 0,98
+// (medián poměru obou odhadů u plodů změřených z fotky), rozptyl není známý. null = nejde odhadnout.
+export function obsVolume(o) {
+  const v = (o.auto?.fruits || []).filter(f => f.len && f.w && f.ws && f.wc).map(fruitVolume), n = v.length;
+  if (n) { const m = v.reduce((a, b) => a + b, 0) / n; return { n, m, sd: n > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / (n - 1)) : null }; }
+  return o.width && o.length ? { n: o.sizeN || 1, m: Math.PI / 6 * o.width ** 2 * o.length * .98, sd: null } : null;
+}
+// objem přes všechna pozorování stromu, vážený počtem plodů
+export const poolVolume = obs => poolObs(obs.map(obsVolume).filter(Boolean).map(v => ({ volume: v.m, volumeSd: v.sd, sizeN: v.n })), "volume");
+// Kategorie velikosti plodů: malé / střední / velké. Přednost má hmotnost (měří se přímo; objem je odhad z fotky a mezi focením téhož stromu se liší i o třetinu),
+// objem platí, když se nevážilo, nebo když se vážily jen jednotlivé plody a změřených je dost. Hranice jsou v g i cm³ stejné (1 cm³ plodu váží zhruba 1 g) a dělí katalog asi na čtvrtinu, polovinu a čtvrtinu.
+export const SIZE_LIMITS = { small: 7, large: 12 };
+export function sizeCategory(obs) {
+  const w = poolObs(obs, "weight"), v = poolVolume(obs), by = w && !(w.n < 5 && v?.n >= 10) ? "weight" : v ? "volume" : null; if (!by) return null;
+  const { m, n } = by === "weight" ? w : v, r = Math.round(m * 10) / 10; // porovnává se zaokrouhlené, jak se zobrazuje
+  return { cat: r < SIZE_LIMITS.small ? "malé" : r >= SIZE_LIMITS.large ? "velké" : "střední", by, m, n };
+}
 // návrh z poznámky; vrací { fruit, ambiguous: [popis] } – fruit null, když poznámka nic nezmiňuje
 export function fruitPropsFromNote(note, ripening) {
   const f = fruitTraits(note, ripening), amb = [], txt = `${note || ""} ${ripening || ""}`;

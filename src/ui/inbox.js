@@ -2,6 +2,10 @@
 // Balíček stromů se po změně katalogu pošle do skupiny; záznamy z telefonů (teren-*.zip) se z fronty ve skupině
 // uloží do prichozi/ v katalogu. Zpracovat může kdokoli – id všech vzniklých položek jsou odvozená z id záznamu,
 // takže opakované nebo souběžné zpracování nic nezdvojí. Zpracovaný soubor se přesune do prichozi/zpracovano/.
+import { measureBlob, fmNote, dimsOf, dimsText, outlineSvg, axesOf, axisOf, axisNote, leftNote, sha1Of, HINT } from "./measure.js";
+import { autoOf, VERSION } from "../core/fruit-measure.js";
+import { SURE } from "../core/stalk-model.js";
+import { TRAIN_DIR, trainFile } from "../core/fruit-training.js";
 import { app, $, esc, toast, confirmBox, plural, modal, ramp, R_OBV, OBV_MAX, NODATA, txtOn, obvStr } from "./util.js";
 import L from "leaflet";
 import { visitDone, emptyTree, live, parseCirc, fruitObsFrom, treeObsFrom, PHOTO_KINDS, hav, longName, nextFreeName } from "../core/model.js";
@@ -217,7 +221,22 @@ export function isApplied(r) {
   if (obsKind(r) === "pos") return !!(r.pos && rec.lat === r.pos.lat && rec.lon === r.pos.lon);
   return r.tree.new ? true : !!(r.note && (rec.note || "").includes(r.note)) || !!(r.ripe && rec.ripe && rec.ripe.src === "terén:" + r.id);
 }
-async function applyRecord(r, files) {
+/* ---------- rozměry plodů z fotek z telefonu ----------
+   Fotka se změří hned, jak se záznam zobrazí, a výsledek je vidět v řádku. Ruční rozhodnutí čeká se záznamem (zpracovani.json) u fotky:
+   photos[i].fm = { st: "done", auto, train (trénovací data jako text) } po opravě krok za krokem, { st: "no" } = k měření nepoužít. */
+const fileBlob = (p, data) => processImage(new File([data], p.file, { type: /\.webp$/.test(p.file) ? "image/webp" : "image/jpeg" }), { keepWebp: true }); // stejná podoba, v jaké se fotka uloží do katalogu
+const isFruit = p => (p.kind || "fruit") === "fruit", fmCache = new Map();
+// → { ok, why, W, H, auto, lines } | { none: true } (fotka bez pravítka, která kvůli rozměrům nevznikla)
+function measured(r, p, files) {
+  const key = r.id + "|" + p.file, must = obsKind(r) === "size";
+  if (!fmCache.has(key)) fmCache.set(key, (async () => { try { const m = await measureBlob((await fileBlob(p, files.get(p.file))).display.blob); return { ok: m.ok, why: m.why, ruler: m.ruler, W: m.W, H: m.H, ...(m.ok ? { auto: autoOf(m), lines: m.fruits.map(f => f.line), axes: axesOf(m.fruits), left: m.left } : {}) }; } catch (e) { console.error(e); return { ok: false, why: "fotku nejde přečíst", ruler: false }; } })());
+  return fmCache.get(key).then(m => m.ok || must || m.ruler ? m : { none: true });
+}
+// opravené měření → totéž pro zobrazení
+const corrected = p => { let d = null; try { d = JSON.parse(p.fm.train); } catch (e) {} const F = d ? d.fruits.filter(f => f.use && f.line) : []; return { ok: true, man: true, auto: p.fm.auto, W: d?.photo.w, H: d?.photo.h, lines: F.map(f => f.line), axes: F.filter(f => f.axis != null).map(f => axisOf(f.line, f.axis, f.axisBy !== "user" && !f.axisSeen && f.axisConf < SURE)) }; };
+
+// seen(p) = byl změřený výsledek fotky vidět? Jen takové rozměry se uloží rovnou, ostatní počkají na potvrzení v Kontrole dat.
+async function applyRecord(r, files, seen = () => false) {
   const tid = treeIdOf(r), date = r.at.slice(0, 10), who = r.author || app.user || null;
   if (r.tree.new && !app.byId[tid]) {
     const n = r.tree.new;
@@ -226,12 +245,20 @@ async function applyRecord(r, files) {
   }
   if (!app.byId[tid] && !app.repo.get("tree", tid)) throw new Error("strom v katalogu není (byl smazán?)");
   // fotky: WebP z telefonu se uloží, jak je, JPEG (iPhone) se převede na WebP; náhled se vytvoří vždy
-  const newPhotos = [];
+  const newPhotos = [], dims = new Map(), train = []; // dims: id fotky → změřené plody
   for (const [i, p] of r.photos.entries()) {
     const pid = derivedId(r.id, "ph" + i), data = files.get(p.file); if (!data) continue;
-    const pr = await processImage(new File([data], p.file, { type: /\.webp$/.test(p.file) ? "image/webp" : "image/jpeg" }), { keepWebp: true });
+    const pr = await fileBlob(p, data);
     await app.repo.writePhoto(tid, pid + ".webp", pr.display.blob); await app.repo.writePhoto(tid, pid + ".t.webp", pr.thumb.blob);
-    newPhotos.push({ id: pid, kind: p.kind || "fruit", file: `foto/${tid}/${pid}.webp`, thumb: `foto/${tid}/${pid}.t.webp`, caption: r.note || null, date: p.date || date,
+    let fm = null; // rozměry plodů z fotky s pravítkem
+    if (isFruit(p) && p.fm?.st === "no") fm = { v: VERSION, st: "no" };
+    else if (isFruit(p)) {
+      const m = p.fm?.st === "done" ? { ok: true, auto: p.fm.auto } : await measured(r, p, files);
+      if (!m.none) fm = !m.ok ? { v: VERSION, st: "bad", why: m.why } : { v: VERSION, st: p.fm?.st === "done" || seen(p) ? "done" : "ok" };
+      if (fm?.st === "done") dims.set(pid, m.auto);
+      if (p.fm?.train) try { const d = JSON.parse(p.fm.train); if (d.photo.w === pr.display.w && d.photo.h === pr.display.h) train.push([pid, { ...d, photo: { ...d.photo, id: pid, file: `foto/${tid}/${pid}.webp`, sha1: await sha1Of(pr.display.blob) }, tree: tid }]); } catch (e) { console.error(e); }
+    }
+    newPhotos.push({ ...(fm ? { fm } : {}), id: pid, kind: p.kind || "fruit", file: `foto/${tid}/${pid}.webp`, thumb: `foto/${tid}/${pid}.t.webp`, caption: r.note || null, date: p.date || date,
       w: pr.display.w, h: pr.display.h, author: who, gps: p.gps || (r.gps ? { lat: r.gps.lat, lon: r.gps.lon } : null), original: p.file });
   }
   await app.repo.update("tree", tid, rec => {
@@ -239,7 +266,9 @@ async function applyRecord(r, files) {
     if (rec.visit && visitDone(rec.visit.at, r.at)) patch.visit = null; // každý záznam z návštěvy strom odebere ze seznamu
     const ph = newPhotos.filter(p => !has(rec.photos, p.id)); if (ph.length) patch.photos = [...live(rec.photos), ...ph];
     if (r.fruit) { const id = derivedId(r.id, "obs"); if (!has(rec.fruitObs, id)) { const firstFruit = newPhotos.find(p => p.kind === "fruit");
-      const o = fruitObsFrom({ ...r.fruit, ...(r.fruit.sizes ? sizesFrom(r.fruit.sizes) : {}), date, author: who, note: r.note, photo: firstFruit ? firstFruit.id : null }, id); if (o) patch.fruitObs = [...live(rec.fruitObs), o]; } }
+      const typed = r.fruit.width != null || r.fruit.length != null || r.fruit.sizes, a = typed && firstFruit && dims.get(firstFruit.id); if (a) dims.delete(firstFruit.id); // starší verze v telefonu: změřené rozměry nahradí zapsané ručně
+      const o = fruitObsFrom({ ...r.fruit, ...(r.fruit.sizes ? sizesFrom(r.fruit.sizes) : {}), ...(a ? dimsOf(a) : {}), date, author: who, note: r.note, photo: firstFruit ? firstFruit.id : null }, id); if (o) patch.fruitObs = [...live(rec.fruitObs), o]; } }
+    for (const p of newPhotos) if (dims.has(p.id) && !live(patch.fruitObs || rec.fruitObs).some(o => o.photo === p.id && o.auto)) { const o = fruitObsFrom({ date: String(p.date).slice(0, 10), author: who, photo: p.id, ...dimsOf(dims.get(p.id)) }, derivedId(p.id, "fm")); patch.fruitObs = [...live(patch.fruitObs || rec.fruitObs).filter(x => x.id !== o.id), o]; }
     if (r.circ) { const id = derivedId(r.id, "m"), pc = parseCirc(r.circ); if (pc && pc.eq && !has(rec.measurements, id)) patch.measurements = [...live(rec.measurements), { id, year: +date.slice(0, 4), text: r.circ, ...pc, author: who, source: "terén", date, ...(newPhotos[0] ? { photo: newPhotos[0].id } : {}) }]; }
     if (r.ripe) patch.ripe = { from: r.ripe.from, to: r.ripe.to, src: "terén:" + r.id };
     if (obsKind(r) === "pos" && r.pos && r.pos.lat != null) { patch.lat = r.pos.lat; patch.lon = r.pos.lon; patch.acc = r.pos.acc ?? null; }
@@ -251,7 +280,8 @@ async function applyRecord(r, files) {
     } else if (r.note && !r.fruit && !r.photos.length && !(rec.note || "").includes(r.note)) patch.note = [rec.note, `${date}${who ? " " + who : ""}: ${r.note}`].filter(Boolean).join(" | ");
     return patch;
   }, app.user);
-  return tid;
+  for (const [pid, d] of train) try { await app.repo.writeFile(TRAIN_DIR, trainFile(pid), new Blob([JSON.stringify(d) + "\n"])); } catch (e) { console.error(e); toast("Rozměry jsou uložené, ale podrobnosti opravy (obrysy) se uložit nepodařilo.", "err"); }
+  return newPhotos.filter(p => p.fm?.st === "done").length; // u kolika fotek se uložily i rozměry
 }
 
 // Stav zpracování jednotlivých záznamů (sdílí všechny počítače přes Syncthing):
@@ -316,7 +346,7 @@ function editFields(r) {
   if (k === "newtree") out.push(inp("inv", "Inv. č.", r.tree.new.inv, 70), inp("name", "Název", r.tree.new.name, 260));
   if (k === "weight" || k === "mixed") out.push(inp("weightTotal", "Hmotnost (g)", f.weightTotal), inp("weightN", "Počet plodů", f.weightN, 70));
   if (k === "size" && f.sizes) out.push(inp("sizes", "Rozměry plodů – šířka×délka (cm), oddělte ;", sizesText(f.sizes), 320));
-  else if (k === "size" || k === "mixed") out.push(inp("width", "Šířka (cm)", f.width, 70), inp("length", "Délka (cm)", f.length, 70), inp("sizeN", "Měřeno plodů", f.sizeN, 70));
+  else if ((k === "size" && r.fruit) || k === "mixed") out.push(inp("width", "Šířka (cm)", f.width, 70), inp("length", "Délka (cm)", f.length, 70), inp("sizeN", "Měřeno plodů", f.sizeN, 70));
   if (k === "sugar" || k === "mixed") out.push(inp("sugar", "Cukernatost (°Bx)", f.sugar, 70));
   if (k === "circ" || k === "mixed") out.push(inp("circ", "Obvod (cm)", r.circ, 140));
   if (k === "threat") out.push(`<div class="in-wide">${threatFields(r.threat)}</div>`);
@@ -383,11 +413,11 @@ function nearestTrees(n, max = 5) {
   return app.trees.filter(t => t.has).map(t => ({ t, d: hav(n, t) * 1000 })).sort((a, b) => a.d - b.d).slice(0, max);
 }
 const distTxt = d => d < 1000 ? Math.round(d) + " m" : n1(d / 1000) + " km";
-function showPhoto(it, p) {
+function showPhoto(it, p, svg = "") {
   const f = it.P.files.get(p.file); if (!f) return;
   const url = URL.createObjectURL(new Blob([f]));
   const m = modal(`<div class="mhead"><h3>${esc(PHOTO_KINDS[p.kind || "fruit"] || "Fotka")}</h3><button class="btn icon" data-close title="Zavřít">✕</button></div>
-    <div class="mbody" style="text-align:center"><img src="${url}" style="max-width:100%;max-height:75vh;border-radius:6px"></div>`, { wide: true, onClose: () => URL.revokeObjectURL(url) });
+    <div class="mbody" style="text-align:center"><span class="fm-img" style="position:relative;display:inline-block"><img src="${url}" style="display:block;max-width:100%;max-height:75vh;border-radius:6px">${svg}</span></div>`, { wide: true, onClose: () => URL.revokeObjectURL(url) });
 }
 
 // force = po akci uživatele; samočinné obnovení (nové záznamy, odznak) rozepsanou úpravu nepřepíše
@@ -426,11 +456,12 @@ export async function renderInbox(el, force = false) {
   const photoHTML = (it, r) => (r.photos || []).map((p, i) => `<span class="in-phi" data-pi="${i}"><img data-zip="${esc(it.file)}" data-f="${esc(p.file)}" alt="" title="Zvětšit">
       ${ro ? "" : `<span class="in-phc"><select data-phk title="Druh fotky">${Object.entries(PHOTO_KINDS).map(([v, l]) => `<option value="${v}"${(p.kind || "fruit") === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select><button class="in-ib" data-phdel title="Smazat fotku">✕</button></span>`}</span>`).join("");
   const row = (it, g) => {
-    const r = rec.get(it.r.id), k = obsKind(r), ed = !ro && k !== "visited", edited = state[it.r.id]?.st === "upraveno", was = edited ? obsValue(it.r) : null, now = obsValue(r), c = compare(r, g.t);
+    const r = rec.get(it.r.id), k = obsKind(r), photoOnly = k === "size" && !r.fruit, ed = !ro && k !== "visited" && !photoOnly, edited = state[it.r.id]?.st === "upraveno", was = edited && !photoOnly ? obsValue(it.r) : null, now = photoOnly ? plural(r.photos.length, "fotka", "fotky", "fotek") : obsValue(r), c = compare(r, g.t);
     return `<tr data-rid="${esc(r.id)}"><td class="in-k">${OBS[k].icon} ${esc(OBS[k].label)}</td>
       <td class="in-v"><span class="in-val${ed ? " in-click" : ""}" title="${ed ? "Klikněte pro úpravu" : ""}">${esc(now)}</span>${r.note && k !== "note" && k !== "gone" && k !== "nofruit" ? ` <span class="muted">„${esc(r.note)}“</span>` : ""}
-        ${edited && was !== now ? ` <s class="muted">${esc(was)}</s>` : ""}${edited && !ro ? ` <button class="in-link" data-revert title="Vrátit původní hodnotu z telefonu">↺ vrátit</button>` : ""}
-        ${c.txt ? `<div class="in-cmp">${esc(c.txt)}</div>` : ""}${c.warn ? `<div class="in-warn">⚠ ${esc(c.warn)} – zkontrolujte</div>` : ""}</td>
+        ${was && was !== now ? ` <s class="muted">${esc(was)}</s>` : ""}${edited && !ro ? ` <button class="in-link" data-revert title="Vrátit původní hodnotu z telefonu">↺ vrátit</button>` : ""}
+        ${c.txt ? `<div class="in-cmp">${esc(c.txt)}</div>` : ""}${c.warn ? `<div class="in-warn">⚠ ${esc(c.warn)} – zkontrolujte</div>` : ""}
+        ${(r.photos || []).map((p, i) => isFruit(p) ? `<div class="in-fm" data-fmi="${i}"${k === "size" ? "" : " hidden"}><button class="fm-img" title="Zvětšit"><img data-zip="${esc(it.file)}" data-f="${esc(p.file)}" alt="plody"></button><div><div class="fm-res muted">Měřím…</div><div class="pc-act"></div></div></div>` : "").join("")}</td>
       <td class="in-ph">${photoHTML(it, r)}</td><td class="in-t">${esc(shortTime(r.at))}</td>
       <td class="in-a">${ed ? `<button class="in-ib" data-edit title="Upravit">✎</button>` : ""}${ro ? "" : `<button class="in-ib" data-discard title="Zahodit">✕</button>`}</td></tr>`;
   };
@@ -464,7 +495,7 @@ export async function renderInbox(el, force = false) {
   const nNew = gl.filter(g => g.nt).length, nObs = gl.reduce((a, g) => a + g.rows.length, 0);
   el.innerHTML = `<div id="tgWrap"></div>
     <h3>Pozorování z telefonů${open.length ? ` (${open.length})` : ""}</h3><div id="tgPullRow"></div>
-    <p class="muted" style="font-size:12.5px;margin:0 0 6px">Pozorování odeslaná z terénní aplikace. Hodnotu upravíte kliknutím, do katalogu se přidávají po stromech. Zpracovat je může kdokoli – stejné pozorování se nikdy neuloží dvakrát.</p>
+    <p class="muted" style="font-size:12.5px;margin:0 0 6px">Pozorování odeslaná z terénní aplikace. Hodnotu upravíte kliknutím, do katalogu se přidávají po stromech. U rozměrů plodů zkontrolujte, že modré obrysy a osy sedí; uloží se spolu s pozorováním. Zpracovat je může kdokoli – stejné pozorování se nikdy neuloží dvakrát.</p>
     ${bad.map(([f, m]) => `<p class="err">⚠ ${esc(f)}: ${esc(m)}</p>`).join("")}
     ${open.length ? `<div class="in-tools"><label>Řadit <select id="inSort">${[["new", "nejnovější"], ["tree", "podle stromu"], ["author", "podle autora"]].map(([v, l]) => `<option value="${v}"${pref.sort === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
       <label><input type="checkbox" id="inOnlyNew"${pref.onlyNew ? " checked" : ""}> jen nové stromy</label>
@@ -487,7 +518,25 @@ export async function renderInbox(el, force = false) {
     if (g.n.acc) L.circle([g.n.lat, g.n.lon], { radius: g.n.acc, color: "#2e8b57", weight: 1, fillOpacity: .08, interactive: false }).addTo(m);
   });
   el.querySelectorAll(".in-phi img").forEach(img => img.addEventListener("click", () => { const tr = img.closest("[data-rid]"), it = items.get(tr.dataset.rid); showPhoto(it, rec.get(it.r.id).photos[+img.closest("[data-pi]").dataset.pi]); }));
-  if (ro) return;
+  // rozměry plodů: postupně se změří a ukážou v řádku; co je vidět, uloží se s přidáním do katalogu
+  const shown = new Map(), fmKey = (r, p) => r.id + "|" + p.file; // klíč → změřené plody
+  const measureRows = async act => {
+    for (const box of [...el.querySelectorAll("[data-fmi]")]) {
+      const it = items.get(box.closest("tr[data-rid]").dataset.rid), r = rec.get(it.r.id), p = r.photos[+box.dataset.fmi], B = box.querySelector(".pc-act"), R = box.querySelector(".fm-res");
+      if (p.fm?.st === "no") { box.hidden = false; R.textContent = "Fotka se k měření nepoužije, u stromu zůstane."; if (act) { B.innerHTML = `<button class="btn sm">Přesto použít</button>`; B.firstChild.onclick = e => act.set(e.target, it, p, null); } continue; }
+      if (!fmCache.has(fmKey(r, p)) && p.fm?.st !== "done") await new Promise(f => setTimeout(f, 20));
+      const m = p.fm?.st === "done" ? corrected(p) : await measured(r, p, it.P.files); if (seq !== renderSeq || !box.isConnected) return;
+      if (m.none) { box.remove(); continue; }
+      box.hidden = false; const svg = m.ok && m.W ? outlineSvg(m.W, m.H, m.lines, m.axes, m.left) : "";
+      if (m.ok) { shown.set(fmKey(r, p), m.auto); box.querySelector(".fm-img").insertAdjacentHTML("beforeend", svg); R.classList.remove("muted"); R.innerHTML = dimsText(m.auto) + (m.man ? ` <span class="muted">· opraveno ručně</span>` : "") + axisNote(m.axes) + leftNote(m.left); }
+      else { R.classList.remove("muted"); R.innerHTML = `<span class="in-warn">⚠ Změřit se nepodařilo: ${esc(m.why)}.</span> <span class="muted">${esc(HINT[m.why] || "")}</span>`; }
+      box.querySelector(".fm-img").onclick = () => showPhoto(it, p, svg);
+      if (!act) continue;
+      B.innerHTML = `<button class="btn sm${m.ok ? "" : " primary"}" data-infix>${m.ok ? "Opravit…" : "Změřit ručně…"}</button><button class="btn sm" data-inno>Nepoužít</button>`;
+      B.querySelector("[data-infix]").onclick = e => act.fix(e.target, it, p); B.querySelector("[data-inno]").onclick = e => act.set(e.target, it, p, { st: "no" });
+    }
+  };
+  if (ro) { measureRows(null); return; }
   const done = async () => { const S = await readState(); await tidyFiles(items, S); await renderInbox(el, true); app.hooks.inboxChanged?.(); scheduleTgPack(); };
   // chyby zadání (e.user) jen oznámit, ostatní i do konzole
   const run = async (btn, fn) => { if (btn) btn.disabled = true; try { await fn(); } catch (e) { if (!e.user) console.error(e); toast((e.user ? "" : "Nepodařilo se: ") + esc(e.message || e), "err"); } await done(); };
@@ -504,7 +553,8 @@ export async function renderInbox(el, force = false) {
     const t = inv && app.trees.find(x => String(x.inv) === String(inv)); if (t) throw userErr(`inv. č. ${inv} už má strom ${t.short} – změňte ho kliknutím na číslo`);
     const u = app.trees.find(x => String(x.short || "").trim().toLocaleLowerCase("cs") === nm.toLocaleLowerCase("cs"));
     if (u) throw userErr(`název „${nm}“ už má strom ${u.invLbl} – změňte ho kliknutím na název (volný je např. „${nextFreeName(nm, "", app.trees.map(x => x.short))}“)`); };
-  const save = async it => { const r = rec.get(it.r.id); checkInv(r); await applyRecord(r, it.P.files); await markState([it.r.id], "uloženo"); };
+  let nDims = 0; const dimsNote = () => nDims ? ` Uloženy i rozměry plodů${nDims > 1 ? ` z ${nDims} fotek` : ""}.` : "";
+  const save = async it => { const r = rec.get(it.r.id); checkInv(r); nDims += await applyRecord(r, it.P.files, p => shown.has(fmKey(r, p))); await markState([it.r.id], "uloženo"); };
   const saveGroup = async g => {
     if (!g.t && !g.nt && !app.byId[g.tid]) throw new Error(`strom ${g.label}: v katalogu není (byl smazán?) – pozorování můžete zahodit`);
     for (const it of [g.nt, ...g.rows].filter(Boolean)) await save(it);
@@ -513,15 +563,15 @@ export async function renderInbox(el, force = false) {
   const itOf = b => items.get(b.closest("[data-rid]").dataset.rid);
   el.querySelectorAll("[data-savegroup]").forEach(b => b.addEventListener("click", () => run(b, async () => {
     const g = groupOf(b); await saveGroup(g); app.hooks.dataChanged?.(new Set([g.tid]), { keepDetail: true });
-    toast(g.nt ? `Strom č. ${esc(g.n.inv)} založen${g.rows.length ? `, ${plural(g.rows.length, "pozorování přidáno", "pozorování přidána", "pozorování přidáno")}` : ""}.` : `Přidáno do katalogu: ${plural(g.rows.length, "pozorování", "pozorování", "pozorování")}.`);
+    toast(g.nt ? `Strom č. ${esc(g.n.inv)} založen${g.rows.length ? `, ${plural(g.rows.length, "pozorování přidáno", "pozorování přidána", "pozorování přidáno")}` : ""}.${dimsNote()}${fmNote(new Set([g.tid]))}` : `Přidáno do katalogu: ${plural(g.rows.length, "pozorování", "pozorování", "pozorování")}.${dimsNote()}${fmNote(new Set([g.tid]))}`);
   })));
   $("inAddAll")?.addEventListener("click", async e => {
-    if (!await confirmBox(`Přidat do katalogu ${plural(nObs, "pozorování", "pozorování", "pozorování")} u ${plural(gl.length, "stromu", "stromů", "stromů")}${nNew ? `, z toho založit ${plural(nNew, "nový strom", "nové stromy", "nových stromů")}` : ""}?`, "Přidat vše")) return;
+    if (!await confirmBox(`Přidat do katalogu ${plural(nObs, "pozorování", "pozorování", "pozorování")} u ${plural(gl.length, "stromu", "stromů", "stromů")}${nNew ? `, z toho založit ${plural(nNew, "nový strom", "nové stromy", "nových stromů")}` : ""}?${shown.size ? ` Uloží se i rozměry plodů změřené z ${shown.size === 1 ? "1 fotky" : shown.size + " fotek"} – zkontrolovali jste, že obrysy sedí?` : ""}`, "Přidat vše")) return;
     run(e.target, async () => {
       const errs = [], ch = new Set();
       for (const g of gl) { try { await saveGroup(g); ch.add(g.tid); } catch (err) { errs.push(err.message); } }
       if (ch.size) app.hooks.dataChanged?.(ch, { keepDetail: true });
-      toast(errs.length ? `Přidáno ${ch.size} z ${gl.length} stromů. ${esc(errs.join("; "))}` : `Přidáno do katalogu: ${plural(ch.size, "strom", "stromy", "stromů")}.`, errs.length ? "err" : "");
+      toast(errs.length ? `Přidáno ${ch.size} z ${gl.length} stromů. ${esc(errs.join("; "))}` : `Přidáno do katalogu: ${plural(ch.size, "strom", "stromy", "stromů")}.${dimsNote()}${fmNote(ch)}`, errs.length ? "err" : "");
     });
   });
   el.querySelectorAll("[data-discardgroup]").forEach(b => b.addEventListener("click", async () => {
@@ -541,6 +591,22 @@ export async function renderInbox(el, force = false) {
       await app.repo.writeFile(INBOX_DIR, STATE_FILE, new Blob([JSON.stringify(cur, null, 1)]));
     }, `Přiřazeno ke stromu ${esc(target.invLbl)} · ${esc(target.short)}.`);
   }));
+  // měření plodů: oprava nebo „nepoužít“ = úprava záznamu, do katalogu se dostane až s přidáním
+  const setPhotoFm = async (it, p, fm) => {
+    const S = await readState(), s = S[it.r.id]; if (s && s.st !== "upraveno") throw userErr("pozorování mezitím zpracoval někdo jiný");
+    const r = structuredClone(s?.rec || rec.get(it.r.id)), q = r.photos.find(x => x.file === p.file); if (!q) throw userErr("fotka u pozorování už není");
+    if (fm) q.fm = fm; else delete q.fm;
+    if (JSON.stringify(r) === JSON.stringify(it.r)) await setStates({ [it.r.id]: null }); else await markState([it.r.id], "upraveno", r);
+  };
+  measureRows({
+    set: (b, it, p, fm) => run(b, () => setPhotoFm(it, p, fm)),
+    fix: async (b, it, p) => {
+      b.disabled = true; let blob; try { blob = (await fileBlob(p, it.P.files.get(p.file))).display.blob; } catch (e) { return toast("Fotku se nepodařilo načíst.", "err"); } finally { b.disabled = false; }
+      const g = gl.find(x => x.rows.includes(it)), title = g?.t ? `${g.t.invLbl} ${g.t.short}` : g?.label || "";
+      app.hooks.measureFruits(g?.tid, null, done, { id: p.file, file: p.file, blob, title, train: p.fm?.train,
+        save: async (auto, doc) => { try { await setPhotoFm(it, p, { st: "done", auto, train: JSON.stringify(doc) }); toast("Oprava uložena, do katalogu se dostane s přidáním pozorování."); return true; } catch (e) { if (!e.user) console.error(e); toast(esc(e.message || e), "err"); return false; } } });
+    },
+  });
   // fotky u pozorování: změna druhu nebo smazání = úprava (pozorování jen s fotkami bez fotky se zahodí)
   const photoEdit = async (b, fn) => {
     const it = itOf(b), r = structuredClone(rec.get(it.r.id)), i = +b.closest("[data-pi]").dataset.pi;

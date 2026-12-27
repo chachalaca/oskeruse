@@ -3,6 +3,7 @@
 import * as esbuild from "esbuild";
 import fs from "node:fs/promises";
 import crypto from "node:crypto";
+import path from "node:path";
 
 const watch = process.argv.includes("--watch");
 const OUT = "dist";
@@ -28,7 +29,8 @@ async function finish(version) {
       { src: "icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }],
   }, null, 1));
   const files = ["./", "index.html", "manifest.webmanifest", "teren/", ...(await list(OUT)).filter(f => !/^(index\.html|sw\.js|manifest\.webmanifest)$|\.map$/.test(f))];
-  const sw = (await fs.readFile("src/sw.js", "utf8")).replace("__VERSION__", version).replace("__FILES__", JSON.stringify(files));
+  const forField = f => /^(teren|icons|assets)\//.test(f); // co potřebuje terénní aplikace, zbytek je katalog
+  const sw = (await fs.readFile("src/sw.js", "utf8")).replace("__VERSION__", version).replace("__FIELD__", JSON.stringify(files.filter(forField))).replace("__CATALOG__", JSON.stringify(files.filter(f => !forField(f))));
   await fs.writeFile(`${OUT}/sw.js`, sw);
 }
 async function list(dir, pre = "") {
@@ -54,5 +56,13 @@ const plugin = { name: "finish", setup(b) { b.onEnd(async r => {
   await finish(version);
   console.log(`dist/ verze ${version}`);
 }); } };
-if (watch) { const ctx = await esbuild.context({ ...opts, plugins: [plugin] }); await ctx.watch(); }
-else await esbuild.build({ ...opts, plugins: [plugin] });
+// import kód from "worker:./x.js" → hotový skript vlákna jako text (worker z vlastního souboru by při otevření ze složky nešel spustit)
+const worker = { name: "worker", setup(b) {
+  b.onResolve({ filter: /^worker:/ }, a => ({ path: path.resolve(a.resolveDir, a.path.slice(7)), namespace: "worker" }));
+  b.onLoad({ filter: /.*/, namespace: "worker" }, async a => {
+    const r = await esbuild.build({ entryPoints: [a.path], bundle: true, write: false, format: "iife", target: opts.target, minify: opts.minify, metafile: true });
+    return { contents: r.outputFiles[0].text, loader: "text", watchFiles: Object.keys(r.metafile.inputs).map(f => path.resolve(f)) };
+  });
+} };
+if (watch) { const ctx = await esbuild.context({ ...opts, plugins: [worker, plugin] }); await ctx.watch(); }
+else await esbuild.build({ ...opts, plugins: [worker, plugin] });

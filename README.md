@@ -42,6 +42,28 @@ katalog/                     ← tuto složku sdílí Syncthing
 4. Aplikaci lze nainstalovat: ikona v adresním řádku nebo menu → *Nainstalovat stránku jako aplikaci*
    (jen pokud je otevřená z adresy https://, ne ze souboru).
 
+## Kategorie, vybarvení plodů a lenticely
+
+U stromů s fotkou plodů aplikace sama určí tři údaje: kategorii podle barvy (**Zelenožlutá, Meruňková, Červené líčko**),
+**vybarvení** a **výraznost lenticel**, u každého plodu zvlášť: obě na stupnici 0–10, protože přesnější odhad z fotek není. Ukazuje je detail stromu (oddíl Plody), Tabulka, export do CSV a filtry
+*Kategorie vybarvení*, *Vybarvení plodů* a *Výraznost lenticel*.
+
+- **Vybarvení** spojuje, jak výrazné barvy plod dosahuje, a jak velkou část slupky pokrývá: do 2 = zelenožlutý, kolem 4 = meruňkový, od 6 převažuje červené líčko,
+  10 = celý červený (barva u čísla a v mapě je plynulá, z přesné hodnoty); plod s líčkem je podle velikosti líčka mezi základní barvou a červenou. Všechny dny focení jsou dohromady, každý plod je jedna čárka (datum ukáže najetí na ni); číslo stromu je průměr plodů ± směrodatná odchylka.
+  Přezrálé plody se nepočítají, zjevně nezralé (celé zelené u stromu, jehož ostatní plody jsou vybarvené) také ne. Jeden den focení nebo méně než 10 plodů je „orientační“.
+- Ke kategorii barvy se podle průměru lenticel přidá „s lenticelami“ (3–4) nebo „s výraznými lenticelami“ (od 5). Filtr kategorie vybírá jen podle barvy.
+- **Hmotnost** a objem plodů se v detailu ukazují na křivce rozložení všech stromů katalogu, které údaj mají: čárkovaně průměr, oranžově tento strom (u objemu i rozložení jeho plodů, od 10 plodů; čárka pod osou = jeden plod). U hmotnosti je u stromů s více váženími pod osou každé vážení: čárka = jeden plod, prázdný kroužek = průměr z více plodů najednou. U hmotnosti, rozměrů, vybarvení, lenticel a cukernatosti je percentil mezi stromy katalogu, které údaj mají (50 = uprostřed; ukáže se od 10 stromů).
+- **Délka, šířka, šířka u stopky a u kalichu, protažení a zúžení** jsou v tabulce s průměrem, směrodatnou odchylkou a percentilem; kliknutí na řádek otevře pod tabulkou stejný graf (vždy jen jeden, zůstane otevřený i u dalších stromů).
+- **Kategorie velikosti**: malé (pod 7), střední, velké (od 12) podle průměrné hmotnosti plodu v g; kde se nevážilo (nebo jen do 4 plodů a změřených je aspoň 10), podle objemu v cm³ odhadnutého z fotek. Je i ve filtrech, v Tabulce (řadí se podle velikosti) a v exportu CSV.
+- **Lenticely**: 0 = hladký plod nebo sotva znatelné tečky, 10 = husté a kontrastní tečky. Stromy s výraznými lenticelami mívají průměr nad 4, ostatní kolem 2.
+  Rozmazaná nebo vzdálená fotka hodnotu snižuje.
+- Podle obou stupnic jde filtrovat, řadit seznam i tabulku a barvit body v mapě. V záložce Měření jsou i u každé fotky zvlášť: u pozorování, ke kterému fotka patří, jinak jako vlastní řádek s datem fotky.
+- Počítá se na pozadí z fotek plodů, poprvé pro celý katalog několik minut. Po přidání, smazání, přesunu nebo výměně fotky se strom přepočítá sám.
+- Výsledek zůstává v prohlížeči daného počítače, do složky katalogu se nezapisuje.
+- Je to odhad. Na neviděných stromech je barva s jistotou od 75 % správně asi v 9 z 10 případů, nejistá (v tabulce s otazníkem) asi v 6 až 7 z 10.
+  Výraznost lenticel se mezi dny focení téhož stromu shoduje jen volně, malé rozdíly mezi stromy proto nic neznamenají.
+- Obě stupnice se v Přehledu kreslí jako délka plodů: šedá křivka = průměry stromů katalogu, plocha = plody stromu (od 10 plodů; u vybarvení v barvách stupnice), čárka pod stupnicí = jeden plod. Plochy pod křivkou katalogu a stromu jsou stejně velké, jejich výšky tedy jde porovnávat.
+
 ## V terénu: telefon (Android i iPhone)
 
 Telefonní prohlížeče neumí pracovat se složkou katalogu, proto má aplikace **terénní režim**, který funguje
@@ -66,7 +88,7 @@ Na počítači k tomu slouží záložka **Z terénu**.
    odhlášení z telefonu smaže připojení, jméno, seznam stromů i neodeslané záznamy (předtím upozorní).
 4. Stránky **Stromy** (nejbližší podle GPS, hledání, nahoře **+ Nový strom**; bez lokalit), **Mapa** a **Synchronizace** (kdy se
    naposledy aktualizoval seznam stromů a stav odeslání každého záznamu). V detailu stromu jsou samostatné akce:
-   fotka stromu, plodů, semen, obvod kmene, hmotnost plodů, rozměry plodů (každý plod zvlášť, uloží se průměr),
+   fotka stromu, plodů, semen, obvod kmene, hmotnost plodů, rozměry plodů (jen fotka s pravítkem nebo českou mincí; změří se sama v záložce Z terénu, kde jde výsledek hned opravit, a uloží se s přidáním do katalogu),
    cukernatost (u měření s nepovinnou fotkou), poznámka a **zaniklý strom** (nepovinný komentář a fotka); dále
    odkaz na Mapy.com a **kompas** (šipka a vzdálenost ke stromu; na iPhonu po povolení pohybu a orientace).
    Stromy mají číslo v kolečku barvy podle obvodu (jako v katalogu) a poslední obvod; zaniklé a vyřazené jsou šedé
@@ -99,7 +121,7 @@ npm run build          # → dist/ (index.html, app.js, app.css, sw.js, manifest
 npm run serve          # http://localhost:8080 (na localhost jde aplikace i nainstalovat)
 npm test               # testy datového modelu, slučování a úložiště (Node)
 node test/e2e.mjs data # end-to-end test ve skutečném Chrome nad kopií složky `data` (~2,5 min)
-E2E_ONLY=detail,strom node test/e2e.mjs data   # jen vybrané sekce: cache, detail, sady, strom, filtry, poznatky, plan, ohrozeni, kontrola, teren
+E2E_ONLY=detail,strom node test/e2e.mjs data   # jen vybrané sekce: cache, detail, sady, strom, filtry, poznatky, plan, ohrozeni, kontrola, plody, kategorie, teren
 ```
 
 `dist/` je hotová aplikace – lze ji zveřejnit na GitHub Pages (workflow `.github/workflows/pages.yml`)
@@ -160,6 +182,10 @@ stromů (stems/eq jsou pak největšího z nich), `sprouts` – kořenové výml
 Ve formuláři: `170`, `105+97`, `cca 200`, `do 20`, `33; 66; 72+20` (středník odděluje stromy), `190, výmladky 29+37`.
 Export CSV má navíc sloupec `mereni_json` se všemi měřeními.
 
+Ručně opravená měření z fotek („Měření plodů“ krok za krokem) se navíc ukládají celá do `mereni/<id fotky>.json` ve složce katalogu: měřítko,
+plody i vynechané, obrysy, osy a původní návrh programu. Slouží jako trénovací data pro zlepšení rozpoznávání (popis formátu je
+v `src/core/fruit-training.js`) a při dalším otevření fotky se z nich pokračuje.
+
 Hmotnost a rozměry plodů se u stromu ukládají jako pozorování (`fruitObs`: datum, autor, průměrná hmotnost z počtu
 vážených plodů, průměrná šířka × délka, poznámka, odkaz na fotku) – v detailu stromu v oddílu „Plody – hmotnost a rozměry“. Id stromů jsou odvozená z obsahu, takže opakovaný import dá stejný výsledek.
 Fotky se přiřazují podle inv. č. na začátku názvu souboru (`Stromy/…` = strom, `Plody/…` = plody).
@@ -174,7 +200,7 @@ Výsledná složka `data/` je počáteční obsah sdílené složky katalogu –
 | `src/core/idb.js` | mezipaměť načtených souborů a nastavení v IndexedDB |
 | `src/core/site.js` | stanovištní údaje z veřejných služeb (ČÚZK, ČGS, MZe, Open-Meteo) |
 | `src/ui/catalog.js` | seznam, filtry, mapa (i husté oblasti), oblasti, grafy, tabulka, detail stromu |
-| `src/ui/filters.js` | filtry: ~40 kritérií v dialogu (Kde, Strom, Plody, Stanoviště, Záznamy, Výsadby) s živými počty, „není“, štítky aktivních filtrů, filtr v adrese (`#…&f=…`), **osobní uložené filtry** v prohlížeči (`localStorage`, výchozí ★) |
+| `src/ui/filters.js` | filtry: ~60 kritérií v dialogu (Kde, Strom, Ohrožení, Plody, Stanoviště, Pozorování, Záznamy, Výsadby) s živými počty, i dopočítaná (vzdálenost k nejbližší oskeruši, počet do 1 km, *Vyniká v* = horní desetina stromů s údajem, *Co chybí*), „není“, štítky aktivních filtrů, filtr v adrese (`#…&f=…`), **osobní uložené filtry** v prohlížeči (`localStorage`, výchozí ★) |
 | `src/core/clusters.js` | husté oblasti stromů (DBSCAN, obrysy); **oblasti** v katalogu = husté oblasti s výchozím nastavením (5 stromů / 300 m, sloučení pod 400 m), název z nejčastějších míst (≥ 20 % stromů); pole Lokalita zůstává u stromu jako název místa |
 | `src/core/threat.js`, `src/ui/threatform.js` | ohrožení stromu: zdravotní stav a vnější rizika (0–3, příčiny, platnost 1–5 let) jako datovaná pozorování, podezření ze stavu a poznámky, přednost starých (≥ 200 cm) a ohrožených pro záložku K návštěvě (vnitřní výpočet, v aplikaci jen důvody) |
 | `src/core/visits.js`, `src/ui/plan.js` | záložka K návštěvě: otevřené trasy (bez cesty zpět) s největším ziskem za jednu návštěvu z celého katalogu k dnešnímu dni (zisk = body údajů doplněných pozorováním nanečisto, u starých a ohrožených násobené plynule podle obvodu 100–300 cm a stupně; úkol posoudit ohrožení jen u starých a podezřelých, s velkou vahou jen při známce potíží; jediné nastavení je délka návštěvy; dvě sady po třech trasách – „Největší přínos“ a „Mimo hlavní lokality“ (stromy s málo dalšími v okolí) – a tlačítko na další, názvy podle katastrálních území; trasa a časy jen uvnitř výpočtu, ukazuje se plocha oříznutá na břehu řek a vybrané stromy; heuristika nad vzdušnou čarou, bez přechodu velkých řek), GPX |
@@ -186,7 +212,8 @@ Výsledná složka `data/` je počáteční obsah sdílené složky katalogu –
 | `src/teren.html`, `src/teren.js`, `src/ui/field.js`, `src/ui/inbox.js`, `src/core/field.js`, `src/core/zip.js` | terénní aplikace pro telefon (adresa teren/, výzva k instalaci), záložka Z terénu (Telegram, zpracování záznamů z terénu), formát balíčku a záznamů, ZIP bez komprese |
 | `src/core/tg.js` | výměna dat přes Telegram: šifrování, pozvánka (QR), fronta záznamů v připnutých zprávách, balíček odkazovaný z popisu skupiny (test s falešným Telegramem: `test/fake-telegram.mjs`) |
 | `src/ui/review.js` | seznam Ke kontrole v záložce Kontrola dat: přiřazení nejistých fotek z importů ke stromům, otázky k údajům |
-| `src/ui/insights.js` | záložka Poznatky: přírůstek obvodu a odhad stáří, obnova hustých oblastí, vliv nadmořské výšky, stanoviště × okolí (body v `analyza-okoli.json`), plody (počítá se živě z dat a filtru) |
+| `src/ui/insights.js` | záložka Poznatky: přírůstek obvodu a odhad stáří, obnova hustých oblastí, vliv nadmořské výšky, stanoviště × okolí (body v `analyza-okoli.json`), plody (počítá se živě z dat) |
+| `src/core/volume-model.js`, `src/ui/insvol.js` | Poznatky → *Na čem závisí objem plodu?*: souvislosti objemu s ostatními údaji a model ze sezóny a nadmořské výšky, vliv obvodu (stáří) s grafem jednotlivých stromů a ověření, jestli jsou velkoplodé stromy častější mezi starými, zkoušený vždy na vynechané lokalitě; bez šířky, délky a hmotnosti, ze kterých se objem počítá |
 | `src/core/fruit.js` | vlastnosti plodů vyčtené z poznámek (velikost, tvar, barva, chuť, plodnost, zrání) |
 | `src/ui/edit.js`, `photos.js`, `check.js` | formulář stromu, fotky (převod na WebP v prohlížeči), kontrola dat |
 | `tools/nodefs.mjs` | rozhraní složky nad `node:fs` – stejný `repo.js` běží v importu i testech |

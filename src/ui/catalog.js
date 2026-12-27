@@ -1,21 +1,22 @@
 import L from "leaflet";
-import { app, $, esc, fmt1, fmtN, plural, txtOn, ramp, R_OBV, R_ALT, R_YEAR, OBV_MAX, NODATA, TYP_GROUPS, TYP_COL, CATS, fmtGPS, obvStr, svgEl, toast, confirmBox } from "./util.js";
+import { app, $, esc, fmt1, fmtN, plural, txtOn, ramp, R_OBV, R_ALT, R_YEAR, R_VOL, VOL_MIN, VOL_MAX, OBV_MAX, NODATA, TYP_GROUPS, TYP_COL, CATS, fmtGPS, obvStr, svgEl, toast, confirmBox } from "./util.js";
 import { scoreOf, scoreBand, existDoubt } from "../core/needs.js";
 import { threatOf, priorityOf, causesText, LEVELS, UNRATED, PARTS, OLD_CM, youngBare, YOUNG_TXT, threatRank, staleText } from "../core/threat.js";
-import { measPane, bindMeasPane } from "./observations.js";
+import { measPane, bindMeasPane, fruitSummary, obsTotal, num1 } from "./observations.js";
 import { scoreColor, R_SCORE } from "./util.js";
-import { hav, live, circText, STATUS, parseHabitat, HABITAT_ABOUT, mainPhotoOf } from "../core/model.js";
+import { hav, live, circText, STATUS, parseHabitat, HABITAT_ABOUT, mainPhotoOf, FEW_FRUITS } from "../core/model.js";
 import { SITE_PARTS, CLIM_Y, HOR_AZ, siteKey, fetchSite } from "../core/site.js";
 import { photoSection, bindPhotoSection, openLightbox } from "./photos.js";
-import { fruitTraits, TRAITS, ripeLabel, PROP_TRAITS } from "../core/fruit.js";
+import { fruitTraits, TRAITS, ripeLabel, PROP_TRAITS, poolVolume, SIZE_LIMITS } from "../core/fruit.js";
 import { denseAreas, DENS, zonesFor, OUTSIDE } from "../core/clusters.js";
 import { openZone, renderZone } from "./zone.js";
 import { ageClass, ageLimits } from "./insights.js";
 import { ripeLabel1 } from "../core/fruit.js";
 import { initSearch } from "./search.js";
 import { treeTable } from "./treetable.js";
+import { fruitCat, catHtml, scalesHtml, colourVal, lentVal, catName, catLeft, SCALES } from "./fruitcat.js";
 import { renderProfile, cmpGroup, cmpValid, cmpSelect, allTrees, zoneShape, zoneTrees } from "./profile.js";
-import { treesForState, savedList, FS, passes, anyActive, renderChips, openFilters, renderSaved, stateToHash, stateFromHash, defaultSaved, applySaved } from "./filters.js";
+import { treesForState, savedList, FS, passes, anyActive, activeKeys, renderChips, openFilters, renderSaved, stateToHash, stateFromHash, defaultSaved, applySaved } from "./filters.js";
 
 let ALT_MIN = 150, ALT_MAX = 500, Y_MIN = 2000, Y_MAX = 2026, AREAS = {}, ZONES = [];
 let FILT = [];
@@ -35,6 +36,7 @@ export function refreshCatalog() {
   applyFilters(false);
 }
 
+const F_SCALE = { fcol: "col", flent: "len" }; // stupnice plodů z fotek v barvách mapy, řazení a filtrech
 export function colorOf(t, mode) {
   mode = mode || $("colorBy").value;
   if (mode === "obv") return t.obv ? ramp(R_OBV, t.obv / OBV_MAX) : NODATA;
@@ -42,6 +44,8 @@ export function colorOf(t, mode) {
   if (mode === "year") return t.lastYear ? ramp(R_YEAR, (t.lastYear - Y_MIN) / (Y_MAX - Y_MIN)) : NODATA;
   if (mode === "score") { const r = scoreOf(t); return r ? scoreColor(r.score) : NODATA; }
   if (mode === "threat") { const p = priorityOf(t), l = p && threatOf(t).level; return p && l != null ? LEVELS[l][1] : UNRATED[1]; }
+  if (mode === "fvol") { const v = poolVolume(t.fobs)?.m; return v != null ? ramp(R_VOL, Math.max(0, Math.min(1, (v - VOL_MIN) / (VOL_MAX - VOL_MIN)))) : NODATA; }
+  if (F_SCALE[mode]) { const S = SCALES[F_SCALE[mode]], c = S.val(t); return c ? ramp(S.ramp, c.m / 100) : NODATA; }
   if (mode === "typ") return TYP_COL[t.tg];
   if (mode === "cat") return CATS.find(c => c[0] === t.cat)[2];
   if (mode === "orch") { const o = app.byOrch[$("mapOrch").value]; const g = o && o.genotypes.find(g => g.tree === t.id); return g ? g.color : "#e8e3d8"; }
@@ -83,6 +87,10 @@ const SORTS = {
   h: ["výšky stromu", t => t.h, -1, t => `výška ${fmtN(t.h)} m`],
   growth: ["přírůstku", t => t.growth, -1, t => `přírůstek ${fmt1(t.growth)} cm/rok`],
   fw: ["hmotnosti plodu", t => t.fruitW, -1, t => `plod ${fmt1(t.fruitW)} g`],
+  flen: ["délky plodu", t => t.fruitLen, -1, t => `délka plodu ${fmt1(t.fruitLen)} cm`],
+  fvol: ["objemu plodu", t => poolVolume(t.fobs)?.m, -1, t => `objem plodu ≈ ${fmt1(poolVolume(t.fobs).m)} cm³`],
+  fcol: ["vybarvení plodů", t => colourVal(t)?.m, -1, t => `vybarvení ${SCALES.col.num(colourVal(t).m)}`],
+  flent: ["výraznosti lenticel", t => lentVal(t)?.m, -1, t => `lenticely ${SCALES.len.num(lentVal(t).m)}`],
   sugar: ["cukernatosti", t => t.fruitSugar, -1, t => `cukr ${fmt1(t.fruitSugar)} °Bx`],
   ripe: ["doby zrání", t => t.ripe ? t.ripe.from + (t.ripe.to ?? t.ripe.from) / 100 : null, 1, t => `zraje ${t.zr}`],
   last: ["posledního měření", t => t.lastYear, -1, t => `měřeno ${t.lastYear}`],
@@ -163,6 +171,9 @@ export function drawMarkers() {
   const o = app.byOrch[$("mapOrch").value];
   const inOrch = o ? new Set(o.genotypes.map(g => g.tree)) : null;
   const arr = FILT.filter(t => t.has).sort((a, b) => (inOrch && mode === "orch" ? (inOrch.has(a.id) - inOrch.has(b.id)) : 0) || radiusOf(b) - radiusOf(a));
+  // objem plodu má jen část stromů: body s údajem nahoru, ať je šedé nezakryjí
+  const vol = mode === "fvol" ? new Map(arr.map(t => [t.id, poolVolume(t.fobs)?.m])) : null, known = t => vol.get(t.id) != null;
+  if (vol) arr.sort((a, b) => known(a) - known(b));
   const hl = app.zoneHl;
   if (hl) arr.sort((a, b) => (a.zone === hl) - (b.zone === hl));
   arr.forEach(t => {
@@ -170,7 +181,7 @@ export function drawMarkers() {
     const m = L.circleMarker([t.lat, t.lon], { radius: dim ? 3 : radiusOf(t), color: dead ? "#666" : dim ? "#b9b2a3" : "#2b2a25", weight: dead ? 1.2 : .9, dashArray: dead ? "2 2" : null, fillColor: colorOf(t, mode), fillOpacity: dead ? .45 : dim ? .6 : .9 });
     // popisek se vytváří až při najetí myší (u stovek bodů výrazně zrychlí vykreslení)
     if (lbl) m.bindTooltip(`${esc(t.invLbl)} · ${esc(t.short)}${t.sub ? ` <i>${esc(t.sub)}</i>` : ""}`, { permanent: true, direction: "right", offset: [radiusOf(t) + 2, 0], className: "lbl" });
-    else m.once("mouseover", () => { m.bindTooltip(`<b>${esc(t.invLbl)}</b> ${esc(t.short)}${t.sub ? ` <i>${esc(t.sub)}</i>` : ""}<br>${t.alt ?? "?"} m n. m. · ${obvStr(t)}`, { direction: "right", offset: [radiusOf(t) + 2, 0] }).openTooltip(); });
+    else m.once("mouseover", () => { m.bindTooltip(`<b>${esc(t.invLbl)}</b> ${esc(t.short)}${t.sub ? ` <i>${esc(t.sub)}</i>` : ""}<br>${t.alt ?? "?"} m n. m. · ${obvStr(t)}${vol && known(t) ? `<br>objem plodu ≈ ${fmt1(vol.get(t.id))} cm³` : ""}`, { direction: "right", offset: [radiusOf(t) + 2, 0] }).openTooltip(); });
     m.on("click", () => select(t.id));
     m.addTo(markerLayer);
   });
@@ -247,6 +258,8 @@ function drawLegend() {
   const grad = (st, a, b, t) => `<b>${t}</b><div class="grad" style="background:linear-gradient(90deg,${[0, .25, .5, .75, 1].map(f => ramp(st, f)).join(",")})"></div><div style="display:flex;justify-content:space-between"><span>${a}</span><span>${b}</span></div>`;
   if (mode === "obv") h = grad(R_OBV, "0 cm", OBV_MAX + "+ cm", "Obvod kmene");
   if (mode === "alt") h = grad(R_ALT, ALT_MIN + " m", ALT_MAX + " m", "Nadmořská výška");
+  if (mode === "fvol") h = grad(R_VOL, `do ${VOL_MIN} cm³`, `${VOL_MAX}+ cm³`, "Objem plodu (odhad)") + `<div class="muted">údaj má ${FILT.filter(t => poolVolume(t.fobs)).length} z ${FILT.length} stromů</div>`;
+  if (F_SCALE[mode]) { const S = SCALES[F_SCALE[mode]]; h = grad(S.ramp, S.ticks[0][1], S.ticks.at(-1)[1], mode === "fcol" ? "Vybarvení plodů (0–10)" : "Výraznost lenticel (0–10)") + `<div class="muted">údaj má ${FILT.filter(S.val).length} z ${FILT.length} stromů${catLeft() ? ", další se počítají z fotek" : ""}</div>`; }
   if (mode === "year") h = grad(R_YEAR, Y_MIN, Y_MAX, "Rok posledního měření");
   const cnt = fn => { const c = {}; FILT.forEach(t => { const k = fn(t); c[k] = (c[k] || 0) + 1; }); return c; };
   if (mode === "typ") { const c = cnt(t => t.tg); h = "<b>Typ stanoviště</b>" + TYP_GROUPS.map(([k, l, col]) => `<div class="row"><span class="sw" style="background:${col}"></span>${l} <span class="muted">(${c[k] || 0})</span></div>`).join(""); }
@@ -337,9 +350,9 @@ function renderTable() { tblMain.render(); }
 const threatCsv = t => { const p = priorityOf(t); if (!p) return ["", "", "", "", ""]; const T = threatOf(t), l = x => x ? x.level : "";
   return [T.level ?? "", l(T.parts.health), l(T.parts.ext), Object.values(T.parts).filter(Boolean).map(x => causesText(x.causes)).filter(Boolean).join(", "), T.due ? "ano" : "ne"]; };
 function exportCSV() {
-  const rows = [["inv_c", "nazev", "lokalita", "lat", "lon", "presnost_gps_m", "nadm_vyska_m", "vyska_stromu_m", "nasazeni_koruny_m", "typ", "polykormon", "obvod_posledni", "obvod_ekviv_cm", "rok_mereni", "prirustek_cm_rok", "vsechna_mereni", "mereni_json", "doba_zrani", "zrani_od", "zrani_do", "kategorie", "pocet_fotek", "poznamka", "id", "ohrozeni", "zdravotni_stav", "vnejsi_rizika", "priciny_ohrozeni", "ohrozeni_k_overeni"]];
-  [...FILT].sort(SORTS.inv).forEach(t => rows.push([t.invLbl, t.name, t.area, t.lat ?? "", t.lon ?? "", t.acc ?? "", t.altTxt || t.alt || "", t.h ?? "", t.kor ?? "", t.typ || "", t.poly == null ? "" : t.poly ? "ano" : "ne", t.obvTxt || "", t.obv ? Math.round(t.obv) : "", t.obvYear || "", t.growth != null ? t.growth.toFixed(2) : "",
-    t.meas.map(m => `${m.year || "?"}: ${circText(m)}${m.author ? " (" + m.author + ")" : ""}`).join(" | "), JSON.stringify(t.meas.map(m => ({ rok: m.year ?? null, kmeny: m.stems || [], ekv: m.eq ?? null, ...(m.members ? { stromy: m.members } : {}), ...(m.sprouts ? { vymladky: m.sprouts } : {}), ...(m.bound ? { mez: m.bound } : {}), ...(m.approx ? { odhad: true } : {}) }))), t.zr || "", t.ripe ? ripeLabel({ from: t.ripe.from }) : "", t.ripe ? ripeLabel({ from: t.ripe.to ?? t.ripe.from }) : "", t.st.join(", "), t.photos.length, t.note || "", t.id, ...threatCsv(t)]));
+  const rows = [["inv_c", "nazev", "lokalita", "lat", "lon", "presnost_gps_m", "nadm_vyska_m", "vyska_stromu_m", "nasazeni_koruny_m", "typ", "polykormon", "obvod_posledni", "obvod_ekviv_cm", "rok_mereni", "prirustek_cm_rok", "vsechna_mereni", "mereni_json", "doba_zrani", "zrani_od", "zrani_do", "kategorie", "pocet_fotek", "poznamka", "id", "ohrozeni", "zdravotni_stav", "vnejsi_rizika", "priciny_ohrozeni", "ohrozeni_k_overeni", "kategorie_plodu", "kategorie_plodu_jistota", "vybarveni_0_10", "vybarveni_sd", "vybarveni_plodu", "lenticely_0_10", "lenticely_sd", "lenticely_plodu", "kategorie_velikosti", "velikost_podle"]];
+  [...FILT].sort((a, b) => (a.invNum ?? Infinity) - (b.invNum ?? Infinity) || 0).forEach(t => rows.push([t.invLbl, t.name, t.area, t.lat ?? "", t.lon ?? "", t.acc ?? "", t.altTxt || t.alt || "", t.h ?? "", t.kor ?? "", t.typ || "", t.poly == null ? "" : t.poly ? "ano" : "ne", t.obvTxt || "", t.obv ? Math.round(t.obv) : "", t.obvYear || "", t.growth != null ? t.growth.toFixed(2) : "",
+    t.meas.map(m => `${m.year || "?"}: ${circText(m)}${m.author ? " (" + m.author + ")" : ""}`).join(" | "), JSON.stringify(t.meas.map(m => ({ rok: m.year ?? null, kmeny: m.stems || [], ekv: m.eq ?? null, ...(m.members ? { stromy: m.members } : {}), ...(m.sprouts ? { vymladky: m.sprouts } : {}), ...(m.bound ? { mez: m.bound } : {}), ...(m.approx ? { odhad: true } : {}) }))), t.zr || "", t.ripe ? ripeLabel({ from: t.ripe.from }) : "", t.ripe ? ripeLabel({ from: t.ripe.to ?? t.ripe.from }) : "", t.st.join(", "), t.photos.length, t.note || "", t.id, ...threatCsv(t), catName(t) || "", catName(t) ? fruitCat(t).conf.toFixed(2) : "", ...Object.values(SCALES).flatMap(S => { const c = S.val(t); return c ? [S.num(c.m), c.sd == null ? "" : S.num(c.sd), c.n] : ["", "", ""]; }), t.sizeCat?.cat || "", t.sizeCat ? t.sizeCat.by === "weight" ? "hmotnost" : "objem" : ""]));
   const csv = "﻿" + rows.map(r => r.map(v => /[;"\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(";")).join("\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "katalog-oskerusi.csv"; a.click();
 }
@@ -437,6 +450,10 @@ function renderSiteBlocks(t) {
 /* ======================= DETAIL ======================= */
 const ST_LBL = Object.fromEntries(STATUS);
 let dTab = (() => { try { return localStorage.getItem("osk-dtab") || "p"; } catch { return "p"; } })(); // záložka detailu (pamatuje se)
+// změnily se jiné stromy: v otevřeném detailu se obnoví jen srovnání s katalogem (percentily, rozpětí), zbytek zůstane, jak je
+export function refreshCompare() {
+  const t = app.byId[app.sel]; if (!t || !$("fsize")) return; const s = fruitSummary(t); $("fsize").innerHTML = s.size; $("fsugar").innerHTML = s.sugar; if ($("fcol")) $("fcol").innerHTML = scalesHtml(t);
+}
 export function renderDetail() {
   const el = $("detail");
   if (miniMap) { miniMap.remove(); miniMap = null; miniBase = null; }
@@ -451,11 +468,11 @@ export function renderDetail() {
   const zoneLink = t.zone && t.zone !== OUTSIDE ? `<a href="#" data-area="${esc(t.zone)}">${esc(t.zone)}</a> <span class="muted">(${plural(same, "strom", "stromy", "stromů")})</span>` : `<span class="muted">${OUTSIDE}</span>`;
   const facts1 = [t.typ ? `<span title="${esc(t.hab?.full || "")}">${esc(t.typ)}</span>` : "", t.alt != null ? `${esc(String(t.altTxt || t.alt))} m n. m.` : "", zoneLink].filter(Boolean).join(" · ");
   const facts2 = [t.obv ? `obvod <b>${esc(obvStr(t))}</b>${t.obvYear ? ` <span class="muted">(${t.obvYear})</span>` : ""}` : `<span class="muted">${youngBare(t) ? YOUNG_TXT : "obvod neměřen"}</span>`, t.zr ? `zrání ${esc(t.zr)}` : "", t.photos.length ? `${t.photos.length} foto` : ""].filter(Boolean).join(" · ");
-  const doubt = existDoubt(t), nMeas = t.meas.length + t.fobs.length + t.tobs.length + (t.rec.height != null) + (t.rec.crown != null);
+  const doubt = existDoubt(t), nMeas = obsTotal(t);
   const tabs = [["p", "Přehled", ""], ["m", "Měření", nMeas], ["f", "Fotky", t.photos.length], ...(t.has ? [["s", "Místo", ""]] : [])];
   if (!tabs.some(x => x[0] === dTab)) dTab = "p";
   const pane = (k, html) => `<div class="dpane" data-pane="${k}"${dTab === k ? "" : " hidden"}>${html}</div>`;
-  const hero = mainPhotoOf(t.rec), rest = t.photos.filter(x => x !== hero).slice(-4).reverse();
+  const hero = mainPhotoOf(t.rec), rest = t.photos.filter(x => x !== hero).slice(-4).reverse(); // vedle hlavní fotky čtyři nejnovější
   const strip = t.photos.length ? `<section class="dstrip">${hero ? `<button class="hero${hero.h > hero.w ? " tall" : ""}" data-ph="${hero.id}"><img data-photo="${esc(hero.file)}" alt="strom" loading="lazy"></button>` : ""}
       <div class="thumbs">${rest.map(x => `<button data-ph="${x.id}"><img data-photo="${esc(x.thumb || x.file)}" alt="" loading="lazy"></button>`).join("")}<button class="more" data-goto="f">${t.photos.length > rest.length + (hero ? 1 : 0) ? `všech ${t.photos.length} →` : "Fotky →"}</button></div></section>`
     : `<section class="dstrip none"><span class="muted">Zatím žádné fotografie.</span> ${ro ? "" : `<a href="#" data-goto="f">Přidat fotky →</a>`}</section>`;
@@ -472,11 +489,10 @@ export function renderDetail() {
    ${pane("p", `${strip}
    <section><h4>Strom</h4><dl class="kv">
      <dt>GPS</dt><dd>${t.has ? `<span class="copy" title="Kliknutím zkopírujete" data-copy="${t.lat}, ${t.lon}">${fmtGPS(t)}</span>${t.acc ? ` <span class="muted">(± ${t.acc} m)</span>` : ""}` : `<span class="muted">neuvedeno</span>`}</dd>
-     <dt>Nadm. výška</dt><dd>${t.alt != null ? (t.altTxt || t.alt) + " m n. m." : "—"}</dd>
+     <dt>Nadm. výška</dt><dd>${t.alt != null ? `${t.altTxt || t.alt} m n. m.<div class="altbar" title="Nadmořská výška stromu v rozpětí katalogu"><i style="left:${f(t.alt)}"></i></div><div class="altax"><span>${lo}</span><span>${hi} m</span></div>` : "—"}</dd>
      ${t.h != null ? `<dt>Výška stromu</dt><dd>${fmtN(t.h)} m${t.hYear ? ` <span class="muted">(${t.hYear})</span>` : ""}</dd>` : ""}${t.kor != null ? `<dt>Nasazení koruny</dt><dd>${fmtN(t.kor)} m${t.korYear ? ` <span class="muted">(${t.korYear})</span>` : ""}</dd>` : ""}
-     ${t.typ ? `<dt>Typ stanoviště</dt><dd title="${esc(HABITAT_ABOUT)}">${esc(t.hab.full ? t.hab.full.charAt(0).toUpperCase() + t.hab.full.slice(1) : t.typ)} <span class="muted">(${esc(t.typ)})</span></dd>` : ""}${t.poly != null ? `<dt>Polykormon</dt><dd>${t.poly ? "ano – polykormon / vícekmen" : "ne"}</dd>` : ""}${t.zr ? `<dt>Doba zrání</dt><dd>${esc(t.zr)}${t.rec.ripening && t.rec.ripening !== t.zr ? ` <span class="muted">(${esc(t.rec.ripening)})</span>` : ""}${t.ripe && t.ripe.src && t.ripe.src !== "formulář" && t.ripe.src !== "pole zrání" ? ` <span class="muted" title="odkud se doba zrání převzala">· ${esc(t.ripe.src)}</span>` : ""}</dd>` : ""}
+     ${t.typ ? `<dt>Typ stanoviště</dt><dd title="${esc(HABITAT_ABOUT)}">${esc(t.hab.full ? t.hab.full.charAt(0).toUpperCase() + t.hab.full.slice(1) : t.typ)} <span class="muted">(${esc(t.typ)})</span></dd>` : ""}${t.poly != null ? `<dt>Polykormon</dt><dd>${t.poly ? "ano – polykormon / vícekmen" : "ne"}</dd>` : ""}
    </dl>
-   ${t.alt != null ? `<div class="altbar" title="Nadmořská výška stromu v rozpětí katalogu"><div class="mk" style="left:${f(t.alt)}"></div>${[lo, (lo + hi) / 2, hi].map(a => `<span class="ax" style="left:${f(a)}">${a}</span>`).join("")}</div><div style="height:16px"></div>` : ""}
    </section>
    ${fruitCard(t)}
    ${threatSection(t)}
@@ -558,8 +574,8 @@ function scoreRing(t) {
 // „Co doplnit“: odkaz rovnou na formulář, kde se mezera doplní; 📱 = sbírá se v terénu (telefon)
 const FIX = {
   pos: [["edit:gps", "upravit GPS"]], exist: [], circ: [["add:circ", "přidat měření"]], ptree: [["ph:tree", "přidat fotku"]],
-  wt: [["add:weight", "přidat vážení"]], sz: [["add:size", "přidat rozměry"]], pfruit: [["ph:fruit", "přidat fotku"]],
-  props: [["edit:fp_shape", "doplnit tvar a zbarvení"]], seeds: [["ph:seed", "fotka semen"], ["edit:fp_seeds", "množství semen"]], taste: [["edit:fp_taste", "doplnit chuť"]],
+  wt: [["add:weight", "přidat vážení"]], sz: [["add:size", "přidat rozměry"], ["ph:fruit", "fotka s měřítkem"]], pfruit: [["ph:fruit", "přidat fotku"]],
+  seeds: [["ph:seed", "fotka semen"], ["edit:fp_seeds", "množství semen"]], taste: [["edit:fp_taste", "doplnit chuť"]],
   ripe: [["edit:ripeFrom", "doplnit dobu zrání"]], yield: [["add:nofruit", "zapsat rok bez plodů"], ["edit:note", "poznámka"]],
 };
 const FIELD = new Set(["pos", "exist"]); // jen v terénu (upřesnění polohy, ověření existence)
@@ -567,7 +583,7 @@ function fixLinks(t, p) {
   let acts = FIX[p.k] || [];
   if (p.k === "site") acts = [...(!t.typ || t.poly == null ? [[!t.typ ? "edit:habitat" : "edit:poly", "doplnit typ / vícekmen"]] : []), ...(/půda/.test(p.why) ? [["site", "zjistit půdu"]] : [])];
   if (p.k === "seeds" && t.fp.seeds) acts = acts.filter(a => !a[0].startsWith("edit"));
-  const links = app.readOnly ? [] : acts.map(([a, l]) => `<a href="#" data-fix="${a}">${l} →</a>`);
+  const links = app.readOnly ? [] : acts.map(([a, l]) => `<a href="#" data-fix="${a}">${l}\u00a0→</a>`);
   if (FIELD.has(p.k)) links.push(`<span class="sc-field" title="Jen v terénu – aplikací v telefonu">📱 ověřit v terénu</span>`);
   return links.length ? `<div class="sc-fix">${links.join("")}</div>` : "";
 }
@@ -576,10 +592,10 @@ function scoreSection(t) {
   const b = scoreBand(r.score), lost = p => p.w * (1 - p.got), miss = r.parts.filter(p => p.got < 1).sort((a, c) => lost(c) - lost(a)), okP = r.parts.filter(p => p.got >= 1);
   const pts = v => (Math.round(v * 10) / 10).toString().replace(".", ",");
   return `<section id="dScore"><h4>Úplnost údajů</h4>
-    <div class="sc-head"><b style="color:${scoreColor(r.score)}">${r.score}</b> / 100 <span class="muted">– ${b[2]}${t.st.includes("nenalezena") ? " (nenalezený strom: nejvýš 30)" : ""}</span></div>
-    ${miss.length ? `<table class="sc-tbl"><tr><th>Co doplnit</th><th></th><th class="num">body</th></tr>${miss.map(p => `<tr><td>${esc(p.label)}</td><td><span class="muted">${esc(p.why)}</span>${fixLinks(t, p)}</td><td class="num">−${pts(lost(p))}<span class="sc-bar"><i style="width:${(p.got * 100).toFixed(0)}%"></i></span></td></tr>`).join("")}</table>` : `<div class="muted">Strom splňuje všechny standardy katalogu.</div>`}
-    ${okP.length ? `<div class="muted" style="font-size:12px;margin-top:4px">Splněno: ${okP.map(p => esc(p.label)).join(", ")}</div>` : ""}
-    <div class="muted" style="font-size:11.5px;margin-top:4px">Body podle standardů katalogu (poloha ± 5 m, změřený obvod, fotka stromu ne starší 5 let, plody ze 3 let po 10 kusech …)${r.parts.some(p => p.k === "wt") ? "" : "; plody se u tohoto stromu nehodnotí"}.</div></section>`;
+    <div class="sc-head sc-big"><b>${r.score}</b><span class="sc-of">/100</span><span class="sc-sd">${b[2]}${t.st.includes("nenalezena") ? " (nenalezený strom: nejvýš 30)" : ""}</span></div>
+    ${miss.length ? `<table class="sc-tbl"><tr><th>Co doplnit</th><th></th><th class="num">body</th></tr>${miss.map(p => `<tr><td>${esc(p.label)}</td><td><span class="muted">${esc(p.why)}</span> ${fixLinks(t, p)}</td><td class="num">−${pts(lost(p))}<span class="sc-bar"><i style="width:${(p.got * 100).toFixed(0)}%"></i></span></td></tr>`).join("")}</table>` : `<div class="muted">Strom splňuje všechny standardy katalogu.</div>`}
+    ${okP.length ? `<div class="muted sc-note">Splněno: ${okP.map(p => esc(p.label)).join(", ")}</div>` : ""}
+    <div class="muted sc-note">Body podle standardů katalogu (poloha ± 5 m, změřený obvod, fotka stromu ne starší 5 let, plody ze 3 let po 10 kusech a focené aspoň ve 2 dnech …). Tvar, vybarvení a lenticely se počítají z rozměrů a fotek, body za ně zvlášť nejsou${r.parts.some(p => p.k === "wt") ? "" : ". Plody se u tohoto stromu nehodnotí"}.</div></section>`;
 }
 // ohrožení: štítky v hlavičce (klik → sekce) a sekce s oběma částmi, podezřením a odkazem na posouzení
 // strom na seznamu k návštěvě: poznámka jako text, pole jen při úpravě
@@ -613,27 +629,32 @@ function threatSection(t) {
   const row = k => { const x = T.parts[k], h = T.hints.find(h => h.part === k), c = x && causesText(x.causes);
     return `<dt>${PARTS[k].label}</dt><dd>${x ? `<b>${x.level} – ${LEVELS[x.level][0]}</b> <span class="muted">${esc(PARTS[k].levels[x.level])}</span>${c ? `<div>${esc(c)}</div>` : ""}${x.note ? `<div>„${esc(x.note)}“</div>` : ""}
       <div class="muted" style="font-size:12px">${esc([x.date ? d(x.date) : null, x.author].filter(Boolean).join(" · "))}${x.stale ? `${x.date || x.author ? " · " : ""}<b class="th-due">${x.date ? "dlouho neaktualizováno" : "bez data"}</b>` : x.until ? ` · platí do ${dmy(x.until)}` : ""}</div>` : `<span class="muted">neposouzeno</span>${h ? `<div class="th-hint">podezření – ${esc(h.why)}</div>` : ""}`}</dd>`; };
+  const link = app.readOnly ? "" : `<a href="#" data-fix="add:threat">${T.due ? "posoudit ohrožení" : "nové hodnocení"} →</a>`;
+  if (T.level == null && !T.parts.health && !T.parts.ext && !T.hints.length) return `<section id="dThreat"><h4>Ohrožení</h4><div class="sc-fix th-none"><span class="muted">zatím neposouzeno</span>${link}</div></section>`;
   return `<section id="dThreat"><h4>Ohrožení</h4>
-    <div class="sc-head"><span class="th-dot" style="background:${l[1]}"></span><b>${l[0]}</b></div>
+    <div class="sc-head sc-big sc-word"><i class="col-sw" style="background:${l[1]}"></i><b>${l[0]}</b></div>
     <dl class="kv">${row("health")}${row("ext")}</dl>
-    ${app.readOnly ? "" : `<div class="sc-fix"><a href="#" data-fix="add:threat">${T.due ? "posoudit ohrožení" : "nové hodnocení"} →</a></div>`}</section>`;
+    ${link ? `<div class="sc-fix">${link}</div>` : ""}</section>`;
 }
+const sizeTitle = s => `Podle ${s.by === "weight" ? "hmotnosti" : "objemu odhadnutého z fotek (plody se nevážily, nebo jen pár)"}: ${s.by === "weight" ? "" : "≈ "}${num1(s.m)} ${s.by === "weight" ? "g" : "cm³"}, průměr z ${s.n} ${s.n === 1 ? "plodu" : "plodů"}${s.n < FEW_FRUITS ? `; méně než ${FEW_FRUITS} plodů, jen orientačně` : ""}. Malé = pod ${SIZE_LIMITS.small}, velké = od ${SIZE_LIMITS.large} (g nebo cm³).`;
 function fruitCard(t) {
   const f = fruitTraits(t.rec.note, t.rec.ripening), ph = t.photos.filter(x => x.kind === "fruit"), ob = t.fobs;
-  const fp = t.fp, props = [["Tvar", fp.shape], ["Zbarvení", (fp.colour || []).join(", ")], ["Chuť", fp.taste], ["Semena", fp.seeds], ["Pěkné plody", fp.nice ? "ano – pěkné / zajímavé" : null]].filter(([, v]) => v);
-  if (!f.any && !props.length && !ph.length && !ob.length) return "";
-  const yrs = [...ob.map(o => o.date), ...ph.map(p => p.date)].filter(Boolean).map(d => +String(d).slice(0, 4)).filter(y => y > 1990);
-  const span = yrs.length ? (Math.min(...yrs) === Math.max(...yrs) ? `${Math.min(...yrs)}` : `${Math.min(...yrs)}–${Math.max(...yrs)}`) : "";
-  const meas = [t.fruitW != null ? `<b>${fmt1(t.fruitW)} g</b>` : "", t.fruitWidth != null ? `<b>${fmt1(t.fruitWidth)}${t.fruitLen != null ? " × " + fmt1(t.fruitLen) : ""} cm</b>` : "", t.fruitSugar != null ? `cukr <b>${fmt1(t.fruitSugar)} °Bx</b>` : ""].filter(Boolean).join(" · ");
+  const fp = t.fp, props = [["Zbarvení", (fp.colour || []).join(", ")], ["Chuť", fp.taste], ["Semena", fp.seeds], ["Pěkné plody", fp.nice ? "ano – pěkné / zajímavé" : null]].filter(([, v]) => v);
+  if (!t.zr && !f.any && !props.length && !fp.shape && !ph.length && !ob.length) return "";
+  const sum = fruitSummary(t), size = t.sizeCat;
   const traits = Object.keys(TRAITS).flatMap(k => f[k]).filter(l => !PROP_TRAITS.has(l)); // tvar, barva, chuť, semena, pěkné mají vlastní pole
-  const ripe = t.zr ? esc(t.zr) : f.ripe ? esc(f.ripe.lab) + ` <span class="muted">(z poznámky)</span>` : "";
-  const strip = ph.slice(0, 8).map(x => `<button data-ph="${x.id}" title="${esc(x.caption || "")}${x.date ? " · " + esc(String(x.date).slice(0, 10)) : ""}"><img data-photo="${esc(x.thumb || x.file)}" alt="plody" loading="lazy"></button>`).join("");
-  return `<section class="fcard"><h4>Plody v kostce</h4><dl class="kv">
-    ${ripe ? `<dt>Zrání</dt><dd>${ripe}</dd>` : ""}
-    ${meas ? `<dt>Změřeno</dt><dd>${meas} <span class="muted">(${plural(ob.length, "pozorování", "pozorování", "pozorování")}${span ? ", " + span : ""})</span></dd>` : `<dt>Změřeno</dt><dd class="muted">zatím nic</dd>`}
+  const ripe = t.zr ? `${esc(t.zr)}${t.rec.ripening && t.rec.ripening !== t.zr ? ` <span class="muted">(${esc(t.rec.ripening)})</span>` : ""}${t.ripe && t.ripe.src && t.ripe.src !== "formulář" && t.ripe.src !== "pole zrání" ? ` <span class="muted" title="odkud se doba zrání převzala">· ${esc(t.ripe.src)}</span>` : ""}` : f.ripe ? esc(f.ripe.lab) + ` <span class="muted">(z poznámky)</span>` : "";
+  const many = ph.length > 6, strip = ph.slice(0, many ? 5 : 6).map(x => `<button data-ph="${x.id}" title="${esc(x.caption || "")}${x.date ? " · " + esc(String(x.date).slice(0, 10)) : ""}"><img data-photo="${esc(x.thumb || x.file)}" alt="plody" loading="lazy"></button>`).join("");
+  // řádek fotek plodů je tu vždy, i když jsou některé vidět i v pruhu nahoře
+  const photos = !ph.length ? `<div class="muted sc-note">Bez fotky plodů.</div>` : `<div class="fstrip">${strip}${many ? `<button class="more" data-goto="f" title="Všechny fotky">+${ph.length - 5}</button>` : ""}</div>`;
+  return `<section class="fcard"><h4>Plody</h4>${photos}<dl class="kv">
+    ${fruitCat(t) ? `<dt title="Podle barvy, určuje se sama z fotek">Kategorie vybarvení</dt><dd id="fcat">${catHtml(t)}</dd>` : ""}
+    ${size ? `<dt title="Malé, střední nebo velké podle hmotnosti, a kde chybí, podle objemu">Kategorie velikosti</dt><dd id="fsizecat" title="${esc(sizeTitle(size))}">${size.cat}</dd>` : ""}
+    ${sum.shape || fp.shape ? `<dt title="Podle změřených plodů; kde nejsou, zadaný ručně nebo z poznámky">Tvar</dt><dd id="fshape">${sum.shape || esc(fp.shape)}</dd>` : ""}
+    ${ripe ? `<dt>Doba zrání</dt><dd>${ripe}</dd>` : ""}
     ${props.map(([l, v]) => `<dt>${l}</dt><dd>${esc(v)}</dd>`).join("")}
     ${traits.length ? `<dt>Z poznámky</dt><dd><span class="fchips">${traits.map(l => `<i>${esc(l)}</i>`).join("")}</span></dd>` : ""}
-   </dl>${ph.length ? `<div class="fstrip">${strip}${ph.length > 8 ? `<span class="muted">+${ph.length - 8}</span>` : ""}</div>` : `<div class="muted" style="font-size:12px;margin-top:4px">Bez fotky plodů.</div>`}</section>`;
+   </dl><div id="fsize">${sum.size}</div>${fruitCat(t) ? `<div id="fcol">${scalesHtml(t)}</div>` : ""}<div id="fsugar">${sum.sugar}</div></section>`;
 }
 // porovnání let: průměr za rok (vážený počtem plodů) proti mediánu katalogu – je strom trvale velký, nebo měl dobrý rok?
 export async function saveTree(id, patchFn, msg) {
@@ -712,7 +733,11 @@ export function initCatalog() {
   $("csvBtn").addEventListener("click", exportCSV);
   initTip();
   window.addEventListener("resize", () => { if (app.tab === "vOver") renderOver(); });
-  app.hooks.select = select; app.hooks.showTab = showTab; app.hooks.pickOnMap = pickOnMap; app.hooks.saveTree = saveTree; app.hooks.setVisit = setVisit;
+  app.hooks.select = select; app.hooks.showTab = showTab; app.hooks.pickOnMap = pickOnMap; app.hooks.saveTree = saveTree;
+  app.hooks.fruitCat = id => app.byId[id] && fruitCat(app.byId[id]);
+  app.hooks.fruitCatsChanged = () => { if (activeKeys().some(k => ["fcat", "flent", "fcol", "ftop"].includes(k))) applyFilters(false); else {
+    const byCol = F_SCALE[$("colorBy").value]; if (byCol) drawMarkers(); if (byCol || F_SCALE[$("sort").value]) renderList(); if (app.tab === "vTbl") renderTable(); } };
+  app.hooks.setVisit = setVisit;
   app.hooks.colorOf = t => colorOf(t, $("colorBy").value);
   app.hooks.filterActive = () => anyActive();
   app.hooks.filteredCount = () => FILT.length; app.hooks.filteredTrees = () => FILT;

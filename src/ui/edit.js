@@ -41,8 +41,7 @@ export function openTreeForm(t, preset = {}, focus = null) {
         <label title="Začátek a konec zrání po třetinách měsíce (zač. / pol. / kon.)">Zrání od – do<span class="rng"><select name="ripeFrom"><option value="">—</option>${ripeOptions().map(([i, l]) => `<option value="${i}"${r.ripe?.from === i ? " selected" : ""}>${l}</option>`).join("")}</select><select name="ripeTo"><option value="">—</option>${ripeOptions().map(([i, l]) => `<option value="${i}"${(r.ripe?.to ?? r.ripe?.from) === i ? " selected" : ""}>${l}</option>`).join("")}</select></span></label>
         <label>Zrání – poznámka<input name="ripening" value="${esc(r.ripening ?? "")}" placeholder="volný text, např. pozdní, padá dlouho"></label>
         <fieldset class="fprops"><legend>Plody</legend>
-          ${["shape", "seeds", "taste"].map(k => `<label>${FRUIT_PROPS[k].label}<select name="fp_${k}"><option value="">—</option>${FRUIT_PROPS[k].opts.map(o => `<option${r.fruit?.[k] === o ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></label>`).join("")}
-          <div class="fp-col"><span>${FRUIT_PROPS.colour.label}</span>${FRUIT_PROPS.colour.opts.map(o => `<label class="chk"><input type="checkbox" name="fp_colour" value="${esc(o)}"${(r.fruit?.colour || []).includes(o) ? " checked" : ""}> ${esc(o)}</label>`).join("")}</div>
+          ${["seeds", "taste"].map(k => `<label>${FRUIT_PROPS[k].label}<select name="fp_${k}"><option value="">—</option>${FRUIT_PROPS[k].opts.map(o => `<option${r.fruit?.[k] === o ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></label>`).join("")}
           <label class="chk"><input type="checkbox" name="fp_nice"${r.fruit?.nice ? " checked" : ""}> ${FRUIT_PROPS.nice.label}</label>
         </fieldset>
         <label class="full">Kategorie<span class="checks">${STATUS.map(([k, l]) => `<label><input type="checkbox" name="status" value="${k}"${(r.status || []).includes(k) ? " checked" : ""}> ${l}</label>`).join("")}</span></label>
@@ -69,7 +68,7 @@ export function openTreeForm(t, preset = {}, focus = null) {
       lat: g ? g.lat : null, lon: g ? g.lon : null, acc: num(fd.get("acc")),
       alt: altN != null ? Math.round(altN) : (altRaw && /\d/.test(altRaw) ? parseInt(altRaw) : null), altText: altN == null && altRaw ? altRaw : null,
       habitat: parseHabitat(str(fd.get("habitat")))?.clean ?? null, poly: fd.get("poly") ? true : ((r.poly ?? (parseHabitat(r.habitat)?.poly ? true : null)) === true ? false : (r.poly ?? null)), ripening: str(fd.get("ripening")), ripe: (() => { const a = fd.get("ripeFrom"), b = fd.get("ripeTo"); if (a || b) { const x = +(a || b), y = +(b || a); return { from: Math.min(x, y), to: Math.max(x, y), src: "formulář" }; } const p = parseRipe(str(fd.get("ripening"))); return p ? { ...p, src: "pole zrání" } : null; })(),
-      fruit: normFruit({ shape: str(fd.get("fp_shape")), seeds: str(fd.get("fp_seeds")), taste: str(fd.get("fp_taste")), colour: fd.getAll("fp_colour"), nice: !!fd.get("fp_nice") }),
+      fruit: normFruit({ shape: r.fruit?.shape, colour: r.fruit?.colour, /* tvar a zbarvení se už nezadávají (počítají se z fotek); dřív zapsané hodnoty zůstávají */ seeds: str(fd.get("fp_seeds")), taste: str(fd.get("fp_taste")), nice: !!fd.get("fp_nice") }),
       status: fd.getAll("status"), note: str(fd.get("note")),
       _gpsBad: !!String(fd.get("gps") || "").trim() && !g,
     };

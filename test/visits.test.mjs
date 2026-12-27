@@ -14,7 +14,7 @@ const T = (o = {}) => ({ archived: false, st: [], tobs: [], has: true, lat: 50.5
   fp: { shape: "hruškovitý", colour: ["žlutý"], seeds: "běžně (2–4)", taste: "dobrá" }, rec: { note: "plodí", ripening: null, site: { key: "50.5,14", soil: { typ: "kambizem" } } }, nofruit: [],
   meas: [{ year: 2024, eq: 150, stems: [150], text: "150" }],
   fobs: [2022, 2023, 2024].map(y => ({ date: `${y}-09-10`, weight: 10, weightN: 10, width: 2, length: 2, sizeN: 10 })),
-  photos: [{ kind: "tree", date: "2025-05-01" }, { kind: "fruit", date: "2025-09-01" }, { kind: "seed", date: "2024-09-01" }], ...o });
+  photos: [{ kind: "tree", date: "2025-05-01" }, { kind: "fruit", date: "2025-09-01" }, { kind: "fruit", date: "2024-09-10" }, { kind: "seed", date: "2024-09-01" }], ...o });
 const WIN = new Date("2026-12-26T12:00"), SEA = new Date("2026-09-20T12:00");
 
 test("návštěva: zisk úplnosti jednoho stromu", () => {
@@ -27,7 +27,7 @@ test("návštěva: zisk úplnosti jednoho stromu", () => {
   assert.equal(visitGain(T({ acc: null }), { date: WIN }), null, "neuvedená přesnost stačí"); assert.deepEqual(visitGain(T({ acc: 15 }), { date: WIN }).tasks, ["pos"]);
   // plody: jen v sezóně a z jednoho roku jen třetina
   const nf = T({ fobs: [] }); assert.equal(visitGain(nf, { date: WIN }), null, "v zimě plody ne");
-  assert.equal(Math.round(visitGain(nf, { date: SEA }).gain * 10), 60, "třetina z 18 bodů");
+  assert.equal(Math.round(visitGain(nf, { date: SEA }).gain * 10), 67, "třetina z 20 bodů");
   // mladý strom se plody nehodnotí ani po změření
   const y = visitGain(T({ meas: [{ year: 2010, eq: 40, stems: [40], text: "40" }], fobs: [], photos: [] }), { date: SEA });
   assert.ok(!y.tasks.includes("fruit") && y.tasks.includes("circ"));

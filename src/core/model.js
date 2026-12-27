@@ -308,7 +308,11 @@ export function treeObsFrom({ kind, date, value, author, note, photo }, id = new
 //   weightTotal (g), weightN (počet vážených plodů), width, length (průměr cm), sizeN (počet měřených plodů),
 //   sugar (cukernatost ve °Bx), note, photo (id fotky u stromu, volitelně) }
 //   jen když jsou známé: widthSd, lengthSd (směrodatná odchylka mezi plody, cm), lengthN (u kolika plodů je změřená délka,
-//   když to nejsou všechny – plody otočené stopkou k fotoaparátu délku neukážou), approx: true (měřítko jen odhadnuté)
+//   když to nejsou všechny – plody otočené stopkou k fotoaparátu délku neukážou), approx: true (měřítko jen odhadnuté),
+//   auto: { v (verze programu), px (bodů fotky na mm), man (true = opravené nebo potvrzené ručně v measure-tool.js), fruits: [{ len, w, ws, wc, min, max, x, y, up (1 = směr ke stopce je změřený, ne odvozený z užšího konce) }] } – jednotlivé plody
+//   (mm: délka stopka–kalich, největší šířka, šířka ve čtvrtině délky od stopky a od kalichu, nejmenší a největší průměr; x, y = střed na fotce;
+//   obrys se neukládá, skládá ho fruitOutline ve fruit.js), odečtené programem z připojené fotky (tools/measure-photos.mjs); aplikace pak místo width a length
+//   používá průměry programu (withMeasured ve fruit.js)
 export const FEW_FRUITS = 10; // z méně plodů je průměr jen orientační
 export function sdOf(vals) {
   const v = vals.filter(x => x != null); if (v.length < 2) return null;
@@ -323,7 +327,7 @@ export function roughWhy(o, k = "size") {
   return why.length ? why.join("; ") : null;
 }
 // "100 g / 10" → průměr; vrací null, když nic nedává smysl
-export function fruitObsFrom({ date, author, weightTotal, weightN, width, length, sizeN, sugar, note, photo, widthSd, lengthSd, lengthN, approx }, id = newId(8)) {
+export function fruitObsFrom({ date, author, weightTotal, weightN, width, length, sizeN, sugar, note, photo, widthSd, lengthSd, lengthN, approx, auto }, id = newId(8)) {
   const num = v => (v === "" || v == null || !isFinite(+v) || +v <= 0) ? null : +v;
   const wt = num(weightTotal), wn = num(weightN) ?? (wt != null ? 1 : null);
   const o = { id, date: date || null, author: author || null, weight: wt != null && wn ? Math.round(wt / wn * 10) / 10 : null,
@@ -335,6 +339,7 @@ export function fruitObsFrom({ date, author, weightTotal, weightN, width, length
   if (o.length != null && (num(lengthN) ?? o.sizeN) > 1 && sd(lengthSd) != null) o.lengthSd = sd(lengthSd);
   if (o.length != null && num(lengthN) != null && +lengthN < o.sizeN) o.lengthN = +lengthN;
   if (approx && o.sizeN != null) o.approx = true;
+  if (auto?.fruits?.length && o.photo && o.sizeN != null) o.auto = auto;
   return o.weight == null && o.width == null && o.length == null && o.sugar == null ? null : o;
 }
 

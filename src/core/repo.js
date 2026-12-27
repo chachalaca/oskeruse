@@ -21,6 +21,7 @@ export class Repo {
     this.errors = [];           // [{path, msg}]
     this.marker = null;
     this._chain = Promise.resolve();
+    this._pending = 0;         // kolik zápisů čeká nebo běží; kontrola složky je pouští před sebe
   }
 
   /* ---------- složka ---------- */
@@ -50,7 +51,9 @@ export class Repo {
   }
 
   // Projde složku a načte jen změněné soubory. Vrací sadu změněných a odstraněných id.
+  // Uživatel může mezitím ukládat: zápisy mají přednost a co se během kontroly uložilo, kontrola nepřepíše (pozná to podle vyměněné položky ve files).
   async scan(onProgress) {
+    const start = new Map(this.files);
     const changed = new Set(), removed = new Set(), seen = new Set(), errors = [], conflicts = [];
     let total = 0, done = 0;
     for (const type of TYPES) {
@@ -68,10 +71,13 @@ export class Repo {
       await pool(entries, POOL, async (e) => {
         const path = `${dirName}/${e.name}`; seen.add(path);
         try {
-          const f = await e.getFile();
-          const prev = this.files.get(path);
+          while (this._pending) await this._chain;
+          const prev = this.files.get(path), saved = () => { const now = this.files.get(path); if (now === prev) return false; if (now) idsInDir.set(now.id, path); return true; };
+          const f = await e.getFile(); if (saved()) return;
           if (prev && prev.m === f.lastModified && prev.s === f.size && this.records[type].has(prev.id)) { idsInDir.set(prev.id, path); return; }
-          const rec = parseRecord(await f.text(), path);
+          let text; try { text = await f.text(); } catch (err) { if (saved()) return; throw err; }
+          if (saved()) return;
+          const rec = parseRecord(text, path);
           if (rec.type !== type) throw new Error(`${path}: záznam typu ${rec.type} ve složce ${dirName}`);
           if (e.name !== rec.id + ".json") errors.push({ path, msg: `Soubor obsahuje záznam s id ${rec.id} – název souboru má být ${rec.id}.json.` });
           if (idsInDir.has(rec.id)) { errors.push({ path, msg: `Záznam ${rec.id} je zároveň v souboru ${idsInDir.get(rec.id)} – tento soubor se ignoruje.` }); return; }
@@ -89,7 +95,7 @@ export class Repo {
     }
     // soubory, které zmizely
     for (const [path, v] of [...this.files]) {
-      if (seen.has(path)) continue;
+      if (seen.has(path) || start.get(path) !== v) continue; // založené nebo uložené až během kontroly
       this.files.delete(path); this.cache.del(path);
       if (![...this.files.values()].some(o => o.id === v.id)) { this.records[v.type]?.delete(v.id); removed.add(v.id); }
     }
@@ -103,7 +109,7 @@ export class Repo {
 
   /* ---------- zápis ---------- */
   // Zápisy jdou postupně za sebou (žádné souběžné zápisy do jednoho souboru).
-  _serial(fn) { const p = this._chain.then(fn, fn); this._chain = p.catch(() => {}); return p; }
+  _serial(fn) { this._pending++; const run = async () => { try { return await fn(); } finally { this._pending--; } }, p = this._chain.then(run, run); this._chain = p.catch(() => {}); return p; }
 
   // patchFn(aktuální záznam) → objekt se změněnými poli
   update(type, id, patchFn, who) {
