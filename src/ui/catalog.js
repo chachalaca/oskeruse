@@ -5,7 +5,7 @@ import { threatOf, priorityOf, causesText, LEVELS, UNRATED, PARTS, OLD_CM, young
 import { measPane, bindMeasPane, fruitSummary, obsTotal, num1 } from "./observations.js";
 import { scoreColor, R_SCORE } from "./util.js";
 import { hav, live, circText, STATUS, parseHabitat, HABITAT_ABOUT, mainPhotoOf, FEW_FRUITS } from "../core/model.js";
-import { FIELD_LABELS } from "../core/changes.js";
+import { detailsHTML, authorHTML } from "./history.js";
 import { SITE_PARTS, CLIM_Y, HOR_AZ, siteKey, fetchSite } from "../core/site.js";
 import { photoSection, bindPhotoSection, openLightbox } from "./photos.js";
 import { fruitTraits, TRAITS, ripeLabel, PROP_TRAITS, poolVolume, SIZE_LIMITS } from "../core/fruit.js";
@@ -141,15 +141,15 @@ function markFilterScope() {
   const active = anyActive(), tab = document.querySelector(`.tab[data-v="${app.tab}"]`);
   document.querySelector(".tabs").classList.toggle("fon", active);
   document.querySelectorAll(".tab[data-f] .tbadge").forEach(b => { b.textContent = FILT.length; b.title = `Zobrazeno podle filtru: ${FILT.length} stromů`; });
-  const off = active && tab && !tab.hasAttribute("data-f");
+  const off = active && !tab?.hasAttribute("data-f"); // historie katalogu (z Nastavení) kartu nemá
   document.querySelector(".filters").classList.toggle("foff", !!off);
   const sc = $("fScope"); sc.hidden = !off;
-  if (off) sc.textContent = `Karta „${tab.firstChild.textContent.trim()}“ pracuje s celým katalogem – filtr se tu neuplatňuje.`;
+  if (off) sc.textContent = `${tab ? `Karta „${tab.firstChild.textContent.trim()}“` : "Historie"} pracuje s celým katalogem – filtr se tu neuplatňuje.`;
 }
 export function renderCurrentTab() {
   if (app.tab === "vLoc") { renderLoc(); if (app.zoneSel) renderZone(); } if (app.tab === "vOver") renderOver(); if (app.tab === "vTbl") renderTable();
   if (app.tab === "vOrch") app.hooks.renderOrchards?.(); if (app.tab === "vCheck") app.hooks.renderCheck?.(); if (app.tab === "vField") app.hooks.renderField?.();
-  if (app.tab === "vIns") app.hooks.renderInsights?.(); if (app.tab === "vPlan") app.hooks.renderPlan?.();
+  if (app.tab === "vIns") app.hooks.renderInsights?.(); if (app.tab === "vPlan") app.hooks.renderPlan?.(); if (app.tab === "vHist") app.hooks.renderHistory?.();
 }
 
 /* ======================= MAPA ======================= */
@@ -536,8 +536,9 @@ export function renderDetail() {
   el.querySelectorAll("[data-copy]").forEach(s => s.addEventListener("click", () => { navigator.clipboard && navigator.clipboard.writeText(s.dataset.copy); s.textContent = "zkopírováno ✓"; }));
   el.querySelector("#siteRetry")?.addEventListener("click", () => ensureSite(t, true));
   el.querySelector("#histBtn")?.addEventListener("click", e => {
-    e.preventDefault(); const FL = FIELD_LABELS;
-    $("hist").innerHTML = `<ul style="margin:6px 0 0;padding-left:16px">${[...t.rec.history].reverse().slice(0, 30).map(h => `<li>${new Date(h.at).toLocaleString("cs-CZ")} · ${esc(h.from ? `${h.from} (přidal/a ${h.by || "?"})` : h.by || "?")}: ${[...new Set(h.fields.map(f => FL[f] || f))].join(", ")}</li>`).join("")}</ul>`;
+    e.preventDefault(); const box = $("hist"); if (box.innerHTML) { box.innerHTML = ""; return; }
+    box.innerHTML = `<ul style="margin:6px 0 0;padding-left:16px">${t.rec.history.map((h, i) => [h, i]).reverse().map(([h, i]) => `<li>${new Date(h.at).toLocaleString("cs-CZ")} · ${authorHTML(h)}<br>${detailsHTML(t.rec, i)}</li>`).join("")}</ul>`;
+    box.parentElement.scrollIntoView({ block: "start", behavior: "smooth" }); // odkaz je úplně dole, seznam by se otevřel pod okrajem
   });
   el.querySelectorAll("[data-fophoto]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); openLightbox(t.id, a.dataset.fophoto); }));
   // nabídka ⋯ u řádku pozorování (Upravit / Smazat) – vždy vidět, funguje i na dotykovém displeji

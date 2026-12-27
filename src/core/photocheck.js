@@ -18,6 +18,12 @@ export function photoFar(rec, p) {
   if (!isTreePhoto(p) || p.checked || p.gps?.lat == null || rec.lat == null) return null;
   const d = dist(rec, p.gps); return d > WARN_M ? d : null;
 }
+// Fotka ke stromu patří, chybná je poloha v ní: převezme polohu stromu a už se nehlásí. Původní poloha zůstane v gpsOrig,
+// takže jde vrátit; při přesunu fotky k jinému stromu se vrátí sama.
+export const fixPhotoGps = (rec, p) => ({ ...p, gps: { lat: rec.lat, lon: rec.lon }, gpsOrig: p.gpsOrig || p.gps || null, checked: true });
+export function restorePhotoGps(p) { const { gpsOrig, checked, ...q } = p; return gpsOrig ? { ...q, gps: gpsOrig } : p; }
+// stromy u místa pořízení fotky (id, od nejbližšího)
+export const treesAt = (trees, gps, except, max = 60) => gps?.lat == null ? [] : trees.filter(r => !r.archived && r.lat != null && r.id !== except).map(r => ({ id: r.id, d: dist(r, gps) })).filter(x => x.d < max).sort((a, b) => a.d - b.d).slice(0, 3).map(x => x.id);
 // trees: záznamy stromů → funkce (strom, fotka) → { trees: [id navržených stromů], why } | null
 export function photoChecker(trees) {
   const T = trees.filter(r => !r.archived && r.short).map(r => ({ id: r.id, lat: r.lat, lon: r.lon, ...split(r.short) }));

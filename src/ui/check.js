@@ -1,7 +1,7 @@
 import { app, $, esc, confirmBox } from "./util.js";
 import { validateTree, live, isTreePhoto } from "../core/model.js";
-import { suspectPhotos } from "../core/photocheck.js";
-import { hydrate, openLightbox, movePhoto, movePhotoDialog, removePhoto, sameFile } from "./photos.js";
+import { suspectPhotos, photoFar } from "../core/photocheck.js";
+import { hydrate, openLightbox, movePhoto, movePhotoDialog, removePhoto, sameFile, farTxt, fixGps, deletePhoto } from "./photos.js";
 import { renderReview, reviewOpen, reviewLoaded, loadReview, REVIEW_DIR } from "./review.js";
 import { renderInbox, inboxCount } from "./inbox.js";
 import { renderMeasured, fmOpen } from "./measure.js";
@@ -75,10 +75,15 @@ async function findDupes() {
 const openDupes = () => (dupes || []).map(g => g.filter(x => phOf(x.tree, x.pid))).filter(g => g.length > 1 && !g.every(x => phOf(x.tree, x.pid).checked) && (g.some(x => isTreePhoto(phOf(x.tree, x.pid))) || new Set(g.map(x => x.tree)).size < g.length));
 function renderPhotoCheck(el) {
   const ro = app.readOnly, S = suspectPhotos(app.trees.map(t => t.rec)), D = openDupes();
+  // vyfocené daleko od stromu, ale ne u jiného stromu (ty už jsou výš)
+  const sus = new Set(S.map(x => x.p.id)), F = app.trees.filter(t => !t.archived).flatMap(t => live(t.rec.photos).filter(p => !sus.has(p.id) && photoFar(t.rec, p) != null).map(p => ({ rec: t.rec, p })));
+  const act = (k, x, txt, tip = "") => `<button class="btn sm" data-${k}="${x.rec.id}|${x.p.id}"${tip ? ` title="${tip}"` : ""}>${txt}</button>`;
+  const fix = x => photoFar(x.rec, x.p) == null ? "" : act("pcfix", x, "opravit polohu fotky", "Fotka patří k tomuto stromu – převezme jeho polohu");
   const lnk = id => `<a data-id="${id}">${esc(app.byId[id].invLbl)} · ${esc(app.byId[id].short)}</a>`;
   const img = (id, p) => `<button class="pc-img" data-pcimg="${id}|${p.id}" title="Zvětšit"><img data-photo="${esc(p.thumb || p.file)}" alt="" loading="lazy"></button>`;
   el.innerHTML = `<p class="muted" style="font-size:12.5px;margin:0 0 6px">Fotky stromů, jejichž popisek nebo místo pořízení ukazuje na jiný strom. „V pořádku“ znamená, že fotka patří tam, kde je, a víc se nehlásí.</p>
-    ${S.length ? S.map(x => `<div class="pc-row">${img(x.rec.id, x.p)}<div>${lnk(x.rec.id)} <span class="muted">· ${esc(x.why)}</span>${ro ? "" : `<div class="pc-act">${x.trees.map(id => `<button class="btn sm" data-pcmove="${x.rec.id}|${x.p.id}|${id}">→ ${esc(app.byId[id].invLbl)} · ${esc(app.byId[id].short)}</button>`).join("")}<button class="btn sm" data-pcother="${x.rec.id}|${x.p.id}">jiný strom…</button><button class="btn sm" data-pcok="${x.rec.id}|${x.p.id}">v pořádku</button></div>`}</div></div>`).join("") : `<p class="ok">✓ Popisky a místa fotek odpovídají stromům.</p>`}
+    ${S.length ? S.map(x => `<div class="pc-row">${img(x.rec.id, x.p)}<div>${lnk(x.rec.id)} <span class="muted">· ${esc(x.why)}</span>${ro ? "" : `<div class="pc-act">${x.trees.map(id => `<button class="btn sm" data-pcmove="${x.rec.id}|${x.p.id}|${id}">→ ${esc(app.byId[id].invLbl)} · ${esc(app.byId[id].short)}</button>`).join("")}${act("pcother", x, "jiný strom…")}${fix(x)}${act("pcrm", x, "smazat")}${act("pcok", x, "v pořádku")}</div>`}</div></div>`).join("") : `<p class="ok">✓ Popisky a místa fotek odpovídají stromům.</p>`}
+    ${F.length ? `<p id="pcFar" style="margin:12px 0 2px"><b style="font-size:13px">Vyfocené daleko od stromu (${F.length})</b></p><p class="muted" style="font-size:12.5px;margin:0 0 6px">Podle GPS vznikly jinde než strom, ke kterému jsou zařazené. Většinou je chybná jen poloha ve fotce.</p>${F.map(x => `<div class="pc-row">${img(x.rec.id, x.p)}<div>${lnk(x.rec.id)} <span class="muted">· vyfoceno ${farTxt(x.rec, x.p)} stromu</span>${ro ? "" : `<div class="pc-act">${fix(x)}${act("pcother", x, "jiný strom…")}${act("pcrm", x, "smazat")}</div>`}</div></div>`).join("")}` : ""}
     <p style="margin:12px 0 6px"><b style="font-size:13px">Stejný snímek na více místech${dupes ? ` (${D.length})` : ""}</b></p>
     ${!dupes ? `<button class="btn" id="pcDup">Najít stejné snímky</button> <span class="muted" style="font-size:12.5px">porovná soubory fotek, trvá několik sekund</span>`
       : D.length ? D.map((g, i) => `<div class="pc-row">${img(g[0].tree, phOf(g[0].tree, g[0].pid))}<div>${g.map(x => `<div class="pc-act">${lnk(x.tree)}${ro ? "" : ` <button class="btn sm" data-pcdel="${x.tree}|${x.pid}">odebrat odtud</button>`}</div>`).join("")}${ro ? "" : `<div class="pc-act"><button class="btn sm" data-pcokg="${i}">v pořádku</button></div>`}</div></div>`).join("") : `<p class="ok">✓ Žádné další stejné snímky.</p>`}`;
@@ -89,6 +94,8 @@ function renderPhotoCheck(el) {
   on("pcimg", ([id, pid]) => { openLightbox(id, pid); });
   on("pcmove", ([id, pid, to], b) => { b.disabled = true; return movePhoto(id, pid, to); });
   on("pcother", ([id, pid]) => movePhotoDialog(id, pid));
+  on("pcfix", ([id, pid], b) => { b.disabled = true; return fixGps(id, pid); });
+  on("pcrm", ([id, pid]) => deletePhoto(id, pid));
   on("pcok", ([id, pid]) => ok(id, [pid]));
   on("pcdel", async ([id, pid]) => await confirmBox(`Odebrat tuto fotku u stromu ${esc(app.byId[id].short)}? Jinde zůstane.`, "Odebrat", true) && removePhoto(id, pid, "Fotka odebrána."));
   on("pcokg", async ([i]) => { const by = new Map(); for (const x of D[i]) (by.get(x.tree) || by.set(x.tree, []).get(x.tree)).push(x.pid); for (const [id, pids] of by) if (!await ok(id, pids)) return false; return true; });

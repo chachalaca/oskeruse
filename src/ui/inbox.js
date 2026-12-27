@@ -17,7 +17,8 @@ import { tripPoints } from "../core/visits.js";
 import { buildPack, derivedId, recordSummary, OBS, obsKind, obsValue, sizesFrom, sizesText, parseSizes, INBOX_DIR, DONE_DIR } from "../core/field.js";
 import { processImage } from "./photos.js";
 import { Tg, TG_FILE, inviteCode, findGroups, newKey, digest, packDelay, PACK_WAIT } from "../core/tg.js";
-import { packCaption } from "../core/changes.js";
+import { packCaption, packChanges } from "../core/changes.js";
+import { logSend } from "./history.js";
 import qrcode from "qrcode-generator";
 
 /* ---------- balíček pro telefony ---------- */
@@ -53,15 +54,22 @@ async function publishOnce() {
     const cfg = await tgConf(); if (!cfg || app.readOnly) return;
     // nejdřív vybrat frontu, ať balíček zná i právě odeslané nové stromy (telefony je pak neschovají)
     await pullTelegram(true);
-    const created = new Date().toISOString(), p = { ...JSON.parse(packJSON()), pending: await pendingNewTrees() }, hash = await digest(packCmp(p));
-    await tgClient(cfg).publishPack(JSON.stringify({ ...p, created }), hash, old => packCaption(app.trees, p, old));
+    const created = new Date().toISOString(), p = { ...JSON.parse(packJSON()), pending: null }, wait = await pendingNewTrees(); p.pending = [...wait.keys()].sort();
+    const hash = await digest(packCmp(p)); let sent = null;
+    const ok = await tgClient(cfg).publishPack(JSON.stringify({ ...p, created }), hash, (old, had) => {
+      const ch = old ? packChanges(app.trees, p, old) : null, fresh = p.pending.filter(id => !old?.pending?.includes(id));
+      const text = packCaption(p.trees.length, ch, { first: !had, waiting: fresh.map(id => wait.get(id)) });
+      sent = { at: created, by: app.user || null, text, changes: ch ? ch.list.flatMap(c => c.at.map(at => [c.id, at])) : [] };
+      return text;
+    });
+    if (ok && sent) await logSend({ ...sent, at: new Date().toISOString() }).catch(e => console.warn("deník balíčků", e));
     if (tgState.err?.startsWith("balíček")) tgState.err = null;
   } catch (e) { console.warn("Telegram – balíček", e); if (!e.offline) tgState.err = "balíček: " + e.message; else if (!tgPackTimer) tgPackTimer = setTimeout(publishTgPack, 60000); }
 }
 // nové stromy z terénu, které čekají na kontrolu (v balíčku pro telefony – ať je tam pořád vidí)
 async function pendingNewTrees() {
   const { items, state } = await loadAll();
-  return [...new Set([...items.values()].filter(it => it.r.tree.new && isOpen(it, state) && !app.byId[treeIdOf(it.r)]).map(it => treeIdOf(it.r)))].sort();
+  return new Map([...items.values()].filter(it => it.r.tree.new && isOpen(it, state) && !app.byId[treeIdOf(it.r)]).map(it => [treeIdOf(it.r), it.r.author || ""])); // id → kdo ho založil
 }
 // vybere frontu záznamů z Telegramu do prichozi/ (samo nejvýš jednou za 2 minuty, tlačítkem hned)
 // Souběžné vybírání (tlačítko během samočinného): tlačítko počká na probíhající a pak vybere znovu.

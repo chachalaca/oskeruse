@@ -108,8 +108,10 @@ Na počítači k tomu slouží záložka **Z terénu**.
    přejdou k němu, nový strom se nezaloží). Stav zpracování je v `prichozi/zpracovani.json` (sdílí všechny počítače),
    soubory, ve kterých už nic nečeká, se samy přesunou do `prichozi/zpracovano/`.
 
-U balíčku stromů je ve skupině stručný popis změn za posledních 24 hodin (nebo od minulého balíčku): kdo, co a u kterých
-inventárních čísel (`src/core/changes.js`). Tento popis zašifrovaný není, proto v něm nejsou názvy stromů, polohy ani hodnoty.
+U balíčku stromů je ve skupině napsáno, které změny si ho vyžádaly: nový balíček se porovná s minulým a ke každému rozdílu
+se dohledá úprava a její autor (`packChanges` v `src/core/changes.js`). Zpráva zašifrovaná není, proto jsou v ní stromy jen inventárním
+číslem a hodnoty jen u měření a výběrových údajů; u poloh, názvů, poznámek a popisků fotek je jen to, že se změnily. Odeslání se
+zapisuje do deníku v katalogu (`balicky/<měsíc>-<počítač>.json`) a je vidět v historii katalogu.
 
 Soubory ve skupině jsou zašifrované klíčem z QR kódu (AES-GCM) – Telegram ani členové skupiny polohy stromů nevidí;
 QR kód proto dávejte jen lidem z týmu. Při úniku: v @BotFather `/revoke` (nový token) a
@@ -175,6 +177,10 @@ nebo uvolňovaný od tlaku okolních stromů). Písmena se kombinují, první je
 Polykormon / vícekmen (v metodice písmeno P) je samostatný znak `poly` (ano / ne / nezjištěno); zápis s P se při
 uložení přesune do něj. Kontrola dat nabízí stromy s vícekmenným měřením, u kterých znak chybí.
 
+Fotka stromu, která podle GPS vznikla víc než 50 m od jeho polohy, má červený štítek se vzdáleností. Kliknutím na něj se dá
+**opravit poloha fotky** (převezme polohu stromu, původní zůstane v záznamu a jde vrátit ve velkém zobrazení), fotku **přesunout**
+k jinému stromu, nebo **smazat**. Všechny takové fotky jsou v Kontrole dat pod „Fotky u nesprávného stromu?“.
+
 Doba zrání se ukládá strukturovaně v poli `ripe` = `{ from, to }` po třetinách měsíce (index = měsíc × 3 + 0/1/2 pro
 začátek / polovinu / konec; „kon. IX. – zač. X.“ = `{ from: 29, to: 30 }`), volný text zůstává v poli `ripening`.
 Ve formuláři se vybírá „Zrání od – do“; seznam lze podle zrání řadit i filtrovat.
@@ -214,6 +220,7 @@ Výsledná složka `data/` je počáteční obsah sdílené složky katalogu –
 | `tools/README.md` | postup importu (WhatsApp, fotky, pozorování plodů, Ke kontrole) a doplňování stanoviště |
 | `src/teren.html`, `src/teren.js`, `src/ui/field.js`, `src/ui/inbox.js`, `src/core/field.js`, `src/core/zip.js` | terénní aplikace pro telefon (adresa teren/, výzva k instalaci), záložka Z terénu (Telegram, zpracování záznamů z terénu), formát balíčku a záznamů, ZIP bez komprese |
 | `src/core/tg.js` | výměna dat přes Telegram: šifrování, pozvánka (QR), fronta záznamů v připnutých zprávách, balíček odkazovaný z popisu skupiny (test s falešným Telegramem: `test/fake-telegram.mjs`) |
+| `src/core/changes.js`, `src/ui/history.js` | historie celého katalogu (odkaz v Nastavení ⚙): kdo, kdy a co v katalogu změnil, po dnech, s výběrem autora, druhu změny a stromu (z historie záznamů); popis změn u balíčku v Telegramu |
 | `src/ui/review.js` | seznam Ke kontrole v záložce Kontrola dat: přiřazení nejistých fotek z importů ke stromům, otázky k údajům |
 | `src/ui/insights.js` | záložka Poznatky: přírůstek obvodu a odhad stáří, obnova hustých oblastí, vliv nadmořské výšky, stanoviště × okolí (body v `analyza-okoli.json`), plody (počítá se živě z dat) |
 | `src/core/volume-model.js`, `src/ui/insvol.js` | Poznatky → *Na čem závisí objem plodu?*: souvislosti objemu s ostatními údaji a model ze sezóny a nadmořské výšky, vliv obvodu (stáří) s grafem jednotlivých stromů a ověření, jestli jsou velkoplodé stromy častější mezi starými, zkoušený vždy na vynechané lokalitě; bez šířky, délky a hmotnosti, ze kterých se objem počítá |

@@ -133,7 +133,7 @@ export class Tg {
 
   /* balíček stromů */
   // popis skupiny nese i adresu proxy – telefony si ji odtud vezmou samy (bez nového QR kódu)
-  // caption = text, nebo funkce (minulý balíček | null) → text (vysvětlení změn; když selže, balíček odejde i bez něj)
+  // caption = text, nebo funkce (minulý balíček | null, byl nějaký?) → text (vysvětlení změn; když selže, balíček odejde i bez něj)
   async publishPack(json, hash, caption) {
     const ch = await this.chat(), old = packRef(ch.description), proxy = (this.cfg.proxy || "").replace(/\/+$/, "");
     const sameProxy = !proxy || proxyRef(ch.description) === proxy;
@@ -141,7 +141,7 @@ export class Tg {
     let mark;
     if (old && old.hash === hash) mark = `[osk1:${old.msg}:${old.hash}:${old.file}]`; // jen doplnit adresu proxy
     else {
-      if (typeof caption === "function") { const f = caption; try { caption = f(old ? await this.prevPack(old) : null); } catch (e) { console.warn("Telegram – popis změn", e); caption = "🌳 Balíček stromů pro terén"; } }
+      if (typeof caption === "function") { const f = caption; try { caption = f(old ? await this.prevPack(old) : null, !!old); } catch (e) { console.warn("Telegram – popis změn", e); caption = "🌳 Balíček stromů pro terén"; } }
       const m = await this.sendFile(await encrypt(this.cfg.key, await pack(json)), "teren-balicek.json.osk", caption); mark = `[osk1:${m.message_id}:${hash}:${m.document.file_id}]`;
       lastPack = { hash, json };
     }

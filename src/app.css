@@ -849,6 +849,11 @@ table.tbl tr.gone td{background:#faf3ef}
 .pc-img{border:0;padding:0;width:72px;height:72px;flex:none;border-radius:6px;overflow:hidden;background:#eee6d6;cursor:zoom-in}
 .pc-img img{width:100%;height:100%;object-fit:cover;display:block}
 .fm-row .fm-img{position:relative;width:260px;height:auto;max-width:50%}.fm-img img{height:auto}.fm-img svg{position:absolute;inset:0;width:100%;height:100%}.fm-img polygon{fill:none;stroke:#1d4ed8;stroke-width:2px;vector-effect:non-scaling-stroke}.fm-img polygon.off{stroke:#fff;stroke-dasharray:5 4;opacity:.85}.fm-res{margin:3px 0}
+button.ph-far{border:0;font-family:inherit;cursor:pointer}.gal .ph-far[data-far]{cursor:pointer}button.ph-far:hover,.gal .ph-far[data-far]:hover{background:#b52c23}
+.far-top{display:flex;gap:12px;align-items:flex-start;margin-bottom:12px}.far-top img{width:110px;height:82px;object-fit:cover;border-radius:6px;flex:none}.far-top p{margin:0}
+.far-opt{display:grid;grid-template-columns:210px 1fr;gap:12px;align-items:center;margin:8px 0;font-size:13px}@media(max-width:520px){.far-opt{grid-template-columns:1fr;gap:3px}}
+.hist a{cursor:pointer}.hi-sent{font-size:11.5px;color:var(--muted);white-space:nowrap}.hi-msg{white-space:pre-line}.hi-top{display:flex;justify-content:space-between;align-items:center;margin-top:8px}.hi-top h2{font:600 20px var(--serif);margin:0}.hi-bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:12px;font-size:13px}.hi-bar select,.hi-bar input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;max-width:240px}.hi-bar input{width:220px}
+.hi-row{display:grid;grid-template-columns:190px 1fr;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}.hi-who span{display:block;font-size:12px}.hi-row ul{list-style:none;padding:0}.hi-row li{display:grid;grid-template-columns:42px 1fr}.hi-sum{font-size:12px;margin-bottom:3px}.hi-c b{font-weight:600}.hi-c+.hi-c::before{content:" · ";color:var(--muted)}#hist li{margin-bottom:4px}@media(max-width:700px){.hi-row{grid-template-columns:1fr;gap:3px}}
 .pc-act,.mv-hint{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:5px}.mv-hint{margin:0 0 8px}
 /* měření plodů z fotky krok za krokem (measure-tool.js) */
 .mt-bg{padding:2vh 12px;overflow:hidden}.modal.mt{width:min(1280px,100%);height:96vh;max-height:96vh}

@@ -204,6 +204,20 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 // Aplikuje změny polí (patch) na záznam, označí čas změny jednotlivých polí a zapíše historii.
 // Položky kolekcí (měření, fotky) dostanou vlastní značku ts.
+// Předchozí hodnoty do historie (was): pole → stará hodnota, u kolekcí { id položky: null (nová) | stará položka }.
+// Nová hodnota se neukládá – je v záznamu, nebo v was další změny. Bez velkých a dopočítaných částí, ať záznam neroste.
+const WAS_SKIP = new Set(["site", "layout", "rows", "genotypes"]), WAS_DROP = new Set(["ts", "auto", "fm", "file", "thumb", "original", "w", "h"]);
+const small = i => Object.fromEntries(Object.entries(i).filter(([k, v]) => v != null && !WAS_DROP.has(k)));
+function previous(rec, out, changed) {
+  const was = {};
+  for (const k of changed) if (!WAS_SKIP.has(k)) {
+    if (!COLLECTIONS[rec.type]?.includes(k)) { was[k] = rec[k] ?? null; continue; }
+    const old = new Map((rec[k] || []).map(i => [i.id, i])), d = {};
+    for (const i of out[k]) { const o = old.get(i.id); if (!o || !same(o, i)) d[i.id] = o ? small(o) : null; }
+    if (Object.keys(d).length) was[k] = d;
+  }
+  return Object.keys(was).length ? { was } : {};
+}
 // from = kdo údaj pořídil v terénu, když ho do katalogu přidal někdo jiný (who)
 export function applyPatch(rec, patch, who, now = nowISO(), from = null) {
   const out = structuredClone(rec);
@@ -226,9 +240,10 @@ export function applyPatch(rec, patch, who, now = nowISO(), from = null) {
     if (!same(out[k], v)) { out[k] = v ?? null; out._ts[k] = now; changed.push(k); }
   }
   if (!changed.length) return { rec, changed };
+  const isNew = !out.created;
   out.updated = now; out.updatedBy = who || null;
   if (!out.created) { out.created = now; out.createdBy = who || null; }
-  out.history = [...out.history, { at: now, by: who || null, ...(from && from !== who ? { from } : {}), fields: changed }].slice(-HISTORY_MAX);
+  out.history = [...out.history, { at: now, by: who || null, ...(from && from !== who ? { from } : {}), fields: changed, ...(isNew ? {} : previous(rec, out, changed)) }].slice(-HISTORY_MAX);
   return { rec: out, changed };
 }
 

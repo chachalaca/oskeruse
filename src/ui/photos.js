@@ -1,5 +1,5 @@
 import { app, $, esc, toast, confirmBox, modal } from "./util.js";
-import { photoChecker, photoFar } from "../core/photocheck.js";
+import { photoChecker, photoFar, fixPhotoGps, restorePhotoGps, treesAt } from "../core/photocheck.js";
 import { newId, live, PHOTO_KINDS, nextKind, isTreePhoto, mainPhotoOf } from "../core/model.js";
 
 /* ---------- načítání obrázků ze složky ---------- */
@@ -20,8 +20,9 @@ export function hydrate(root) {
 }
 
 /* ---------- galerie v detailu stromu ---------- */
-const farTxt = (rec, p) => { const d = photoFar(rec, p); return d == null ? "" : `${d < 1000 ? Math.round(d) + " m" : (d / 1000).toFixed(1).replace(".", ",") + " km"} od polohy`; };
+export const farTxt = (rec, p) => { const d = photoFar(rec, p); return d == null ? "" : `${d < 1000 ? Math.round(d) + " m" : (d / 1000).toFixed(1).replace(".", ",") + " km"} od polohy`; };
 const FAR_TIP = "Podle GPS byla fotka pořízená daleko od zapsané polohy stromu. Špatně může být poloha ve fotce, poloha stromu, nebo fotka patří jinému stromu.";
+const FIX_TIP = FAR_TIP + " Kliknutím vyřešíte.";
 const count = n => n === 1 ? "1 foto" : n < 5 ? `${n} fotky` : `${n} fotek`;
 export function photoSection(t) {
   const p = { tree: t.photos.filter(x => x.kind !== "fruit" && x.kind !== "seed"), fruit: t.photos.filter(x => x.kind === "fruit"), seed: t.photos.filter(x => x.kind === "seed") };
@@ -30,7 +31,7 @@ export function photoSection(t) {
     const a = p[k];
     if (!a.length) return `<div class="gal-h"><b>${PHOTO_KINDS[k]}</b><span>bez fotografie</span></div>`;
     return `<div class="gal-h"><b>${PHOTO_KINDS[k]}</b><span>${count(a.length)}</span></div>
-      <div class="gal ${a.length === 1 ? "one" : a.length === 2 ? "two" : ""}">${a.map(x => `<button data-ph="${x.id}" title="${esc([x === main ? "Hlavní fotka" : "", x.caption].filter(Boolean).join(" – "))}"${x === main ? ` class="main"` : ""}><img data-photo="${esc(a.length === 1 ? x.file : x.thumb || x.file)}" alt="${PHOTO_KINDS[k]}${x.caption ? " – " + esc(x.caption) : ""}" loading="lazy">${farTxt(t.rec, x) ? `<span class="ph-far" title="${FAR_TIP}">${farTxt(t.rec, x)}</span>` : ""}</button>`).join("")}</div>`;
+      <div class="gal ${a.length === 1 ? "one" : a.length === 2 ? "two" : ""}">${a.map(x => `<button data-ph="${x.id}" title="${esc([x === main ? "Hlavní fotka" : "", x.caption].filter(Boolean).join(" – "))}"${x === main ? ` class="main"` : ""}><img data-photo="${esc(a.length === 1 ? x.file : x.thumb || x.file)}" alt="${PHOTO_KINDS[k]}${x.caption ? " – " + esc(x.caption) : ""}" loading="lazy">${farTxt(t.rec, x) ? `<span class="ph-far"${app.readOnly ? "" : ` data-far="${x.id}"`} title="${app.readOnly ? FAR_TIP : FIX_TIP}">${farTxt(t.rec, x)}</span>` : ""}</button>`).join("")}</div>`;
   };
   const drop = app.readOnly ? "" : `<div class="dropzone" id="phDrop">Přetáhněte sem fotky nebo <label>vyberte soubory<input type="file" id="phInput" accept="image/*" multiple hidden></label> · přidat jako
      <select id="phKind" style="font:inherit;font-size:12px;padding:1px 4px;border:1px solid var(--line);border-radius:5px"><option value="tree">strom</option><option value="fruit">plody</option><option value="seed">semena</option></select><div id="phProg" class="muted"></div></div>`;
@@ -40,6 +41,7 @@ export function photoSection(t) {
 export function bindPhotoSection(el, t) {
   hydrate(el);
   el.querySelectorAll("[data-ph]").forEach(b => b.addEventListener("click", () => openLightbox(t.id, b.dataset.ph)));
+  el.querySelectorAll("[data-far]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); farDialog(t.id, b.dataset.far); }));
   const dz = el.querySelector("#phDrop"); if (!dz) return;
   const inp = el.querySelector("#phInput");
   inp.addEventListener("change", () => { addPhotos(t.id, [...inp.files], el.querySelector("#phKind").value); inp.value = ""; });
@@ -143,7 +145,7 @@ function showLb() {
   const extra = x.caption && !(t.short + " " + t.name).toLowerCase().includes(x.caption.replace(/´/g, "").toLowerCase()) ? ` – ${esc(x.caption)}` : "";
   const nTree = lb.list.filter(isTreePhoto).length, isMain = nTree > 1 && mainPhotoOf(t.rec)?.id === x.id;
   $("lbCap").innerHTML = `<span><b>${PHOTO_KINDS[x.kind] || "Foto"}</b> · ${esc(t.invLbl)} ${esc(t.short)}${extra}${x.date ? ` · ${/^\d{4}$/.test(x.date) ? x.date : new Date(x.date).toLocaleDateString("cs-CZ")}` : ""}${x.author ? ` · ${esc(x.author)}` : ""}</span><span class="n">${lb.i + 1} / ${lb.list.length}</span>
-    ${farTxt(t.rec, x) ? `<span class="ph-far" title="${FAR_TIP}">vyfoceno ${farTxt(t.rec, x)} stromu</span>` : ""}${isMain ? `<span class="lb-main" title="Velká fotka v Přehledu">★ hlavní fotka</span>` : ""}${app.readOnly ? "" : `${nTree > 1 && isTreePhoto(x) && !isMain ? `<button class="btn" id="lbMain" title="Zobrazí se velká v Přehledu">☆ nastavit jako hlavní</button>` : ""}${x.kind === "fruit" ? `<button class="btn" id="lbSize" title="Rozměry plodů z fotky s pravítkem, krok za krokem">📐 změřit plody</button>` : ""}<button class="btn" id="lbKind">změnit na ${PHOTO_KINDS[nextKind(x.kind)].toLowerCase()}</button><button class="btn" id="lbCaption">popis</button><button class="btn" id="lbMove">přesunout…</button><button class="btn" id="lbDel">smazat</button>`}`;
+    ${farTxt(t.rec, x) ? app.readOnly ? `<span class="ph-far" title="${FAR_TIP}">vyfoceno ${farTxt(t.rec, x)} stromu</span>` : `<button class="ph-far" id="lbFar" title="${FIX_TIP}">vyfoceno ${farTxt(t.rec, x)} stromu – vyřešit…</button>` : ""}${x.gpsOrig && !app.readOnly ? `<button class="btn" id="lbGpsBack" title="Poloha fotky byla opravena na polohu stromu. Vrátí se poloha, kterou zapsal fotoaparát.">↺ původní poloha fotky</button>` : ""}${isMain ? `<span class="lb-main" title="Velká fotka v Přehledu">★ hlavní fotka</span>` : ""}${app.readOnly ? "" : `${nTree > 1 && isTreePhoto(x) && !isMain ? `<button class="btn" id="lbMain" title="Zobrazí se velká v Přehledu">☆ nastavit jako hlavní</button>` : ""}${x.kind === "fruit" ? `<button class="btn" id="lbSize" title="Rozměry plodů z fotky s pravítkem, krok za krokem">📐 změřit plody</button>` : ""}<button class="btn" id="lbKind">změnit na ${PHOTO_KINDS[nextKind(x.kind)].toLowerCase()}</button><button class="btn" id="lbCaption">popis</button><button class="btn" id="lbMove">přesunout…</button><button class="btn" id="lbDel">smazat</button>`}`;
   $("lbPrev").style.display = $("lbNext").style.display = lb.list.length > 1 ? "" : "none";
   $("lbMain")?.addEventListener("click", async () => { if (await app.hooks.saveTree(lb.tree, () => ({ mainPhoto: x.id }))) reopen(x.id); });
   $("lbSize")?.addEventListener("click", () => app.hooks.measureFruits(lb.tree, x.id));
@@ -155,10 +157,35 @@ function showLb() {
     const ok = await app.hooks.saveTree(lb.tree, r => ({ photos: live(r.photos).filter(p => p.id !== x.id) }), "Fotografie smazána.");
     if (ok) { await app.repo.removePhotoFile(x.file); if (x.thumb) await app.repo.removePhotoFile(x.thumb); reopen(next); }
   });
+  $("lbFar")?.addEventListener("click", async () => { const next = neighbour(); if (await farDialog(lb.tree, x.id)) reopen(live(app.byId[lb.tree].rec.photos).some(p => p.id === x.id) ? x.id : next); });
+  $("lbGpsBack")?.addEventListener("click", async () => { if (await app.hooks.saveTree(lb.tree, r => ({ photos: live(r.photos).map(p => p.id === x.id ? restorePhotoGps(p) : p) }), "Původní poloha fotky je zpět.")) reopen(x.id); });
   $("lbMove")?.addEventListener("click", async () => { const next = neighbour(); if (await movePhotoDialog(lb.tree, x.id)) reopen(next); });
 }
 // po smazání nebo přesunu se ukáže sousední fotka (další, u poslední předchozí)
 const neighbour = () => (lb.list[lb.i + 1] || lb.list[lb.i - 1])?.id;
+
+/* ---------- fotka vyfocená daleko od stromu ---------- */
+export const fixGps = (treeId, pid) => app.hooks.saveTree(treeId, r => ({ photos: live(r.photos).map(p => p.id === pid ? fixPhotoGps(r, p) : p) }), "Poloha fotky opravena podle stromu.");
+export const deletePhoto = async (treeId, pid) => await confirmBox("Smazat tuto fotografii z katalogu? Nejde to vrátit.", "Smazat", true) && removePhoto(treeId, pid, "Fotografie smazána.");
+// opravit polohu fotky / přesunout ji / smazat; vrací true, když se něco změnilo
+export function farDialog(treeId, pid) {
+  const t = app.byId[treeId], p = live(t?.rec.photos).find(x => x.id === pid); if (!p) return Promise.resolve(false);
+  return new Promise(res => {
+    let picked = false;
+    const opt = (id, b, txt, cls = "") => `<div class="far-opt"><button class="btn ${cls}" data-act="${id}">${b}</button><span class="muted">${txt}</span></div>`;
+    const m = modal(`<div class="mhead"><h3>Fotka vyfocená ${farTxt(t.rec, p)} stromu</h3><button class="btn icon" data-close title="Zavřít">✕</button></div><div class="mbody">
+      <div class="far-top"><img data-photo="${esc(p.thumb || p.file)}" alt=""><p>Fotka je u stromu <b>${esc(treeLbl(t))}</b>, ale podle GPS vznikla jinde. Co je špatně?</p></div>
+      ${opt("fix", "Opravit polohu fotky", "Fotka patří k tomuto stromu. Převezme jeho polohu a upozornění zmizí.", "primary")}
+      ${opt("move", "Přesunout k jinému stromu…", "Fotka patří jinam.")}
+      ${opt("del", "Smazat fotku", "Fotka v katalogu být nemá.")}
+      <p class="muted" style="font-size:12.5px;margin:10px 0 0">Je-li chybně zapsaná poloha stromu, opravte ji přes Upravit.</p></div>`, { onClose: () => { if (!picked) res(false); } });
+    hydrate(m.el);
+    m.el.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", async () => {
+      picked = true; m.close(); const a = b.dataset.act;
+      res(!!await (a === "fix" ? fixGps(treeId, pid) : a === "move" ? movePhotoDialog(treeId, pid) : deletePhoto(treeId, pid)));
+    }));
+  });
+}
 
 /* ---------- přesun fotky k jinému stromu ---------- */
 export const treeLbl = t => `${t.invLbl} · ${t.short}`;
@@ -178,7 +205,7 @@ export async function movePhoto(from, pid, to) {
   try {
     const main = await app.repo.photoFile(p.file);
     for (const q of live(dst.rec.photos)) { const f = await app.repo.photoFile(q.file).catch(() => null); if (f && await sameFile(main, f)) return await removePhoto(from, pid, `${esc(treeLbl(dst))} tuto fotku už má, tady byla odebrána.`); }
-    const n = { ...p, checked: true, file: `foto/${to}/${pid}.webp` }; delete n.ts;
+    const n = { ...restorePhotoGps(p), checked: true, file: `foto/${to}/${pid}.webp` }; delete n.ts;
     await app.repo.writePhoto(to, `${pid}.webp`, main);
     if (p.thumb) { const t = await app.repo.photoFile(p.thumb).catch(() => null); n.thumb = t ? `foto/${to}/${pid}.t.webp` : null; if (t) await app.repo.writePhoto(to, `${pid}.t.webp`, t); }
     // na začátek: bez vybrané hlavní fotky platí poslední v pořadí, přesun ji nemá změnit
@@ -189,7 +216,8 @@ export async function movePhoto(from, pid, to) {
 // výběr cílového stromu; vrací true po přesunu
 export function movePhotoDialog(from, pid) {
   const t = app.byId[from], p = live(t.rec.photos).find(x => x.id === pid), T = app.trees.filter(x => !x.archived && x.id !== from);
-  const hint = photoChecker(app.trees.map(x => x.rec))(t.rec, p), linked = [...live(t.rec.measurements), ...live(t.rec.fruitObs), ...live(t.rec.obs)].some(o => o.photo === pid);
+  const recs = app.trees.map(x => x.rec), found = photoChecker(recs)(t.rec, p), at = found?.trees.length || photoFar(t.rec, p) == null ? [] : treesAt(recs, p.gps, from);
+  const hint = at.length ? { trees: at, why: "Stromy u místa pořízení:" } : found, linked = [...live(t.rec.measurements), ...live(t.rec.fruitObs), ...live(t.rec.obs)].some(o => o.photo === pid);
   return new Promise(res => {
     let done = false;
     const m = modal(`<div class="mhead"><h3>Přesunout fotku k jinému stromu</h3><button class="btn icon" data-close title="Zavřít">✕</button></div><div class="mbody">

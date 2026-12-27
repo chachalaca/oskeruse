@@ -11,6 +11,7 @@ Celý end-to-end test trvá ~2,5 min – **nespouštěj ho po každé drobné zm
 | `src/core/*` (model, repo, slučování, tg, field) | `npm test` (unit, pár sekund) |
 | `tools/*.mjs` | `--dry-run` nástroje nad kopií dat; unit testy jen pokud nástroj sahá na `src/core` |
 | `src/ui/catalog.js`, `util.js` (seznam, detail, hledání) | `E2E_ONLY=detail,strom` |
+| `src/ui/history.js`, `src/core/changes.js` (Historie) | `npm test` + `E2E_ONLY=detail` |
 | `src/ui/edit.js` (formulář stromu, názvy) | `E2E_ONLY=strom` |
 | `src/ui/filters.js`, postranní panel (filtry, uložené filtry) | `E2E_ONLY=filtry` |
 | `src/ui/orchard.js` (výsadby) | `E2E_ONLY=sady` |
@@ -40,5 +41,6 @@ Před e2e vždy `npm run build` (test běží nad `dist/`). Příklad:
 - `data/` a `imports/` obsahují citlivé polohy stromů – **nikdy je necommituj**.
 - Hromadný zápis do `data/` jen se souhlasem uživatele, přes `src/core/repo.js` (historie změn), se zálohou
   a nejprve `--dry-run`.
+- Nástroje a jednorázové úpravy zapisují do historie pod autorem `auto: co úprava dělá` (v historii pak „automatické úpravy“), ne pod jménem člověka.
 - Token Telegramu nikdy nevypisuj ani necommituj.
 - Commit a push jen na výslovný pokyn.

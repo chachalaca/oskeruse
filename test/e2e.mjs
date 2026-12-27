@@ -212,11 +212,25 @@ await new Promise(r => setTimeout(r, 1200)); await shot("02-detail");
   const r = await page.evaluate(() => { const o = window.oskeruse, id = o.sel, T = o.trees.filter(t => !t.archived && t.photos.some(p => p.kind === "fruit")), few = T.filter(t => t.photos.length <= 5).slice(0, 12), X = [...few, ...T.filter(t => t.photos.length > 5).slice(0, 5)];
     const bad = X.filter(t => { o.hooks.select(t.id); const n = t.photos.filter(p => p.kind === "fruit").length; return document.querySelectorAll("#detail .fcard .fstrip [data-ph]").length !== (n > 6 ? 5 : n); }).map(t => t.inv); o.hooks.select(id); return { few: few.length, all: X.length, bad }; });
   check("detail: fotky plodů v oddílu Plody vždy", r.few > 0 && !r.bad.length, JSON.stringify(r)); }
+{ // historie změn: odkaz dole v detailu seznam opravdu ukáže; záložka Historie pro celý katalog
+  await page.click('#detail [data-dtab="p"]'); await page.$eval("#histBtn", e => e.scrollIntoView({ block: "end" })); await page.click("#histBtn"); await new Promise(r => setTimeout(r, 900)); await shot("02f-historie-stromu");
+  const seen = await page.evaluate(() => { const l = document.querySelector("#hist li"), r = l?.getBoundingClientRect(), d = document.getElementById("detail").getBoundingClientRect(); return !!r && r.top >= d.top && r.bottom <= Math.min(d.bottom, innerHeight); });
+  const noTab = !await page.$('.tab[data-v="vHist"]'); await page.click("#settingsBtn"); await page.waitForSelector("#sHist"); await page.click("#sHist"); await page.waitForSelector("#vHist.on .hi-row"); await shot("02g-historie-katalogu");
+  const st = () => page.evaluate(() => ({ days: document.querySelectorAll("#hiList h3").length, who: [...new Set([...document.querySelectorAll("#hiList .hi-who b")].map(e => e.textContent))], ids: [...new Set([...document.querySelectorAll("#hiList a[data-id]")].map(e => e.dataset.id))] }));
+  const all = await st(), more = await page.evaluate(() => { const b = document.querySelector("#hiList [data-more]"), ul = b.previousElementSibling, want = Math.min(200 + ul.children.length, ul.children.length + +b.textContent.match(/\d+/)[0]); b.click(); return ul.children.length === want; });
+  // bloky netrvají celý den, u změn je vidět hodnota; nová úprava ukáže původní i novou
+  const gran = await page.evaluate(() => ({ long: [...document.querySelectorAll("#hiList .hi-who span")].filter(e => { const m = e.textContent.match(/^(\d+):\d+–(\d+):/); return m && m[2] - m[1] > 6; }).length, vals: [...document.querySelectorAll("#hiList .hi-c")].filter(e => /\d/.test(e.textContent)).length }));
+  const edit = await page.evaluate(async () => { const o = window.oskeruse, id = o.sel, old = o.byId[id].rec.note || null; await o.hooks.saveTree(id, () => ({ note: "první" })); await o.hooks.saveTree(id, () => ({ note: "druhá" })); const x = document.querySelector("#hiList li").textContent; await o.hooks.saveTree(id, () => ({ note: old })); return /poznámka první → druhá/.test(x); });
+  const t = await page.evaluate(() => { const o = window.oskeruse, t = o.byId[o.sel], n = t.rec.history.at(-1); return { id: t.id, inv: String(t.inv), who: n.from || n.by }; });
+  await page.type("#hiQ", t.inv); await page.select("#hiWho", t.who); const one = await st();
+  await page.$eval("#hiQ", e => { e.value = "tohle není strom"; e.dispatchEvent(new Event("input")); }); const none = await st(); await page.$eval("#hiQ", e => { e.value = ""; e.dispatchEvent(new Event("input")); }); await page.select("#hiWho", "");
+  check("historie stromu je po kliknutí vidět", seen); await page.click("#hiClose"); const closed = await page.$eval("#vMap", e => e.classList.contains("on")); check("historie katalogu: z Nastavení, dny, výběr stromu a autora, rozbalení", noTab && closed && all.days === 7 && all.who.length >= 3 && all.who.includes("automatické úpravy") && !all.who.some(w => /^import|měření plodů/.test(w)) && more && gran.long <= 1 && gran.vals > 20 && edit && one.ids.join() === t.id && one.who.join() === t.who && none.days === 0, JSON.stringify({ gran, edit, d: all.days, w: all.who.length, more, one, none }));
+  await page.click('.tab[data-v="vMap"]'); }
 { // fotka stromu vyfocená daleko od jeho polohy: upozornění u náhledu i ve velkém zobrazení
   const id = await page.evaluate(() => { const o = window.oskeruse, t = o.byId[o.sel], p = t.rec.photos.find(p => !p.deleted && p.kind !== "fruit" && p.kind !== "seed"); return o.hooks.saveTree(t.id, r => ({ photos: r.photos.map(x => x.id === p.id ? { ...x, gps: { lat: r.lat + .0278, lon: r.lon } } : x) })).then(() => p.id); });
   await page.click('#detail [data-dtab="f"]'); const g = await page.$eval(`#detail [data-ph="${id}"] .ph-far`, e => e.textContent).catch(() => null); await new Promise(r => setTimeout(r, 500)); await shot("02d-fotka-daleko");
   await page.evaluate(id => document.querySelector(`#detail [data-ph="${id}"]`).click(), id); await page.waitForSelector("#lb.on"); const l = await page.$eval("#lbCap .ph-far", e => e.textContent).catch(() => null); await new Promise(r => setTimeout(r, 500)); await shot("02e-fotka-daleko-velka");
-  await page.keyboard.press("Escape"); check("fotka vyfocená daleko od stromu: upozornění u fotky", g === "3,1 km od polohy" && l === "vyfoceno 3,1 km od polohy stromu", JSON.stringify({ g, l })); }
+  await page.keyboard.press("Escape"); check("fotka vyfocená daleko od stromu: upozornění u fotky", g === "3,1 km od polohy" && l === "vyfoceno 3,1 km od polohy stromu – vyřešit…", JSON.stringify({ g, l })); }
 await page.evaluate(() => document.querySelector("#detail .gal button").click()); await page.waitForSelector("#lb.on #lbImg[src^='blob:']");
 await new Promise(r => setTimeout(r, 300)); await shot("03-lightbox");
 { // potvrzení smazání je nad fotkou; Zpět fotku nesmaže a prohlížeč zůstane otevřený
@@ -818,6 +832,27 @@ await page.click('.tab[data-v="vMap"]'); await page.select("#colorBy", "obv"); a
 
 if (on("kontrola")) {
 await fresh("kontrola");
+{ // fotka vyfocená daleko od stromu: štítek otevře volby – opravit polohu (a vrátit ji), přesunout, smazat
+  const until = fn => page.waitForFunction(fn, { timeout: 10000 }), pause = () => new Promise(r => setTimeout(r, 300));
+  const [A, B, ids] = await page.evaluate(async () => { const o = window.oskeruse, T = o.trees.filter(t => t.has && !t.archived), a = T.find(t => t.photos.length >= 4 && t.photos.every(p => p.kind === "tree")), b = T.find(t => t.id !== a.id && Math.abs(t.lat - a.lat) > .02), ids = a.photos.slice(0, 3).map(p => p.id);
+    await o.hooks.saveTree(a.id, r => ({ photos: r.photos.filter(p => !p.deleted).map(p => ids.includes(p.id) ? { ...p, checked: false, caption: null, original: null, gps: { lat: b.lat + .0003, lon: b.lon } } : p) })); return [a.id, b.id, ids]; });
+  const ph = pid => page.evaluate(([a, p]) => { const o = window.oskeruse, t = o.byId[a], x = t.rec.photos.find(x => x.id === p && !x.deleted); return x ? { gps: x.gps, orig: x.gpsOrig || null, at: x.gps.lat === t.rec.lat && x.gps.lon === t.rec.lon } : null; }, [A, pid]);
+  const label = pid => page.$(`#detail .gal [data-far="${pid}"]`);
+  await page.evaluate(id => window.oskeruse.hooks.select(id), A); await page.waitForSelector(`#detail .gal [data-far="${ids[0]}"]`); await pause();
+  await page.$eval(`#detail .gal [data-far="${ids[0]}"]`, e => e.click()); await page.waitForSelector('[data-act="fix"]'); await pause(); await shot("50c-fotka-daleko");
+  const lbOff = !await page.$("#lb.on"); await page.click('[data-act="fix"]'); await until(`!document.querySelector('#detail .gal [data-far="${ids[0]}"]')`); const f = await ph(ids[0]);
+  await page.$eval(`#detail .gal [data-ph="${ids[0]}"]`, e => e.click()); await page.waitForSelector("#lbGpsBack"); await page.click("#lbGpsBack"); await page.waitForSelector("#lbFar"); const back = await ph(ids[0]); await pause(); await shot("50d-fotka-daleko-prohlizec");
+  check("fotka daleko od stromu: oprava polohy odstraní štítek a jde vrátit", lbOff && f.at && f.orig && back.gps.lat === f.orig.lat && !back.orig && !!await label(ids[0]), JSON.stringify({ lbOff, f, back }));
+  await page.click("#lbFar"); await page.waitForSelector('[data-act="move"]'); await page.click('[data-act="move"]'); await page.waitForSelector("#mvIn"); const hint = await page.$$eval("[data-mv]", a => a.map(e => e.dataset.mv)); await page.click(`[data-mv="${B}"]`); await page.click("#mvOk");
+  await until(`window.oskeruse.byId["${B}"].photos.some(p => p.id === "${ids[0]}") && !window.oskeruse.byId["${A}"].photos.some(p => p.id === "${ids[0]}")`); await pause();
+  await page.evaluate(() => document.getElementById("lbX").click()); await page.waitForSelector(`#detail .gal [data-far="${ids[1]}"]`); await page.$eval(`#detail .gal [data-far="${ids[1]}"]`, e => e.click()); await page.waitForSelector('[data-act="del"]'); await page.click('[data-act="del"]'); await page.waitForSelector("#cfOk"); await page.click("#cfOk");
+  await until(`!window.oskeruse.byId["${A}"].photos.some(p => p.id === "${ids[1]}")`);
+  check("fotka daleko od stromu: přesun nabídne strom u místa pořízení, smazání ji odebere", hint.includes(B) && !await ph(ids[0]) && !await ph(ids[1]), JSON.stringify({ hint, B }));
+  await page.click('.tab[data-v="vCheck"]'); await page.waitForSelector(`#phTree [data-pcfix="${A}|${ids[2]}"]`); const n0 = await page.$$eval("#phTree [data-pcfix]", a => a.length); await page.evaluate(() => document.getElementById("pcFar")?.scrollIntoView()); await pause(); await shot("50e-kontrola-daleko");
+  await page.$eval(`#phTree [data-pcfix="${A}|${ids[2]}"]`, e => e.click()); await until(`!document.querySelector('#phTree [data-pcfix="${A}|${ids[2]}"]')`); await pause();
+  const n1 = await page.$$eval("#phTree [data-pcfix]", a => a.length); check("Kontrola dat: oprava polohy fotky ze seznamu", (await ph(ids[2])).at && n1 === n0 - 1, `${n0} → ${n1}`);
+}
+await fresh("kontrola");
 { // přesun fotky k jinému stromu: soubory i záznam, prohlížeč zůstane u sousední fotky; po smazání také
   const st = () => page.evaluate(async ([a, b]) => { const o = window.oskeruse, ex = async f => !!(await o.repo.photoFile(f).catch(() => null)), ph = id => o.byId[id].photos; return { a: ph(a).map(p => p.id), b: ph(b).map(p => p.id), bf: (await Promise.all(ph(b).flatMap(p => [p.file, p.thumb].filter(Boolean)).map(ex))).every(Boolean), first: ph(b)[0]?.file, cap: document.querySelector("#lbCap .n")?.textContent, on: !!document.querySelector("#lb.on") }; }, window_ab);
   const window_ab = await page.evaluate(() => { const o = window.oskeruse, T = o.trees.filter(t => t.has && !t.archived), a = T.find(t => t.photos.length >= 5 && t.photos.every(p => p.kind === "tree")) || T.find(t => t.photos.length >= 5), b = T.find(t => t.photos.length && t.id !== a.id && t.photos.length < 3); return [a.id, b.id]; });
@@ -1208,6 +1243,11 @@ await fresh("teren");
     const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f()) return Date.now() - t; await new Promise(r => setTimeout(r, 250)); } return null; };
     await ph.click(`#fdList li[data-t="${tgt.id}"]`); await ph.waitForSelector('[data-add="note"]'); await ph.click('[data-add="note"]'); await ph.waitForSelector("#fdForm [name=note]"); await ph.type("#fdForm [name=note]", "rozepsáno");
     const d0 = TGF.S.desc; await page.evaluate(id => window.oskeruse.hooks.setVisit([id], true, ""), add); const sent = await until(() => TGF.S.desc !== d0, 25000), sentAt = Date.now();
+    { const { packRef } = await import("../src/core/tg.js"), cap = TGF.S.msgs.get(packRef(TGF.S.desc).msg)?.caption || "", inv = await page.evaluate(id => window.oskeruse.byId[id].inv, add), body = cap.split("\n").slice(2);
+      await new Promise(r => setTimeout(r, 500)); const tab = await page.evaluate(() => window.oskeruse.tab); await page.evaluate(() => window.oskeruse.hooks.showTab("vHist")); await page.waitForSelector("#hiList .hi-msg", { timeout: 5000 }).catch(() => {}); await shot("12a-historie-balicek");
+      const h = await page.evaluate(id => ({ msg: document.querySelector("#hiList .hi-msg")?.textContent, mark: !![...document.querySelectorAll("#hiList li")].find(l => l.querySelector(`a[data-id="${id}"]`) && /seznam k návštěvě/.test(l.textContent))?.querySelector(".hi-sent") }), add); await page.evaluate(t => window.oskeruse.hooks.showTab(t), tab);
+      check("telegram: zpráva uvádí přesně změnu, která si balíček vyžádala", body.length === 2 && body[1].trim() === `č. ${inv}: seznam k návštěvě přidáno`, cap);
+      check("historie: odeslání balíčku a označení změny, která ho vyvolala", h.msg?.startsWith(cap) && h.mark, JSON.stringify(h)); }
     const got = await until(async () => { await kick(); return ph.evaluate(id => new Promise(res => { const q = indexedDB.open("oskeruse"); q.onsuccess = () => { const g = q.result.transaction("kv").objectStore("kv").get("field.pack"); g.onsuccess = () => { q.result.close(); res(g.result.trees.find(t => t.id === id).vis === ""); }; }; }), add); }, 15000);
     const txt = await ph.$eval("#fdForm [name=note]", e => e.value).catch(() => null); await ph.click("#fdBack"); await ph.waitForSelector(".fd-acts"); await ph.click("#fdBack"); await ph.waitForSelector("#fdVis"); const n1 = await n();
     // první úprava odešla hned, další brzy po ní čeká 15 s
@@ -1353,8 +1393,8 @@ await fresh("teren");
     const { packRef, decrypt, unpack } = await import("../src/core/tg.js");
     for (let i = 0; i < 40; i++) { const ref = packRef(TGF.S.desc); if (ref && TGF.S.files.has(ref.file)) { const pk = JSON.parse(await unpack(await decrypt(cfgDisk.key, TGF.S.files.get(ref.file)))); if (pk.pending?.length) break; } await new Promise(r => setTimeout(r, 250)); }
     const ref = packRef(TGF.S.desc), pk = JSON.parse(await unpack(await decrypt(cfgDisk.key, TGF.S.files.get(ref.file))));
-    const cap = TGF.S.msgs.get(ref.msg)?.caption || "", me = await page.evaluate(() => window.oskeruse.user);
-    check("telegram: u balíčku je popis, co se změnilo a kdo to změnil", cap.length <= 1024 && /Změny (za posledních 24 hodin|od )/.test(cap) && cap.includes(`• ${me}: `) && /seznam k návštěvě/.test(cap) && /čekají na kontrolu: 1/.test(cap), cap);
+    const cap = TGF.S.msgs.get(ref.msg)?.caption || "";
+    check("telegram: zpráva u balíčku uvádí nový strom z terénu a jeho autora", /čekají na kontrolu: 1 \(Terénní tester\)/.test(cap), cap);
     check("terén: balíček uvádí nové stromy čekající na kontrolu", pk.pending?.length === 1 && !pk.trees.some(t => t.id === pk.pending[0]), JSON.stringify(pk.pending)); }
   check("terén: žádný „Neznámý strom“", !/Neznámý strom/.test(await page.$eval("#inboxWrap", e => e.innerText)));
   check("terén: počet pozorování na záložce", await page.$eval("#fieldBadge", e => e.textContent) === "12", await page.$eval("#fieldBadge", e => e.textContent));

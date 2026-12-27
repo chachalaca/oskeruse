@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Tg, encrypt, decrypt, newKey, inviteCode, parseInvite, packRef, findGroups, chunkBySize, digest, packDelay, pack, unpack } from "../src/core/tg.js";
-import { packCaption } from "../src/core/changes.js";
+import { packCaption, packChanges, changeLog, changeDetails, authorOf } from "../src/core/changes.js";
 import { applyPatch } from "../src/core/model.js";
 import { fakeTelegram } from "./fake-telegram.mjs";
 
@@ -140,33 +140,38 @@ test("balíček: zabalený je mnohem menší, starší nezabalený se přečte t
   assert.ok(z.length * 5 < new TextEncoder().encode(json).length, String(z.length)); assert.equal(await unpack(z), json); assert.equal(await unpack(new TextEncoder().encode(json)), json);
 });
 
-test("popis balíčku: co se změnilo a kdo, bez názvů a poloh", () => {
-  const now = Date.parse("2026-12-27T12:00:00Z"), at = h => new Date(now - h * 36e5).toISOString();
-  const T = (id, inv, history, o = {}) => ({ id, inv, rec: { created: "2020-01-01T00:00:00.000Z", history, ...o } });
-  const P = (trees, o = {}) => ({ trees: trees.map(t => ({ id: t.id, inv: t.inv, short: "Tajná " + t.id, lat: 50.5, lon: 14 })), ...o });
-  const trees = [
-    T("a", 13, [{ at: at(100), by: "Starý", fields: ["note"] }, { at: at(2), by: "Jana", from: "Petr", fields: ["measurements", "photos"] }]),
-    T("b", 5, [{ at: at(3), by: "Petr", fields: ["measurements", "photos", "site"] }, { at: at(1), by: "Jana", fields: ["lat", "lon"] }]),
-    T("c", 740, [{ at: at(4), by: "Jana", fields: ["name", "lat"] }], { created: at(4) }),
-  ];
-  const c = packCaption(trees, P(trees, { pending: ["x"] }), { ...P([...trees, { id: "z", inv: 99 }]), created: at(1) }, now);
-  assert.equal(c, "🌳 Balíček stromů pro terén · 3 stromy\n\nZměny za posledních 24 hodin:\n• Jana: GPS (č. 5); nový strom (č. 740)\n• Petr: obvod kmene, fotky (č. 5, 13)\n• smazáno: č. 99\n• nové stromy z terénu čekají na kontrolu: 1");
-  // minulý balíček starší než den → změny od něj; starší změna, která dorazila později, se pozná z rozdílu balíčků
-  assert.match(packCaption(trees, P(trees), { ...P(trees), created: at(120) }, now), /Změny od 22\. ?12\. ?2026:[^]*Starý: poznámka \(č\. 13\)/);
-  const late = [T("d", 7, [{ at: at(60), by: "Eva", fields: ["measurements", "note"] }])], op = P(late); op.trees[0].obv = "100";
-  assert.match(packCaption(late, P(late), { ...op, created: at(1) }, now), /• Eva: obvod kmene \(č\. 7\)$/);
-  assert.match(packCaption(late, P(late), { ...P(late), created: at(1) }, now), /Přepočet priorit/);
-  const obs = [T("o", 8, [{ at: at(1), by: "Eva", fields: ["obs"] }], { obs: [{ id: "1", kind: "threat", ts: at(1) }, { id: "2", kind: "height", ts: at(9) }] })];
-  assert.match(packCaption(obs, P(obs), null, now), /• Eva: ohrožení \(č\. 8\)$/);
-  // hodně autorů i stromů se vejde do limitu Telegramu
-  const many = Array.from({ length: 300 }, (_, i) => T("t" + i, i, [{ at: at(1), by: "Autor s dlouhým jménem " + i % 60, fields: ["note", "photos"] }])), m = packCaption(many, P(many), null, now);
-  assert.ok(m.length <= 1024 && /… a další \(\d+\)$/.test(m), m);
+test("popis balíčku: přesně změny, které si ho vyžádaly", () => {
+  const P = (T, o = {}) => ({ created: "5", names: T.map(t => t.rec.short), trees: T.filter(t => t.rec.lat != null).map(t => ({ id: t.id, inv: t.inv, short: t.rec.short, lat: t.rec.lat, obv: t.rec.measurements.at(-1)?.text, nd: [t.rec.photos.length], ...(t.rec.visit ? { vis: t.rec.visit.note } : {}) })), ...o });
+  const at = h => new Date(Date.UTC(2026, 11, 27, h)).toISOString(), T0 = (id, inv) => ({ id, inv, rec: { type: "tree", id, short: "Tajná " + id, lat: 50, lon: 14, note: null, status: [], photos: [], measurements: [{ id: "m", text: "120", year: 2020, ts: "0" }], obs: [], created: at(0), history: [{ at: at(0), by: "import", fields: ["short"] }] } });
+  let T = [T0("a", 13), T0("b", 5), T0("c", 740), T0("d", 8)]; const old = P(T, { created: at(5) });
+  const step = (i, h, patch, who, from) => { T = T.map((t, k) => k === i ? { ...t, rec: applyPatch(t.rec, patch, who, at(h), from).rec } : t); };
+  step(0, 6, { measurements: [{ id: "m", text: "120", year: 2020 }, { id: "n", text: "130", year: 2026 }] }, "Jana", "Petr");
+  step(0, 7, { measurements: [{ id: "m", text: "120", year: 2020 }, { id: "n", text: "133", year: 2026 }] }, "Jana", "Petr"); // oprava před odesláním → jen výsledek
+  step(1, 8, { short: "Tajemství", photos: [{ id: "p", kind: "tree", caption: "u chaty" }] }, "Jana"); step(1, 8.5, { mainPhoto: "p" }, "Jana");
+  step(2, 9, { visit: { note: "klíče u souseda", at: at(9) } }, "Jana");
+  step(3, 9, { cultivars: ["x"] }, "Eva"); // balíček nemění
+  const now = P(T), ch = packChanges(T, now, old), c = packCaption(4, ch, { waiting: ["Petr"] });
+  assert.equal(c, "🌳 Balíček stromů pro terén · 4 stromy\n\n• Petr\n   č. 13: obvod kmene 133 cm (2026)\n• Jana\n   č. 5: název; fotky přidáno: strom\n   č. 740: seznam k návštěvě přidáno\n• nové stromy z terénu čekají na kontrolu: 1 (Petr)");
+  assert.deepEqual(ch.list.map(x => [x.id, x.at]), [["a", [at(6), at(7)]], ["b", [at(8)]], ["c", [at(9)]]]);
+  // po odeslání už nic nezbývá; jen přepočet; smazaný a nový strom; změna, která dorazila později
+  assert.equal(packChanges(T, now, now).list.length, 0);
+  const re = structuredClone(old); re.trees[3].nd = [1]; const T3 = [T[3]];
+  assert.match(packCaption(1, packChanges(T3, P(T3), { ...P(T3), trees: re.trees.slice(3), created: at(20) })), /Přepočet priorit a potřeb sběru \(1 strom\)/);
+  const n = T0("e", 9); n.rec.created = n.rec.history[0].at = at(10); n.rec.history[0].by = "Eva";
+  assert.match(packCaption(4, packChanges([...T.slice(1), n], P([...T.slice(1), n]), { ...now, created: at(9.5) })), /\n• Eva\n   č\. 9: nový strom\n• smazáno: č\. 13$/);
+  assert.match(packCaption(4, packChanges(T, now, { ...old, created: at(20) })), /č\. 13: obvod kmene/);
+  const v0 = structuredClone(now); v0.trees.forEach(t => Object.assign(t, { alt: 1, typ: "S", ph: 2 })); assert.match(packCaption(4, packChanges(T, now, v0)), /změna formátu/, "údaje ze staršího formátu nejsou změna");
+  // hromadná úprava: jen druhy; limit Telegramu
+  const many = Array.from({ length: 300 }, (_, i) => T0("t" + i, i)), mo = P(many, { created: at(5) }), up = many.map((t, i) => ({ ...t, rec: applyPatch(t.rec, { measurements: [{ id: "m", text: String(100 + i), year: 2026 }] }, i < 200 ? "auto: přepočet" : "Autor s dlouhým jménem " + i, at(6)).rec }));
+  const m = packCaption(300, packChanges(up, P(up), mo)); assert.ok(m.length <= 1024 && /… a další \(\d+\)$/.test(m), m);
+  assert.match(packCaption(200, packChanges(up.slice(0, 200), P(up.slice(0, 200)), P(many.slice(0, 200), { created: at(5) }))), /• automatické úpravy \(přepočet\)\n   \d+ stromů: obvod kmene$/);
+  assert.match(packCaption(4, null, { first: true }), /První seznam/); assert.match(packCaption(4, null), /nepodařilo stáhnout/);
 });
 
 test("historie: kdo údaj pořídil v terénu a kdo ho přidal", () => {
-  const r = { type: "tree", id: "a" };
-  assert.deepEqual(applyPatch(r, { note: "x" }, "Jana", "t", "Petr").rec.history, [{ at: "t", by: "Jana", from: "Petr", fields: ["note"] }]);
-  assert.deepEqual(applyPatch(r, { note: "x" }, "Jana", "t", "Jana").rec.history, [{ at: "t", by: "Jana", fields: ["note"] }]);
+  const r = { type: "tree", id: "a", created: "s" };
+  assert.deepEqual(applyPatch(r, { note: "x" }, "Jana", "t", "Petr").rec.history, [{ at: "t", by: "Jana", from: "Petr", fields: ["note"], was: { note: null } }]);
+  assert.deepEqual(applyPatch(r, { note: "x" }, "Jana", "t", "Jana").rec.history, [{ at: "t", by: "Jana", fields: ["note"], was: { note: null } }]);
 });
 
 test("balíček: popis změn dostane minulý balíček, chyba popisu odeslání nezastaví", async () => {
@@ -180,4 +185,46 @@ test("balíček: popis změn dostane minulý balíček, chyba popisu odeslání 
   await new Tg(cfg).publishPack(...await mk("e"), old => old.trees[0].id); assert.equal(cap(), "d");
   T.S.desc = `[osk1:${id}:${other[1]}:JINY]`;
   await new Tg({ ...cfg, proxy: "" }).publishPack(...await mk("f"), old => "bez: " + old); assert.equal(cap(), "bez: null");
+});
+
+test("historie katalogu: dny, bloky práce s přestávkami, výběr", () => {
+  const at = (d, h, m = 0) => new Date(2026, 11, d, h, m).toISOString(), R = (id, history, o = {}) => ({ type: "tree", id, history, ...o });
+  const recs = [
+    R("a", [{ at: at(1, 8), by: "import", fields: ["name", "lat"] }, { at: at(5, 9), by: "Jana", from: "Petr", fields: ["measurements"] }, { at: at(5, 11), by: "Jana", fields: ["photos", "site"] }], { created: at(1, 8) }),
+    R("b", [{ at: at(5, 11, 20), by: "Jana", fields: ["photos"] }, { at: at(5, 14), by: "Jana", fields: ["note"] }]),
+    R("s", [{ at: at(4, 9), by: null, fields: ["rows"] }], { type: "orchard" }),
+  ];
+  const L = changeLog(recs), sum = d => d.rows.map(r => [r.who, r.by, r.first, r.last, r.items.map(x => x.id + x.i).join()]);
+  assert.deepEqual(L.map(d => d.day), ["2026-12-05", "2026-12-04", "2026-12-01"]);
+  assert.deepEqual(sum(L[0]), [["Jana", null, at(5, 14), at(5, 14), "b1"], ["Jana", null, at(5, 11), at(5, 11, 20), "b0,a2"], ["Petr", "Jana", at(5, 9), at(5, 9), "a1"]]);
+  assert.deepEqual([L[1].rows[0].who, L[1].rows[0].items[0].labels, L[2].rows[0].items[0].labels], ["neznámý autor", ["řady"], ["nový strom"]]);
+  const s = changeLog([], () => true, [{ at: at(6, 9), by: "Jana", text: "x" }])[0].rows[0]; assert.deepEqual([s.who, s.items[0].send.text], ["automatické úpravy", "x"]);
+  assert.deepEqual(changeLog(recs, (r, c) => c.label === "fotky" && r.id === "a").map(d => sum(d)[0][4]), ["a2"]);
+});
+
+test("historie: přesné změny s původní a novou hodnotou", () => {
+  let r = { type: "tree", id: "a", created: "0", short: "Stará", note: null, lat: 50, lon: 14, status: [], photos: [], obs: [], measurements: [{ id: "m", text: "120", year: 2020, ts: "0" }], history: [{ at: "0", by: "x", fields: ["short"] }] };
+  const step = (at, patch) => { r = applyPatch(r, patch, "Jana", at).rec; }, D = i => changeDetails(r, i).map(d => `${d.label}: ${d.text}`);
+  step("1", { measurements: [{ id: "m", text: "133", year: 2020 }, { id: "n", text: "140", year: 2026 }], short: "Nová" });
+  step("2", { short: "Třetí", lat: 50.5, photos: [{ id: "p", kind: "tree" }, { id: "q", kind: "tree" }], visit: { note: "změřit", at: "2" } });
+  step("3", { measurements: [{ id: "n", text: "141", year: 2026 }], photos: [{ id: "p", kind: "fruit" }, { id: "q", kind: "tree", gpsOrig: {} }], visit: null, status: ["zaniklá"], obs: [{ id: "o", kind: "height", value: 12.5 }] });
+  assert.deepEqual(D(0), ["nový strom: "]);
+  assert.deepEqual(D(1), ["obvod kmene: 120 cm (2020) → 133 cm (2020)", "obvod kmene: 140 cm (2026)", "název: Stará → Nová"], "nová hodnota i po další změně");
+  assert.deepEqual(D(2), ["název: Nová → Třetí", "GPS: 50; 14 → 50,5; 14", "fotky: přidáno: strom (2×)", "seznam k návštěvě: přidáno: změřit"]);
+  assert.deepEqual(D(3).sort(), ["fotky: opravena poloha: strom", "fotky: strom → plody", "kategorie: zaniklá", "obvod kmene: 140 cm (2026) → 141 cm (2026)", "obvod kmene: smazáno: 133 cm (2020)", "seznam k návštěvě: odebráno", "výška: 12,5 m"].sort());
+  // starší historie bez was: nová hodnota, jen když ji od té doby nikdo nepřepsal
+  const o = { type: "tree", id: "b", created: "0", note: "ahoj", _ts: { note: "5" }, measurements: [{ id: "m", text: "99", year: 1959, ts: "5" }], history: [{ at: "4", by: "x", fields: ["note", "measurements"] }, { at: "5", by: "x", fields: ["note", "measurements"] }] };
+  assert.deepEqual(changeDetails(o, 1).map(d => d.text), ["ahoj", "99 cm (1959)"]); assert.deepEqual(changeDetails(o, 0).map(d => d.text), ["", ""]);
+  // velké a dopočítané části se do historie neukládají
+  const f = applyPatch({ ...r, fruitObs: [{ id: "f", width: 2, auto: { fruits: [1] }, ts: "0" }] }, { fruitObs: [{ id: "f", width: 3 }], site: { key: 1 } }, "Jana", "9").rec.history.at(-1);
+  assert.deepEqual(f.was, { fruitObs: { f: { id: "f", width: 2 } } });
+});
+
+test("historie: automatické úpravy mají jednoho autora", () => {
+  const a = (by, fields = ["note"], o = {}) => { const x = authorOf({ by, fields, ...o }); return [x.who, x.by, x.why]; }, A = "automatické úpravy";
+  assert.deepEqual([a("import"), a("import fotek"), a("výběr hlavních fotek"), a("auto: oprava GPS"), a("Jana", ["site"])],
+    [[A, null, "import"], [A, null, "import fotek"], [A, null, "výběr hlavních fotek"], [A, null, "oprava GPS"], [A, null, "stažení stanovištních údajů"]]);
+  const F = "František Blachowicz"; // jeden člověk pod více jmény
+  assert.deepEqual([a("F"), a("Frantisek Blachowicz"), a("František", ["note"], { from: "F" }), a("F", ["note"], { from: "Petr" })], [[F, null, null], [F, null, null], [F, null, null], ["Petr", F, null]]);
+  assert.deepEqual([a("Jana", ["site", "note"]), a("Jana", ["note"], { from: "Petr" }), a("bbb"), a(null)], [["Jana", null, null], ["Petr", "Jana", null], ["bbb", null, null], ["neznámý autor", null, null]]);
 });

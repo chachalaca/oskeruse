@@ -10,6 +10,7 @@ import { initCatalog, refreshCatalog, renderDetail, renderCurrentTab, select, fi
 import { initLightbox, forgetPhotoURLs } from "./ui/photos.js";
 import { openTreeForm, markGone } from "./ui/edit.js";
 import { initOrchards, refreshOrchardOptions } from "./ui/orchard.js";
+import { initHistory } from "./ui/history.js";
 import { initCheck, updateBadge } from "./ui/check.js";
 import { resetReview } from "./ui/review.js";
 import { schedulePack, resetInbox } from "./ui/inbox.js";
@@ -161,10 +162,12 @@ function openSettings() {
       <div class="full" style="font-size:13px">Složka katalogu: <b>${esc(app.folderName)}</b>${app.readOnly ? " (jen pro čtení)" : ""}<br>
         <span class="muted">${app.trees.length} stromů, ${app.orchards.length} výsadeb${lastScan ? ` · zkontrolováno ${lastScan.toLocaleTimeString("cs-CZ")}` : ""}${catLeft() ? `<br>Kategorie vybarvení se počítá z fotek, zbývá ${catLeft()}.` : ""}</span></div>
       <div class="full" style="display:flex;gap:8px;flex-wrap:wrap">${FS ? `<button type="button" class="btn" id="sPick">Otevřít jinou složku…</button>` : ""}<button type="button" class="btn" id="sRescan">Zkontrolovat změny</button><button type="button" class="btn" id="sCache">Načíst vše znovu</button></div>
+      <div class="full"><a href="#" id="sHist" style="color:var(--accent);font-size:13px">Historie změn celého katalogu →</a></div>
       <p class="full muted" style="font-size:12px;margin:0">Aplikaci lze nainstalovat (v Chrome/Edge ikona v adresním řádku nebo menu → Nainstalovat). Pak běží ve vlastním okně a funguje i bez internetu – kromě mapových podkladů a stanovištních údajů. Verze ${esc(VERSION)}.</p>
     </form></div><div class="mfoot"><button class="btn" data-close>Zavřít</button><button class="btn primary" id="sSave">Uložit</button></div>`);
   m.el.querySelector("#sSave").onclick = async () => { app.user = m.el.querySelector("[name=user]").value.trim(); await kv.set("user", app.user); toast("Uloženo."); m.close(); };
   m.el.querySelector("#sPick")?.addEventListener("click", () => { m.close(); pickFolder(); });
+  m.el.querySelector("#sHist").onclick = e => { e.preventDefault(); m.close(); app.hooks.showTab("vHist"); };
   m.el.querySelector("#sRescan").onclick = () => { m.close(); rescan(); };
   m.el.querySelector("#sCache").onclick = async () => { await app.repo.cache.clear(); app.repo.files.clear(); app.repo.records.tree.clear(); app.repo.records.orchard.clear(); m.close(); await rescan(); rebuild(); toast("Katalog načten znovu ze složky."); };
 }
@@ -172,7 +175,7 @@ function openSettings() {
 /* ======================= START ======================= */
 window.oskeruse = app; // pro ladění z konzole
 async function main() {
-  initCatalog(); initLightbox(); initOrchards(); initCheck(); initInsights(); initPlan();
+  initCatalog(); initLightbox(); initOrchards(); initCheck(); initHistory(); initInsights(); initPlan();
   app.hooks.editTree = (t, focus) => openTreeForm(t, {}, focus); app.hooks.markGone = t => markGone(t);
   $("newTree").addEventListener("click", () => openTreeForm(null));
   $("settingsBtn").addEventListener("click", openSettings);

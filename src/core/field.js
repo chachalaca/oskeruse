@@ -1,7 +1,8 @@
 // Terénní režim: výměna dat mezi katalogem (počítač, složka se Syncthingem) a telefonem.
 //
 // Balíček pro telefon (posílá se šifrovaně do skupiny v Telegramu, viz tg.js):
-//   { app: "oskeruse-balicek", version: 1, created, catalog, trees: [{ id, inv, short, lat, lon, alt, obv, zr, ripe, typ, poly, ph, nd, vp?, vw?, vis?, va? }] }
+//   { app: "oskeruse-balicek", version: 1, created, catalog, trees: [{ id, inv, short, sub, lat, lon, obv, obvY, oc, st, ripe, nd, ku, vp?, vw?, vis?, va? }] }
+//   jen údaje, které telefon opravdu používá – každá jejich změna znamená nový balíček a zprávu ve skupině
 //   vis = strom je na seznamu k návštěvě, hodnota je poznámka („“ = bez poznámky), va = kdy byl přidán
 //   vp, vw = body návštěvy po složkách a známka potíží (viz worth.js)
 //   nd = potřeby sběru podle standardů katalogu (needs.js): [[druh, priorita, důvod, [chybějící hodnoty]?], …]
@@ -23,11 +24,10 @@ export function buildPack(trees, catalogName, points = () => ({})) {
     app: "oskeruse-balicek", version: 1, catalog: catalogName || null,
     // i vyřazené a zaniklé stromy (v telefonu se zobrazí šedě se štítkem); obv = text posledního měření, oc = obvod v cm
     trees: trees.filter(t => t.has).map(t => ({
-      id: t.id, inv: t.inv ?? null, short: t.short, sub: t.sub || null, lat: t.lat, lon: t.lon, alt: t.alt ?? null,
+      id: t.id, inv: t.inv ?? null, short: t.short, sub: t.sub || null, lat: t.lat, lon: t.lon,
       obv: t.obvTxt || null, obvY: t.obvYear ?? null, oc: t.obv ?? null,
       st: t.archived ? "vyřazený" : t.st.includes("zaniklá") ? "zaniklý" : t.st.includes("nenalezena") ? "nenalezený" : null,
-      zr: t.zr || null, ripe: t.ripe || null, typ: t.typ || null, poly: t.poly ?? null,
-      ph: t.photos.filter(p => p.kind === "fruit").length,
+      ripe: t.ripe || null,
       ...(t.visit ? { vis: t.visit.note || "", va: t.visit.at || null } : {}),
       nd: [...needsFor(t), ...threatNeeds(t)], ...points(t),
       ku: (t.rec.site && t.rec.site.key === `${t.lat},${t.lon}` && t.rec.site.kat && t.rec.site.kat.ku) || null,
