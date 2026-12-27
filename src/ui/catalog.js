@@ -315,7 +315,8 @@ function renderLoc() {
   const L_ = Object.entries(groups).map(([a, ts]) => {
     const al = ts.map(t => t.alt).filter(v => v != null), ob = ts.map(t => t.obv).filter(Boolean), g = ts.filter(t => t.has);
     return { a, ts, n: ts.length, amin: al.length ? Math.min(...al) : null, amax: al.length ? Math.max(...al) : null, omax: ob.length ? Math.max(...ob) : 0, ob, lon: g.length ? g.reduce((s, t) => s + t.lon, 0) / g.length : 99, cv: ts.filter(t => t.sub && /^\p{Lu}/u.test(t.sub)).map(t => t.sub),
-      places: Object.entries(ts.reduce((m, t) => (m[t.area] = (m[t.area] || 0) + 1, m), {})).sort((x, y) => y[1] - x[1]), m: ts.filter(t => inF.has(t.id)).length };
+      places: Object.entries(ts.reduce((m, t) => (m[t.area] = (m[t.area] || 0) + 1, m), {})).sort((x, y) => y[1] - x[1]), m: ts.filter(t => inF.has(t.id)).length,
+      vol: ts.filter(t => !t.archived).map(t => poolVolume(t.fobs)?.m).filter(v => v != null).sort((x, y) => x - y) };
   });
   const s = $("locSort").value;
   const out = L_.findIndex(l => l.a === OUTSIDE), outL = out >= 0 ? L_.splice(out, 1)[0] : null;
@@ -328,6 +329,7 @@ function renderLoc() {
     <div class="lp">${l.a === OUTSIDE ? `${l.places.length} míst · stromy, které do žádné husté oblasti nepatří` : esc(l.places.slice(0, 6).map(([p, n]) => `${p} ${n}`).join(" · ")) + (l.places.length > 6 ? " …" : "")}</div>
     ${l.a !== OUTSIDE ? (() => { const st = zoneStat(l.a); return st.km2 != null ? `<div class="lm">${fmt1(st.km2)} km² · ${Math.round(st.dens)} stromů/km²</div>` : ""; })() : ""}
     <div class="lm">${l.amin != null ? (l.amin === l.amax ? l.amin : l.amin + "–" + l.amax) + " m n. m." : "výška neuvedena"} · největší ${l.omax ? Math.round(l.omax) + " cm" : "—"}</div>
+    ${l.vol.length >= 3 ? `<div class="lm" title="Medián odhadu objemu plodu u ${l.vol.length} stromů oblasti, které ho mají">plod ≈ ${fmt1((l.vol[(l.vol.length - 1) >> 1] + l.vol[l.vol.length >> 1]) / 2)} cm³ <span class="muted">(${l.vol.length} stromů)</span></div>` : ""}
     <svg width="${W}" height="${H}"><rect x="0" y="0" width="${W}" height="${H}" rx="3" fill="#f1ece0"/>${ticks}</svg>
     ${l.cv.length ? `<div class="cvs">${[...new Set(l.cv)].slice(0, 8).map(c => `<i>${esc(c)}</i>`).join("")}${l.cv.length > 8 ? `<i>+${l.cv.length - 8}</i>` : ""}</div>` : ""}</div>`;
   }).join("") || `<p class="muted">Žádné oblasti.</p>`;
@@ -736,7 +738,8 @@ export function initCatalog() {
   app.hooks.select = select; app.hooks.showTab = showTab; app.hooks.pickOnMap = pickOnMap; app.hooks.saveTree = saveTree;
   app.hooks.fruitCat = id => app.byId[id] && fruitCat(app.byId[id]);
   app.hooks.fruitCatsChanged = () => { if (activeKeys().some(k => ["fcat", "flent", "fcol", "ftop"].includes(k))) applyFilters(false); else {
-    const byCol = F_SCALE[$("colorBy").value]; if (byCol) drawMarkers(); if (byCol || F_SCALE[$("sort").value]) renderList(); if (app.tab === "vTbl") renderTable(); } };
+    const byCol = F_SCALE[$("colorBy").value]; if (byCol) drawMarkers(); if (byCol || F_SCALE[$("sort").value]) renderList(); if (app.tab === "vTbl") renderTable();
+    if (!catLeft() && (app.tab === "vOver" || app.tab === "vLoc")) renderCurrentTab(); } }; // grafy až po dopočítání všech fotek, ať se průběžně nepřekreslují pod rukama
   app.hooks.setVisit = setVisit;
   app.hooks.colorOf = t => colorOf(t, $("colorBy").value);
   app.hooks.filterActive = () => anyActive();
