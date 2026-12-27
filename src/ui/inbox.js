@@ -17,6 +17,7 @@ import { tripPoints } from "../core/visits.js";
 import { buildPack, derivedId, recordSummary, OBS, obsKind, obsValue, sizesFrom, sizesText, parseSizes, INBOX_DIR, DONE_DIR } from "../core/field.js";
 import { processImage } from "./photos.js";
 import { Tg, TG_FILE, inviteCode, findGroups, newKey, digest, packDelay, PACK_WAIT } from "../core/tg.js";
+import { packCaption } from "../core/changes.js";
 import qrcode from "qrcode-generator";
 
 /* ---------- balíček pro telefony ---------- */
@@ -52,8 +53,8 @@ async function publishOnce() {
     const cfg = await tgConf(); if (!cfg || app.readOnly) return;
     // nejdřív vybrat frontu, ať balíček zná i právě odeslané nové stromy (telefony je pak neschovají)
     await pullTelegram(true);
-    const p = { ...JSON.parse(packJSON()), pending: await pendingNewTrees() }, hash = await digest(packCmp(p));
-    await tgClient(cfg).publishPack(JSON.stringify({ ...p, created: new Date().toISOString() }), hash, `🌳 Balíček stromů pro terén · ${p.trees.length} stromů`);
+    const created = new Date().toISOString(), p = { ...JSON.parse(packJSON()), pending: await pendingNewTrees() }, hash = await digest(packCmp(p));
+    await tgClient(cfg).publishPack(JSON.stringify({ ...p, created }), hash, old => packCaption(app.trees, p, old));
     if (tgState.err?.startsWith("balíček")) tgState.err = null;
   } catch (e) { console.warn("Telegram – balíček", e); if (!e.offline) tgState.err = "balíček: " + e.message; else if (!tgPackTimer) tgPackTimer = setTimeout(publishTgPack, 60000); }
 }
@@ -240,7 +241,7 @@ async function applyRecord(r, files, seen = () => false) {
   const tid = treeIdOf(r), date = r.at.slice(0, 10), who = r.author || app.user || null;
   if (r.tree.new && !app.byId[tid]) {
     const n = r.tree.new;
-    await app.repo.create("tree", { ...emptyTree(tid), inv: n.inv ?? null, name: longName(n.name), short: n.name, area: n.area || "", lat: n.lat, lon: n.lon, acc: n.acc, note: `Založeno v terénu ${date}${who ? " (" + who + ")" : ""}.` }, app.user);
+    await app.repo.create("tree", { ...emptyTree(tid), inv: n.inv ?? null, name: longName(n.name), short: n.name, area: n.area || "", lat: n.lat, lon: n.lon, acc: n.acc, note: `Založeno v terénu ${date}${who ? " (" + who + ")" : ""}.` }, app.user, r.author);
     await app.repo.scan(); app.hooks.dataChanged?.(new Set([tid]));
   }
   if (!app.byId[tid] && !app.repo.get("tree", tid)) throw new Error("strom v katalogu není (byl smazán?)");
@@ -279,7 +280,7 @@ async function applyRecord(r, files, seen = () => false) {
       const line = `${date}${who ? " " + who : ""}: zaniklý${r.note ? " – " + r.note : ""}`; if (!(rec.note || "").includes(line)) patch.note = [rec.note, line].filter(Boolean).join(" | ");
     } else if (r.note && !r.fruit && !r.photos.length && !(rec.note || "").includes(r.note)) patch.note = [rec.note, `${date}${who ? " " + who : ""}: ${r.note}`].filter(Boolean).join(" | ");
     return patch;
-  }, app.user);
+  }, app.user, r.author);
   for (const [pid, d] of train) try { await app.repo.writeFile(TRAIN_DIR, trainFile(pid), new Blob([JSON.stringify(d) + "\n"])); } catch (e) { console.error(e); toast("Rozměry jsou uložené, ale podrobnosti opravy (obrysy) se uložit nepodařilo.", "err"); }
   return newPhotos.filter(p => p.fm?.st === "done").length; // u kolika fotek se uložily i rozměry
 }

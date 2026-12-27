@@ -108,7 +108,10 @@ Na počítači k tomu slouží záložka **Z terénu**.
    přejdou k němu, nový strom se nezaloží). Stav zpracování je v `prichozi/zpracovani.json` (sdílí všechny počítače),
    soubory, ve kterých už nic nečeká, se samy přesunou do `prichozi/zpracovano/`.
 
-Vše ve skupině je zašifrované klíčem z QR kódu (AES-GCM) – Telegram ani členové skupiny polohy stromů nevidí;
+U balíčku stromů je ve skupině stručný popis změn za posledních 24 hodin (nebo od minulého balíčku): kdo, co a u kterých
+inventárních čísel (`src/core/changes.js`). Tento popis zašifrovaný není, proto v něm nejsou názvy stromů, polohy ani hodnoty.
+
+Soubory ve skupině jsou zašifrované klíčem z QR kódu (AES-GCM) – Telegram ani členové skupiny polohy stromů nevidí;
 QR kód proto dávejte jen lidem z týmu. Při úniku: v @BotFather `/revoke` (nový token) a
 `node tools/telegram-setup.mjs --catalog data --new-key` (nový klíč – telefony pak znovu načtou QR kód).
 Ve skupině nepřipínejte vlastní zprávy – připnuté zprávy slouží jako fronta záznamů.

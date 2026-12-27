@@ -1353,6 +1353,8 @@ await fresh("teren");
     const { packRef, decrypt, unpack } = await import("../src/core/tg.js");
     for (let i = 0; i < 40; i++) { const ref = packRef(TGF.S.desc); if (ref && TGF.S.files.has(ref.file)) { const pk = JSON.parse(await unpack(await decrypt(cfgDisk.key, TGF.S.files.get(ref.file)))); if (pk.pending?.length) break; } await new Promise(r => setTimeout(r, 250)); }
     const ref = packRef(TGF.S.desc), pk = JSON.parse(await unpack(await decrypt(cfgDisk.key, TGF.S.files.get(ref.file))));
+    const cap = TGF.S.msgs.get(ref.msg)?.caption || "", me = await page.evaluate(() => window.oskeruse.user);
+    check("telegram: u balíčku je popis, co se změnilo a kdo to změnil", cap.length <= 1024 && /Změny (za posledních 24 hodin|od )/.test(cap) && cap.includes(`• ${me}: `) && /seznam k návštěvě/.test(cap) && /čekají na kontrolu: 1/.test(cap), cap);
     check("terén: balíček uvádí nové stromy čekající na kontrolu", pk.pending?.length === 1 && !pk.trees.some(t => t.id === pk.pending[0]), JSON.stringify(pk.pending)); }
   check("terén: žádný „Neznámý strom“", !/Neznámý strom/.test(await page.$eval("#inboxWrap", e => e.innerText)));
   check("terén: počet pozorování na záložce", await page.$eval("#fieldBadge", e => e.textContent) === "12", await page.$eval("#fieldBadge", e => e.textContent));

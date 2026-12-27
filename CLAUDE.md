@@ -22,7 +22,7 @@ Celý end-to-end test trvá ~2,5 min – **nespouštěj ho po každé drobné zm
 | graf obrysů a plody změřené z fotky (`observations.js`, `fruit.js`) | `npm test` + `E2E_ONLY=plody` |
 | měření plodů z fotky (`src/core/fruit-measure.js`, `fruit-training.js`, `locate-model.js`, `outline-model.js`, `stalk-model.js`, `pose-model.js`, `ruler-model.js`, `coin-model.js`, `net.js`, `src/ui/measure.js`, `measure-tool.js`: nové rozměry, ruční oprava, potvrzení v Kontrole dat) | `npm test` + `E2E_ONLY=kontrola` (měření v záložce Z terénu: `teren`) |
 | kategorie plodů z fotek (`src/core/category-*.js`, `src/ui/fruitcat.js`, `category-worker.js`) | `npm test` + `E2E_ONLY=kategorie` |
-| `src/ui/field.js`, `inbox.js`, `src/core/tg.js`, `field.js`, `worth.js` (telefon, Z terénu, Telegram) | `npm test` + `E2E_ONLY=teren` |
+| `src/ui/field.js`, `inbox.js`, `src/core/tg.js`, `field.js`, `worth.js`, `changes.js` (telefon, Z terénu, Telegram) | `npm test` + `E2E_ONLY=teren` |
 | načítání, mezipaměť, service worker, `swreg.js` | `E2E_ONLY=cache` |
 | jen CSS / texty | sekce, kde se prvek zobrazuje (nebo jen build + snímek) |
 

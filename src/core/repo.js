@@ -112,7 +112,7 @@ export class Repo {
   _serial(fn) { this._pending++; const run = async () => { try { return await fn(); } finally { this._pending--; } }, p = this._chain.then(run, run); this._chain = p.catch(() => {}); return p; }
 
   // patchFn(aktuální záznam) → objekt se změněnými poli
-  update(type, id, patchFn, who) {
+  update(type, id, patchFn, who, from) {
     return this._serial(async () => {
       this._assertWritable();
       const dirName = DIRS[type], name = id + ".json", path = `${dirName}/${name}`;
@@ -122,18 +122,18 @@ export class Repo {
       catch (e) { if (e.name !== "NotFoundError" && !/not ?found|ENOENT/i.test(e.message)) throw e; }
       base = base || this.records[type].get(id);
       if (!base) throw new Error(`Záznam ${id} neexistuje.`);
-      const { rec, changed } = applyPatch(base, patchFn(structuredClone(base)), who);
+      const { rec, changed } = applyPatch(base, patchFn(structuredClone(base)), who, undefined, from);
       if (changed.length || !this.files.has(path)) await this._saveRec(dir, path, rec);
       return rec;
     });
   }
-  create(type, rec, who) {
+  create(type, rec, who, from) {
     return this._serial(async () => {
       this._assertWritable();
       const dirName = DIRS[type], path = `${dirName}/${rec.id}.json`;
       const dir = await this.root.getDirectoryHandle(dirName, { create: true });
       const { _ts, history, ...fields } = rec;
-      const { rec: out } = applyPatch({ schema: rec.schema, type: rec.type, id: rec.id, _ts: {}, history: [] }, fields, who);
+      const { rec: out } = applyPatch({ schema: rec.schema, type: rec.type, id: rec.id, _ts: {}, history: [] }, fields, who, undefined, from);
       await this._saveRec(dir, path, out);
       return out;
     });

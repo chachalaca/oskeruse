@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Tg, encrypt, decrypt, newKey, inviteCode, parseInvite, packRef, findGroups, chunkBySize, digest, packDelay, pack, unpack } from "../src/core/tg.js";
+import { packCaption } from "../src/core/changes.js";
+import { applyPatch } from "../src/core/model.js";
 import { fakeTelegram } from "./fake-telegram.mjs";
 
 const setup = (o) => { const T = fakeTelegram(o); globalThis.__tgFetch = T.fetch; const cfg = { token: T.token, chat: T.chatId, key: newKey(), title: T.title, proxy: "https://proxy.example.workers.dev" }; return { T, cfg }; };
@@ -136,4 +138,46 @@ test("balíček: první úprava hned, další 15 s po poslední, při stálých 
 test("balíček: zabalený je mnohem menší, starší nezabalený se přečte také", async () => {
   const json = JSON.stringify({ trees: Array.from({ length: 300 }, (_, i) => ({ id: "t" + i, short: "Oskeruše č. " + i, zr: null })) }), z = await pack(json);
   assert.ok(z.length * 5 < new TextEncoder().encode(json).length, String(z.length)); assert.equal(await unpack(z), json); assert.equal(await unpack(new TextEncoder().encode(json)), json);
+});
+
+test("popis balíčku: co se změnilo a kdo, bez názvů a poloh", () => {
+  const now = Date.parse("2026-12-27T12:00:00Z"), at = h => new Date(now - h * 36e5).toISOString();
+  const T = (id, inv, history, o = {}) => ({ id, inv, rec: { created: "2020-01-01T00:00:00.000Z", history, ...o } });
+  const P = (trees, o = {}) => ({ trees: trees.map(t => ({ id: t.id, inv: t.inv, short: "Tajná " + t.id, lat: 50.5, lon: 14 })), ...o });
+  const trees = [
+    T("a", 13, [{ at: at(100), by: "Starý", fields: ["note"] }, { at: at(2), by: "Jana", from: "Petr", fields: ["measurements", "photos"] }]),
+    T("b", 5, [{ at: at(3), by: "Petr", fields: ["measurements", "photos", "site"] }, { at: at(1), by: "Jana", fields: ["lat", "lon"] }]),
+    T("c", 740, [{ at: at(4), by: "Jana", fields: ["name", "lat"] }], { created: at(4) }),
+  ];
+  const c = packCaption(trees, P(trees, { pending: ["x"] }), { ...P([...trees, { id: "z", inv: 99 }]), created: at(1) }, now);
+  assert.equal(c, "🌳 Balíček stromů pro terén · 3 stromy\n\nZměny za posledních 24 hodin:\n• Jana: GPS (č. 5); nový strom (č. 740)\n• Petr: obvod kmene, fotky (č. 5, 13)\n• smazáno: č. 99\n• nové stromy z terénu čekají na kontrolu: 1");
+  // minulý balíček starší než den → změny od něj; starší změna, která dorazila později, se pozná z rozdílu balíčků
+  assert.match(packCaption(trees, P(trees), { ...P(trees), created: at(120) }, now), /Změny od 22\. ?12\. ?2026:[^]*Starý: poznámka \(č\. 13\)/);
+  const late = [T("d", 7, [{ at: at(60), by: "Eva", fields: ["measurements", "note"] }])], op = P(late); op.trees[0].obv = "100";
+  assert.match(packCaption(late, P(late), { ...op, created: at(1) }, now), /• Eva: obvod kmene \(č\. 7\)$/);
+  assert.match(packCaption(late, P(late), { ...P(late), created: at(1) }, now), /Přepočet priorit/);
+  const obs = [T("o", 8, [{ at: at(1), by: "Eva", fields: ["obs"] }], { obs: [{ id: "1", kind: "threat", ts: at(1) }, { id: "2", kind: "height", ts: at(9) }] })];
+  assert.match(packCaption(obs, P(obs), null, now), /• Eva: ohrožení \(č\. 8\)$/);
+  // hodně autorů i stromů se vejde do limitu Telegramu
+  const many = Array.from({ length: 300 }, (_, i) => T("t" + i, i, [{ at: at(1), by: "Autor s dlouhým jménem " + i % 60, fields: ["note", "photos"] }])), m = packCaption(many, P(many), null, now);
+  assert.ok(m.length <= 1024 && /… a další \(\d+\)$/.test(m), m);
+});
+
+test("historie: kdo údaj pořídil v terénu a kdo ho přidal", () => {
+  const r = { type: "tree", id: "a" };
+  assert.deepEqual(applyPatch(r, { note: "x" }, "Jana", "t", "Petr").rec.history, [{ at: "t", by: "Jana", from: "Petr", fields: ["note"] }]);
+  assert.deepEqual(applyPatch(r, { note: "x" }, "Jana", "t", "Jana").rec.history, [{ at: "t", by: "Jana", fields: ["note"] }]);
+});
+
+test("balíček: popis změn dostane minulý balíček, chyba popisu odeslání nezastaví", async () => {
+  const { T, cfg } = setup(), cap = () => T.S.msgs.get(packRef(T.S.desc).msg).caption;
+  const mk = async id => { const j = JSON.stringify({ app: "oskeruse-balicek", trees: [{ id }] }); return [j, await digest(j)]; };
+  await new Tg(cfg).publishPack(...await mk("a"), old => "minulý " + old); assert.equal(cap(), "minulý null");
+  await new Tg(cfg).publishPack(...await mk("b"), old => old.trees[0].id); assert.equal(cap(), "a");
+  await new Tg(cfg).publishPack(...await mk("c"), () => { throw new Error("x"); }); assert.match(cap(), /Balíček/);
+  // balíček od jiného počítače se stáhne; bez proxy odejde i tak
+  const other = await mk("d"), id = 1; T.S.files.set("JINY", await encrypt(cfg.key, await pack(other[0]))); T.S.desc = `[osk1:${id}:${other[1]}:JINY]`;
+  await new Tg(cfg).publishPack(...await mk("e"), old => old.trees[0].id); assert.equal(cap(), "d");
+  T.S.desc = `[osk1:${id}:${other[1]}:JINY]`;
+  await new Tg({ ...cfg, proxy: "" }).publishPack(...await mk("f"), old => "bez: " + old); assert.equal(cap(), "bez: null");
 });

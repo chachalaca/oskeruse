@@ -204,7 +204,8 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 // Aplikuje změny polí (patch) na záznam, označí čas změny jednotlivých polí a zapíše historii.
 // Položky kolekcí (měření, fotky) dostanou vlastní značku ts.
-export function applyPatch(rec, patch, who, now = nowISO()) {
+// from = kdo údaj pořídil v terénu, když ho do katalogu přidal někdo jiný (who)
+export function applyPatch(rec, patch, who, now = nowISO(), from = null) {
   const out = structuredClone(rec);
   out._ts = out._ts || {}; out.history = out.history || [];
   const changed = [];
@@ -227,7 +228,7 @@ export function applyPatch(rec, patch, who, now = nowISO()) {
   if (!changed.length) return { rec, changed };
   out.updated = now; out.updatedBy = who || null;
   if (!out.created) { out.created = now; out.createdBy = who || null; }
-  out.history = [...out.history, { at: now, by: who || null, fields: changed }].slice(-HISTORY_MAX);
+  out.history = [...out.history, { at: now, by: who || null, ...(from && from !== who ? { from } : {}), fields: changed }].slice(-HISTORY_MAX);
   return { rec: out, changed };
 }
 

@@ -5,6 +5,7 @@ import { threatOf, priorityOf, causesText, LEVELS, UNRATED, PARTS, OLD_CM, young
 import { measPane, bindMeasPane, fruitSummary, obsTotal, num1 } from "./observations.js";
 import { scoreColor, R_SCORE } from "./util.js";
 import { hav, live, circText, STATUS, parseHabitat, HABITAT_ABOUT, mainPhotoOf, FEW_FRUITS } from "../core/model.js";
+import { FIELD_LABELS } from "../core/changes.js";
 import { SITE_PARTS, CLIM_Y, HOR_AZ, siteKey, fetchSite } from "../core/site.js";
 import { photoSection, bindPhotoSection, openLightbox } from "./photos.js";
 import { fruitTraits, TRAITS, ripeLabel, PROP_TRAITS, poolVolume, SIZE_LIMITS } from "../core/fruit.js";
@@ -535,8 +536,8 @@ export function renderDetail() {
   el.querySelectorAll("[data-copy]").forEach(s => s.addEventListener("click", () => { navigator.clipboard && navigator.clipboard.writeText(s.dataset.copy); s.textContent = "zkopírováno ✓"; }));
   el.querySelector("#siteRetry")?.addEventListener("click", () => ensureSite(t, true));
   el.querySelector("#histBtn")?.addEventListener("click", e => {
-    e.preventDefault(); const FL = { site: "stanoviště", measurements: "měření", fruitObs: "pozorování plodů", obs: "výška, koruna, plodnost, ohrožení", photos: "fotky", mainPhoto: "hlavní fotka", lat: "GPS", lon: "GPS", short: "název", subname: "doplňující název", visit: "seznam k návštěvě", formerNames: "dřívější názvy", name: "dlouhý název", inv: "inv. č.", alt: "nadm. výška", height: "výška", crown: "koruna", habitat: "typ", ripening: "zrání", status: "kategorie", note: "poznámka", cultivars: "kultivar", area: "lokalita", archived: "vyřazení" };
-    $("hist").innerHTML = `<ul style="margin:6px 0 0;padding-left:16px">${[...t.rec.history].reverse().slice(0, 30).map(h => `<li>${new Date(h.at).toLocaleString("cs-CZ")} · ${esc(h.by || "?")}: ${[...new Set(h.fields.map(f => FL[f] || f))].join(", ")}</li>`).join("")}</ul>`;
+    e.preventDefault(); const FL = FIELD_LABELS;
+    $("hist").innerHTML = `<ul style="margin:6px 0 0;padding-left:16px">${[...t.rec.history].reverse().slice(0, 30).map(h => `<li>${new Date(h.at).toLocaleString("cs-CZ")} · ${esc(h.from ? `${h.from} (přidal/a ${h.by || "?"})` : h.by || "?")}: ${[...new Set(h.fields.map(f => FL[f] || f))].join(", ")}</li>`).join("")}</ul>`;
   });
   el.querySelectorAll("[data-fophoto]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); openLightbox(t.id, a.dataset.fophoto); }));
   // nabídka ⋯ u řádku pozorování (Upravit / Smazat) – vždy vidět, funguje i na dotykovém displeji

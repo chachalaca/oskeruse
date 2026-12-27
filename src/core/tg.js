@@ -68,6 +68,7 @@ const errText = j => {
   if (/file is too big/i.test(d)) return "soubor je pro Telegram příliš velký";
   return d || "chyba Telegramu " + (j.error_code || "");
 };
+let lastPack = null; // naposledy odeslaný balíček z tohoto počítače { hash, json }
 export class Tg {
   constructor(cfg, { onMigrate, onProxy } = {}) { this.cfg = cfg; this.onMigrate = onMigrate; this.onProxy = onProxy; }
   get botId() { return +String(this.cfg.token).split(":")[0]; }
@@ -132,26 +133,37 @@ export class Tg {
 
   /* balíček stromů */
   // popis skupiny nese i adresu proxy – telefony si ji odtud vezmou samy (bez nového QR kódu)
+  // caption = text, nebo funkce (minulý balíček | null) → text (vysvětlení změn; když selže, balíček odejde i bez něj)
   async publishPack(json, hash, caption) {
     const ch = await this.chat(), old = packRef(ch.description), proxy = (this.cfg.proxy || "").replace(/\/+$/, "");
     const sameProxy = !proxy || proxyRef(ch.description) === proxy;
     if (old && old.hash === hash && sameProxy) return false;
     let mark;
     if (old && old.hash === hash) mark = `[osk1:${old.msg}:${old.hash}:${old.file}]`; // jen doplnit adresu proxy
-    else { const m = await this.sendFile(await encrypt(this.cfg.key, await pack(json)), "teren-balicek.json.osk", caption); mark = `[osk1:${m.message_id}:${hash}:${m.document.file_id}]`; }
+    else {
+      if (typeof caption === "function") { const f = caption; try { caption = f(old ? await this.prevPack(old) : null); } catch (e) { console.warn("Telegram – popis změn", e); caption = "🌳 Balíček stromů pro terén"; } }
+      const m = await this.sendFile(await encrypt(this.cfg.key, await pack(json)), "teren-balicek.json.osk", caption); mark = `[osk1:${m.message_id}:${hash}:${m.document.file_id}]`;
+      lastPack = { hash, json };
+    }
     if (proxy) mark += ` [oskp:${proxy}]`;
     const base = (ch.description || "").replace(MARK_G, "").replace(PMARK_G, "").trim() || "Oskeruše – výměna dat z terénu (šifrované, otevírá je jen aplikace).";
     await this.call("setChatDescription", { description: (base.slice(0, Math.max(0, 254 - mark.length)).trim() + " " + mark).trim() });
     if (old && old.hash !== hash) await this.call("deleteMessage", { message_id: old.msg }).catch(() => {});
     return true;
   }
+  async readPack(file) { return JSON.parse(await unpack(await decrypt(this.cfg.key, await this.download(file)))); }
+  // minulý balíček pro popis změn: vlastní z paměti, od jiného počítače stáhnout (nejvýš 10 s, ať nezdrží odeslání)
+  async prevPack(ref) {
+    if (lastPack?.hash === ref.hash) return JSON.parse(lastPack.json);
+    let t; const late = new Promise(res => { t = setTimeout(res, 10000, null); });
+    try { return await Promise.race([this.readPack(ref.file).catch(() => null), late]); } finally { clearTimeout(t); }
+  }
   async fetchPack(haveHash) {
     const desc = (await this.chat()).description, ref = packRef(desc), p = proxyRef(desc);
     if (p && p !== this.cfg.proxy) { this.cfg.proxy = p; await this.onProxy?.(this.cfg); }
     if (!ref) return null;
     if (ref.hash === haveHash) return { same: true, hash: ref.hash };
-    const p2 = JSON.parse(await unpack(await decrypt(this.cfg.key, await this.download(ref.file))));
-    return { pack: p2, hash: ref.hash };
+    return { pack: await this.readPack(ref.file), hash: ref.hash };
   }
 }
 const MARK = /\[osk1:(\d+):(\w+):([\w-]+)\]/, MARK_G = /\s*\[osk1:[^\]]*\]/g, PMARK = /\[oskp:(https:\/\/[^\]\s]+)\]/, PMARK_G = /\s*\[oskp:[^\]]*\]/g;
