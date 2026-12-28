@@ -166,7 +166,7 @@ function netDetails(r, idx, opt) {
 // { list: [{ id, inv, who, by, why, at: [časy změn v historii], details: [{ label, text }] }], gone: [inv. č. smazaných], recalc (počet stromů jen s přepočtem) }
 export function packChanges(trees, pack, old) {
   const A = new Map(old.trees.map(t => [t.id, t])), B = new Map(pack.trees.map(t => [t.id, t])), since = Date.parse(old.created) || 0;
-  const list = [], names = !eq(old.names, pack.names); let recalc = 0;
+  const list = [], names = !sameNames(old, pack); let recalc = 0;
   for (const t of trees) {
     const r = t.rec, a = A.get(t.id), b = B.get(t.id), hist = r.history || [], direct = new Set(), any = new Set();
     if (a && b) for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { if (!GONE.has(k) && !eq(a[k], b[k])) { for (const f of DIRECT[k] || NEED) any.add(f); for (const f of DIRECT[k] || []) direct.add(f); } }
@@ -188,6 +188,21 @@ export function packChanges(trees, pack, old) {
   const ids = new Set(trees.map(t => t.id));
   return { list, gone: old.trees.filter(t => !ids.has(t.id)).map(t => t.inv ?? null), recalc };
 }
+const sameNames = (a, b) => eq([...a.names || []].sort(), [...b.names || []].sort());
+// Stojí rozdíl proti balíčku ve skupině za nové odeslání? ch = výsledek packChanges
+//   "send"  = změnil se údaj, který telefon ukazuje (nebo zmizel zamítnutý nový strom)
+//   "same"  = telefonům by nic nepřinesl: stejné údaje, nebo se jen jinak spočítaly priority (třeba starší verze aplikace na druhém počítači;
+//             ty počkají do další změny, nejdéle RECALC). Nový strom čekající na kontrolu vidí telefon, který ho založil, i bez balíčku.
+//   "stale" = balíček ve skupině vznikl z novějších dat, tady ještě nejsou (Syncthing); po STALE už se nečeká (nejnovější strom mohl být smazán)
+export const STALE = 30 * 60000, RECALC = 6 * 3600000;
+export function packVerdict(pack, old, ch, now = Date.now()) {
+  if (!old) return "send";
+  if (old.upto && old.upto > (pack.upto || "") && now - Date.parse(old.upto) < STALE) return "stale";
+  const A = new Map(old.trees.map(t => [t.id, t])), B = new Map(pack.trees.map(t => [t.id, t]));
+  if (ch.list.length || ch.gone.length || A.size !== B.size || !sameNames(old, pack) || (old.pending || []).some(id => !(pack.pending || []).includes(id))) return "send";
+  let calc = false; for (const [id, b] of B) { const a = A.get(id); if (!a || Object.keys(DIRECT).some(k => !eq(a[k], b[k]))) return "send"; calc ||= ["nd", "vp", "vw"].some(k => !eq(a[k], b[k])); }
+  return calc && now - (Date.parse(old.created) || 0) > RECALC ? "send" : "same";
+}
 // Text zprávy: přesně změny, kvůli kterým se balíček posílá. Zpráva není šifrovaná, proto stromy jen inventárním číslem a hodnoty
 // jen u měření a výběrových údajů; u poloh, názvů, poznámek a popisků fotek je uvedeno jen to, že se změnily.
 // ch = výsledek packChanges, null = minulý balíček není znám (first = žádný nebyl); waiting = autoři nových stromů čekajících na kontrolu
@@ -205,7 +220,7 @@ export function packCaption(n, ch, { first = false, waiting = [] } = {}) {
   }
   if (ch.gone.length) lines.push(`• smazáno: ${which(ch.gone.map((x, i) => i), new Map(ch.gone.map((x, i) => [i, x])))}`);
   if (waiting.length) lines.push(`• nové stromy z terénu čekají na kontrolu: ${waiting.length} (${[...new Set(waiting.map(w => person(w) || "neznámý autor"))].join(", ")})`);
-  if (!lines.length) lines.push(ch.recalc ? `Přepočet priorit a potřeb sběru (${count(ch.recalc)}), údaje se nezměnily.` : "Zkontrolované nové stromy z terénu nebo změna formátu, údaje stromů se nezměnily.");
+  if (!lines.length) lines.push(ch.recalc ? `Přepočet priorit a potřeb sběru (${count(ch.recalc)}), údaje se nezměnily.` : "Vyřízené nové stromy z terénu, údaje ostatních stromů se nezměnily.");
   let out = `${head}\n`;
   for (const [i, l] of lines.entries()) {
     const line = l.length > 300 ? l.slice(0, 299).trimEnd() + "…" : l;

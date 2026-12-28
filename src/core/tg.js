@@ -133,30 +133,38 @@ export class Tg {
 
   /* balíček stromů */
   // popis skupiny nese i adresu proxy – telefony si ji odtud vezmou samy (bez nového QR kódu)
-  // caption = text, nebo funkce (minulý balíček | null, byl nějaký?) → text (vysvětlení změn; když selže, balíček odejde i bez něj)
-  async publishPack(json, hash, caption) {
-    const ch = await this.chat(), old = packRef(ch.description), proxy = (this.cfg.proxy || "").replace(/\/+$/, "");
+  // caption = text, nebo funkce (minulý balíček | null, byl nějaký?) → { text, json, hash } nebo jen text (vysvětlení změn; když selže,
+  // balíček odejde i bez něj); null = není proč posílat, ve skupině zůstane minulý
+  async publishPack(json, hash, caption, tries = 3) {
+    let ch = await this.chat(); const old = packRef(ch.description), proxy = (this.cfg.proxy || "").replace(/\/+$/, "");
     const sameProxy = !proxy || proxyRef(ch.description) === proxy;
     if (old && old.hash === hash && sameProxy) return false;
-    let mark;
-    if (old && old.hash === hash) mark = `[osk1:${old.msg}:${old.hash}:${old.file}]`; // jen doplnit adresu proxy
+    let mark, keep = old?.hash === hash; const make = caption;
+    if (!keep && typeof caption === "function") {
+      try { const r = await caption(old ? await this.prevPack(old) : null, !!old); if (r === null) keep = !!old; else if (typeof r === "string") caption = r; else ({ text: caption, json = json, hash = hash } = r); }
+      catch (e) { console.warn("Telegram – popis změn", e); caption = "🌳 Balíček stromů pro terén"; }
+      if (keep && sameProxy) return false;
+      ch = await this.chat(); const now = packRef(ch.description); // mezitím mohl balíček poslat jiný počítač: porovnat znovu s jeho
+      if (now?.hash !== old?.hash && tries > 1) return this.publishPack(json, hash, make, tries - 1);
+      if (old?.hash === hash) keep = true;
+    }
+    if (keep) mark = `[osk1:${old.msg}:${old.hash}:${old.file}]`; // jen doplnit adresu proxy
     else {
-      if (typeof caption === "function") { const f = caption; try { caption = f(old ? await this.prevPack(old) : null, !!old); } catch (e) { console.warn("Telegram – popis změn", e); caption = "🌳 Balíček stromů pro terén"; } }
       const m = await this.sendFile(await encrypt(this.cfg.key, await pack(json)), "teren-balicek.json.osk", caption); mark = `[osk1:${m.message_id}:${hash}:${m.document.file_id}]`;
       lastPack = { hash, json };
     }
     if (proxy) mark += ` [oskp:${proxy}]`;
     const base = (ch.description || "").replace(MARK_G, "").replace(PMARK_G, "").trim() || "Oskeruše – výměna dat z terénu (šifrované, otevírá je jen aplikace).";
     await this.call("setChatDescription", { description: (base.slice(0, Math.max(0, 254 - mark.length)).trim() + " " + mark).trim() });
-    if (old && old.hash !== hash) await this.call("deleteMessage", { message_id: old.msg }).catch(() => {});
+    if (old && !keep) await this.call("deleteMessage", { message_id: old.msg }).catch(() => {});
     return true;
   }
   async readPack(file) { return JSON.parse(await unpack(await decrypt(this.cfg.key, await this.download(file)))); }
-  // minulý balíček pro popis změn: vlastní z paměti, od jiného počítače stáhnout (nejvýš 10 s, ať nezdrží odeslání)
+  // minulý balíček pro popis změn: vlastní z paměti, od jiného počítače stáhnout jednou (nejvýš 10 s, ať nezdrží odeslání)
   async prevPack(ref) {
     if (lastPack?.hash === ref.hash) return JSON.parse(lastPack.json);
     let t; const late = new Promise(res => { t = setTimeout(res, 10000, null); });
-    try { return await Promise.race([this.readPack(ref.file).catch(() => null), late]); } finally { clearTimeout(t); }
+    try { const p = await Promise.race([this.readPack(ref.file).catch(() => null), late]); if (p) lastPack = { hash: ref.hash, json: JSON.stringify(p) }; return p; } finally { clearTimeout(t); }
   }
   async fetchPack(haveHash) {
     const desc = (await this.chat()).description, ref = packRef(desc), p = proxyRef(desc);
@@ -170,12 +178,13 @@ const MARK = /\[osk1:(\d+):(\w+):([\w-]+)\]/, MARK_G = /\s*\[osk1:[^\]]*\]/g, PM
 export const proxyRef = desc => (PMARK.exec(desc || "") || [])[1] || null;
 export function packRef(desc) { const m = MARK.exec(desc || ""); return m ? { msg: +m[1], hash: m[2], file: m[3] } : null; }
 
-// Za jak dlouho po úpravě katalogu poslat balíček: první úprava po klidu hned (půl sekundy, ať se sejde celá), další po 15 s
-// klidu, při nepřetržitých úpravách nejpozději 2 minuty od první neodeslané. Po otevření katalogu minuta, ať se nejdřív
-// načtou změny ze složky. since = první neodeslaná úprava (0 = nic nečeká), last = předchozí úprava
-export const PACK_WAIT = { first: 60000, lead: 500, quiet: 15000, max: 120000 };
-export const packDelay = (first, since, last, now) => first ? PACK_WAIT.first : !since && now - last >= PACK_WAIT.quiet ? PACK_WAIT.lead
-  : Math.max(0, Math.min(PACK_WAIT.quiet, (since || now) + PACK_WAIT.max - now));
+// Za jak dlouho po změně katalogu poslat balíček. Každé odeslání je zpráva ve skupině, proto se úpravy sbírají: 2 minuty klidu od poslední
+// vlastní úpravy, při stálých úpravách nejpozději 10 minut od první neodeslané. Když uživatel přejde jinam (hidden), půl minuty.
+// Změny od jiného počítače (remote) posílá ten, kde vznikly; ostatní jen po delší době ověří, že se to stalo (třeba byl zavřený).
+// Po otevření katalogu (first) minuta, ať se nejdřív načtou změny ze složky. since = první neodeslaná změna (0 = nic nečeká)
+export const PACK_WAIT = { first: 60000, quiet: 120000, max: 600000, hidden: 30000, remote: 300000 };
+export const packDelay = ({ first = false, remote = false, hidden = false, since = 0, now }, W = PACK_WAIT) => first ? W.first : remote ? W.remote
+  : Math.max(0, Math.min(hidden ? W.hidden : W.quiet, (since || now) + W.max - now));
 
 /* ---------- nastavení: najít skupiny, kam byl bot přidán ---------- */
 export async function findGroups(token) {

@@ -17,6 +17,7 @@ import { initSearch } from "./search.js";
 import { treeTable } from "./treetable.js";
 import { fruitCat, catHtml, scalesHtml, colourVal, lentVal, catName, catLeft, SCALES } from "./fruitcat.js";
 import { renderProfile, cmpGroup, cmpValid, cmpSelect, allTrees, zoneShape, zoneTrees } from "./profile.js";
+import { renderRelate, relateUsesColour } from "./relate.js";
 import { treesForState, savedList, FS, passes, anyActive, activeKeys, renderChips, openFilters, renderSaved, stateToHash, stateFromHash, defaultSaved, applySaved } from "./filters.js";
 
 let ALT_MIN = 150, ALT_MAX = 500, Y_MIN = 2000, Y_MAX = 2026, AREAS = {}, ZONES = [];
@@ -337,15 +338,22 @@ function renderLoc() {
 }
 
 /* ======================= PŘEHLED ======================= */
+// podzáložky (pamatují se): sum, trees a fruit = části profilu (profile.js, data-pane), rel = souvislosti údajů (relate.js)
+const PANES = ["sum", "trees", "fruit", "rel"]; let pane = (() => { try { const p = localStorage.getItem("oskeruse.over"); return PANES.includes(p) ? p : "sum"; } catch { return "sum"; } })();
+function setPane(p) { pane = p; try { localStorage.setItem("oskeruse.over", p); } catch {} renderOver(); $("overWrap").scrollTop = 0; }
 let overCmp = ""; // klíč srovnání (viz profile.js): "" = celý katalog, "s:…" uložený filtr, "z:…" oblast
 function renderOver() {
+  $("overWrap").dataset.pane = pane; $("ovTabs").querySelectorAll("button").forEach(b => { b.classList.toggle("on", b.dataset.pane === pane); b.setAttribute("aria-current", b.dataset.pane === pane); });
+  renderRel(); if (pane === "rel") return;
   const act = anyActive(); if (!cmpValid(overCmp, { filter: false })) overCmp = "";
   const A = act ? { ts: FILT, name: "výběr filtrem" } : { ts: allTrees(), name: "celý katalog" }, B = act ? cmpGroup(overCmp) : null;
-  renderProfile($("overProfile"), A, B, { zones: true, noun: "Výběr",
+  renderProfile($("overProfile"), A, B, { zones: true, noun: "Výběr", indOpen: true,
     note: !act ? "Všechny evidované stromy. Po nastavení filtru se tu zobrazí srovnání s celým katalogem, uloženým filtrem nebo hustou oblastí." : `Výběr filtrem vlevo (${FILT.length} stromů) ve srovnání s: ${esc(B.name)} (${B.ts.length} stromů).`,
     cmp: act ? cmpSelect("overCmpSel", overCmp, { filter: false }) : "" });
   $("overCmpSel")?.addEventListener("change", e => { overCmp = e.target.value; renderOver(); });
 }
+// souvislost dvou údajů: vždy z právě platných stromů a filtru, počítá se jen zobrazená
+function renderRel() { if (pane === "rel") { const act = anyActive(); renderRelate(act ? FILT : allTrees(), act); } else $("insRel").replaceChildren(); }
 
 /* ======================= TABULKA ======================= */
 let tblMain = null;
@@ -736,12 +744,14 @@ export function initCatalog() {
   tblMain = treeTable($("tblWrap"), $("tbl"), () => FILT, { info: n => { $("tblInfo").textContent = `${n} stromů · kliknutím na záhlaví seřadíte, kliknutím na řádek otevřete detail`; } });
   $("csvBtn").addEventListener("click", exportCSV);
   initTip();
+  $("ovTabs").addEventListener("click", e => { const b = e.target.closest("[data-pane]"); if (b) setPane(b.dataset.pane); });
+  app.hooks.renderRelate = renderRel;
   window.addEventListener("resize", () => { if (app.tab === "vOver") renderOver(); });
   app.hooks.select = select; app.hooks.showTab = showTab; app.hooks.pickOnMap = pickOnMap; app.hooks.saveTree = saveTree;
   app.hooks.fruitCat = id => app.byId[id] && fruitCat(app.byId[id]);
   app.hooks.fruitCatsChanged = () => { if (activeKeys().some(k => ["fcat", "flent", "fcol", "ftop"].includes(k))) applyFilters(false); else {
     const byCol = F_SCALE[$("colorBy").value]; if (byCol) drawMarkers(); if (byCol || F_SCALE[$("sort").value]) renderList(); if (app.tab === "vTbl") renderTable();
-    if (!catLeft() && (app.tab === "vOver" || app.tab === "vLoc")) renderCurrentTab(); } }; // grafy až po dopočítání všech fotek, ať se průběžně nepřekreslují pod rukama
+    if (!catLeft() && (app.tab === "vOver" || app.tab === "vLoc")) renderCurrentTab(); else if (app.tab === "vOver" && pane === "rel" && relateUsesColour()) renderRel(); } }; // grafy až po dopočítání všech fotek, ať se průběžně nepřekreslují pod rukama
   app.hooks.setVisit = setVisit;
   app.hooks.colorOf = t => colorOf(t, $("colorBy").value);
   app.hooks.filterActive = () => anyActive();

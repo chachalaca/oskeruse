@@ -34,9 +34,9 @@ function rebuild(changed, opts = {}) {
   else if (app.sel && !opts.keepDetail && (!changed || changed.has(app.sel))) { const s = $("detail").scrollTop; renderDetail(); $("detail").scrollTop = s; }
   else if (app.sel) refreshCompare();
   renderCurrentTab();
-  schedulePack(); updateFruitCats();
+  schedulePack(!opts.local); updateFruitCats();
 }
-app.hooks.dataChanged = (changed, opts) => rebuild(changed, opts);
+app.hooks.dataChanged = (changed, opts) => rebuild(changed, { ...opts, local: true });
 
 let polling = null, scanning = false, lastScan = null;
 async function rescan(reason) {

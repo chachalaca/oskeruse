@@ -1,7 +1,7 @@
 // Terénní režim: výměna dat mezi katalogem (počítač, složka se Syncthingem) a telefonem.
 //
 // Balíček pro telefon (posílá se šifrovaně do skupiny v Telegramu, viz tg.js):
-//   { app: "oskeruse-balicek", version: 1, created, catalog, trees: [{ id, inv, short, sub, lat, lon, obv, obvY, oc, st, ripe, nd, ku, vp?, vw?, vis?, va? }] }
+//   { app: "oskeruse-balicek", version: 1, created, upto, trees: [{ id, inv, short, sub, lat, lon, obv, obvY, oc, st, ripe, nd, ku, vp?, vw?, vis?, va? }] }
 //   jen údaje, které telefon opravdu používá – každá jejich změna znamená nový balíček a zprávu ve skupině
 //   vis = strom je na seznamu k návštěvě, hodnota je poznámka („“ = bez poznámky), va = kdy byl přidán
 //   vp, vw = body návštěvy po složkách a známka potíží (viz worth.js)
@@ -19,9 +19,13 @@ import { threatText, threatNeeds } from "./threat.js";
 export const INBOX_DIR = "prichozi", DONE_DIR = "zpracovano";
 
 // points = tripPoints ze visits.js (předává se, aby se výpočet tras nedostal do aplikace v telefonu)
-export function buildPack(trees, catalogName, points = () => ({})) {
+// Stejná data musí na každém počítači dát stejný balíček, jinak by si ho počítače navzájem přepisovaly: stromy se řadí podle čísla a id
+// (pořadí načtení souborů se liší) a název složky v něm není. upto = nejnovější změna v katalogu, ze kterého balíček vznikl.
+const byText = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+export function buildPack(all, points = () => ({})) {
+  const trees = [...all].sort((a, b) => byText(a.id, b.id));
   return {
-    app: "oskeruse-balicek", version: 1, catalog: catalogName || null,
+    app: "oskeruse-balicek", version: 1, upto: trees.reduce((m, t) => (t.rec.updated || "") > m ? t.rec.updated : m, ""),
     // i vyřazené a zaniklé stromy (v telefonu se zobrazí šedě se štítkem); obv = text posledního měření, oc = obvod v cm
     trees: trees.filter(t => t.has).map(t => ({
       id: t.id, inv: t.inv ?? null, short: t.short, sub: t.sub || null, lat: t.lat, lon: t.lon,
@@ -33,7 +37,7 @@ export function buildPack(trees, catalogName, points = () => ({})) {
       ku: (t.rec.site && t.rec.site.key === `${t.lat},${t.lon}` && t.rec.site.kat && t.rec.site.kat.ku) || null,
     })).sort((a, b) => String(a.inv ?? "").localeCompare(String(b.inv ?? ""), "cs", { numeric: true })),
     // názvy všech stromů (i bez GPS) – telefon podle nich navrhne volný název nového stromu
-    names: trees.filter(t => !t.archived).map(t => t.short),
+    names: trees.filter(t => !t.archived).map(t => t.short).sort(byText),
   };
 }
 // stabilní id odvozené z id záznamu (pozorování, měření, fotky, nového stromu)

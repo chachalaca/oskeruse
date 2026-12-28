@@ -17,6 +17,7 @@ Celý end-to-end test trvá ~2,5 min – **nespouštěj ho po každé drobné zm
 | `src/ui/orchard.js` (výsadby) | `E2E_ONLY=sady` |
 | `src/ui/insights.js` (tabulka, přehled, poznatky) | `E2E_ONLY=poznatky` |
 | `src/core/volume-model.js`, `src/ui/insvol.js` (Poznatky: objem plodu) | `npm test` + `E2E_ONLY=poznatky` |
+| `src/core/relate.js`, `src/ui/relate.js` (Přehled a grafy: souvislost dvou údajů) | `npm test` + `E2E_ONLY=poznatky` |
 | `src/ui/plan.js`, `src/core/visits.js` (K návštěvě) | `npm test` + `E2E_ONLY=plan` |
 | `src/core/threat.js`, `src/ui/threatform.js` (ohrožení, přednost) | `npm test` + `E2E_ONLY=ohrozeni` (formulář v telefonu: `teren`) |
 | `src/ui/check.js`, `review.js`, `photos.js` (Kontrola dat, plody) | `E2E_ONLY=kontrola` |

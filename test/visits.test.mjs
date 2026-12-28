@@ -175,7 +175,7 @@ test("telefon: body návštěvy v balíčku a barvy stromů", () => {
 
 test("seznam k návštěvě: v balíčku, odebrání vyhraje podle času", () => {
   const b = { ...emptyTree("t1"), short: "A", lat: 50.5, lon: 14 }, on = applyPatch(b, { visit: { note: "dutina" } }, "A", "2026-01-01T10:00:00Z").rec, off = applyPatch(on, { visit: null }, "B", "2026-01-02T10:00:00Z").rec;
-  const vis = r => buildPack([derive(r)], "x").trees[0].vis;
+  const vis = r => buildPack([derive(r)]).trees[0].vis;
   assert.equal(vis(b), undefined); assert.equal(vis(on), "dutina"); assert.equal(vis(applyPatch(b, { visit: { note: null } }, "A").rec), ""); assert.equal(vis({ ...on, archived: true }), undefined);
   assert.equal(mergeRecords(on, off).visit, null); assert.equal(mergeRecords(off, on).visit, null);
 });

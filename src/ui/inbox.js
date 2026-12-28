@@ -17,34 +17,36 @@ import { tripPoints } from "../core/visits.js";
 import { buildPack, derivedId, recordSummary, OBS, obsKind, obsValue, sizesFrom, sizesText, parseSizes, INBOX_DIR, DONE_DIR } from "../core/field.js";
 import { processImage } from "./photos.js";
 import { Tg, TG_FILE, inviteCode, findGroups, newKey, digest, packDelay, PACK_WAIT } from "../core/tg.js";
-import { packCaption, packChanges } from "../core/changes.js";
+import { packCaption, packChanges, packVerdict } from "../core/changes.js";
 import { logSend } from "./history.js";
 import qrcode from "qrcode-generator";
 
 /* ---------- balíček pro telefony ---------- */
-function packJSON() { const p = buildPack(app.trees, app.folderName, tripPoints(app.trees)); return JSON.stringify(p); }
-const packCmp = p => JSON.stringify({ ...p, created: undefined, writer: undefined });
-// po změně katalogu (s odstupem, ať se úpravy nasbírají) – do skupiny jen tehdy, když se balíček opravdu liší
-export function schedulePack() { if (app.repo && !app.readOnly) scheduleTgPack(); }
-export function resetInbox() { clearTimeout(tgPackTimer); tgPackTimer = null; tgPackSince = tgPackLast = 0; tgPackLead = false; loaded.clear(); tgState = { at: null, err: null, warn: [] }; tgPullT = 0; tgPackFirst = true; }
+const packCmp = p => JSON.stringify({ ...p, created: undefined, upto: undefined });
+// po změně katalogu (s odstupem, ať se úpravy nasbírají) – do skupiny jen tehdy, když se balíček opravdu liší; remote = změny přišly ze složky
+export function schedulePack(remote = false) { if (app.repo && !app.readOnly) scheduleTgPack(remote); }
+export function resetInbox() { clearTimeout(tgPackTimer); tgPackTimer = null; tgPackSince = 0; tgPackMine = false; loaded.clear(); tgState = { at: null, err: null, warn: [] }; tgPullT = 0; tgPackFirst = true; }
 
 /* ---------- Telegram: telefony posílají záznamy a stahují balíček přes soukromou skupinu ---------- */
 // Nastavení (token bota, skupina, šifrovací klíč) je v katalogu – telegram.json, sdílí ho všechny počítače.
 let tgState = { at: null, err: null, warn: [] }, tgPullT = 0, tgBusy = false, tgPackTimer = null;
 async function tgConf() { if (!app.repo) return null; const c = await app.repo.readAux(TG_FILE); return c && c.token && c.chat && c.key ? c : null; }
 const tgClient = c => new Tg(c, { onMigrate: async cfg => { if (!app.readOnly) await app.repo.writeAux(TG_FILE, cfg); } });
-// První úprava se posílá hned, další chvíli po poslední z nich (packDelay v tg.js); když uživatel z katalogu odejde (jiná karta, zavření),
-// hned. Bez připojení se to zkouší znovu po minutě. Telefon stahuje jen nejnovější verzi (asi 50 kB).
-let tgPackFirst = true, tgPackSince = 0, tgPackLast = 0, tgPackLead = false, tgPackP = null, tgPackAgain = false;
-function scheduleTgPack() {
-  const now = Date.now(), wait = packDelay(tgPackFirst, tgPackSince, tgPackLast, now); tgPackLast = now; tgPackSince ||= now; tgPackFirst = false;
-  if (tgPackLead) return; // první úprava odchází za okamžik i s touhle
-  tgPackLead = wait === PACK_WAIT.lead; clearTimeout(tgPackTimer); tgPackTimer = setTimeout(publishTgPack, wait);
+// Úpravy se nasbírají (packDelay v tg.js); změny odjinud posílá počítač, kde vznikly, tady se jen později ověří. Kdo okno zavře dřív,
+// tomu změny pošle jiný otevřený počítač, nebo se pošlou při dalším otevření. Bez připojení se to zkouší znovu po minutě.
+let tgPackFirst = true, tgPackSince = 0, tgPackMine = false, tgPackP = null, tgPackAgain = false; // mine = čeká vlastní úprava
+const packWait = o => packDelay({ ...o, since: tgPackSince, now: Date.now() }, { ...PACK_WAIT, ...window.__packWait }); // __packWait: kratší odklady v testech
+function setPackTimer(ms) { clearTimeout(tgPackTimer); tgPackTimer = setTimeout(publishTgPack, ms); }
+function scheduleTgPack(remote = false) {
+  const first = tgPackFirst; tgPackFirst = false; if (first) return setPackTimer(packWait({ first })); // první načtení katalogu
+  if (remote) { if (!tgPackTimer) setPackTimer(packWait({ remote }) * (1 + Math.random() * .3)); return; } // počítače neověřují všechny naráz
+  if (!tgPackMine) { tgPackMine = true; tgPackSince = Date.now(); }
+  setPackTimer(packWait({ hidden: document.visibilityState === "hidden" }));
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && tgPackTimer) publishTgPack(); });
+document.addEventListener("visibilitychange", () => { if (tgPackTimer && tgPackMine) setPackTimer(packWait({ hidden: document.visibilityState === "hidden" })); });
 // najednou běží jen jedno odeslání; změna během něj spustí další
 async function publishTgPack() {
-  clearTimeout(tgPackTimer); tgPackTimer = null; tgPackSince = 0; tgPackLead = false;
+  clearTimeout(tgPackTimer); tgPackTimer = null; tgPackSince = 0; tgPackMine = false;
   if (tgPackP) { tgPackAgain = true; return tgPackP; }
   tgPackP = publishOnce(); try { await tgPackP; } finally { tgPackP = null; }
   if (tgPackAgain) { tgPackAgain = false; return publishTgPack(); }
@@ -54,14 +56,18 @@ async function publishOnce() {
     const cfg = await tgConf(); if (!cfg || app.readOnly) return;
     // nejdřív vybrat frontu, ať balíček zná i právě odeslané nové stromy (telefony je pak neschovají)
     await pullTelegram(true);
-    const created = new Date().toISOString(), p = { ...JSON.parse(packJSON()), pending: null }, wait = await pendingNewTrees(); p.pending = [...wait.keys()].sort();
-    const hash = await digest(packCmp(p)); let sent = null;
-    const ok = await tgClient(cfg).publishPack(JSON.stringify({ ...p, created }), hash, (old, had) => {
-      const ch = old ? packChanges(app.trees, p, old) : null, fresh = p.pending.filter(id => !old?.pending?.includes(id));
+    const created = new Date().toISOString(), p = { ...buildPack(app.trees, tripPoints(app.trees)), pending: null }, { wait, known } = await pendingNewTrees(); p.pending = [...wait.keys()].sort();
+    const out = async () => ({ json: JSON.stringify({ ...p, created }), hash: await digest(packCmp(p)) }), one = await out(); let sent = null, stale = false;
+    const ok = await tgClient(cfg).publishPack(one.json, one.hash, async (old, had) => {
+      // čekající nový strom, o kterém tenhle počítač ještě neví (soubor z terénu sem nedorazil), se nesmí z balíčku ztratit
+      p.pending = [...new Set([...wait.keys(), ...(old?.pending || []).filter(id => !known.has(id))])].sort();
+      const ch = old ? packChanges(app.trees, p, old) : null, fresh = p.pending.filter(id => !old?.pending?.includes(id)), v = packVerdict(p, old, ch);
+      stale = v === "stale"; if (v !== "send") return null;
       const text = packCaption(p.trees.length, ch, { first: !had, waiting: fresh.map(id => wait.get(id)) });
       sent = { at: created, by: app.user || null, text, changes: ch ? ch.list.flatMap(c => c.at.map(at => [c.id, at])) : [] };
-      return text;
+      return { text, ...await out() };
     });
+    if (stale) schedulePack(true); // ověří se, až dorazí změny ze složky
     if (ok && sent) await logSend({ ...sent, at: new Date().toISOString() }).catch(e => console.warn("deník balíčků", e));
     if (tgState.err?.startsWith("balíček")) tgState.err = null;
   } catch (e) { console.warn("Telegram – balíček", e); if (!e.offline) tgState.err = "balíček: " + e.message; else if (!tgPackTimer) tgPackTimer = setTimeout(publishTgPack, 60000); }
@@ -69,7 +75,9 @@ async function publishOnce() {
 // nové stromy z terénu, které čekají na kontrolu (v balíčku pro telefony – ať je tam pořád vidí)
 async function pendingNewTrees() {
   const { items, state } = await loadAll();
-  return new Map([...items.values()].filter(it => it.r.tree.new && isOpen(it, state) && !app.byId[treeIdOf(it.r)]).map(it => [treeIdOf(it.r), it.r.author || ""])); // id → kdo ho založil
+  const known = new Set([...Object.keys(app.byId), ...[...items.values()].filter(it => it.r.tree.new).map(it => treeIdOf(it.r)), ...Object.keys(state).map(id => derivedId(id, "tree", 10))]);
+  const wait = new Map([...items.values()].filter(it => it.r.tree.new && isOpen(it, state) && !app.byId[treeIdOf(it.r)]).map(it => [treeIdOf(it.r), it.r.author || ""])); // id → kdo ho založil
+  return { wait, known };
 }
 // vybere frontu záznamů z Telegramu do prichozi/ (samo nejvýš jednou za 2 minuty, tlačítkem hned)
 // Souběžné vybírání (tlačítko během samočinného): tlačítko počká na probíhající a pak vybere znovu.

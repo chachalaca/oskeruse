@@ -201,14 +201,14 @@ export function renderProfile(el, A, B, o = {}) {
   el.innerHTML = `
     ${o.note ? `<p class="note">${o.note}</p>` : ""}
     ${o.cmp ? `<div class="over-cmp">${o.cmp}<span class="muted">Histogramy v procentech, srovnání přerušovaně; malé číslo pod ukazatelem = srovnání. Zvýrazněny jsou výrazné rozdíly (o čtvrtinu, u rozměrů plodů o 10 %, u podílů o 8 procentních bodů, u protažení a zúžení o 0,05, u vybarvení a lenticel o 1 bod).</span></div>` : ""}
-    <div class="kpis p-kpis">${kpiHtml(kp(F_, A.shape), C_ && kp(C_, B.shape))}${(o.extra || []).map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
+    <section class="pf" data-pane="sum"><div class="kpis p-kpis">${kpiHtml(kp(F_, A.shape), C_ && kp(C_, B.shape))}${(o.extra || []).map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
     ${B ? `<ul class="ins-find p-find">${findings(S, C, cName, o.noun || "Výběr")}</ul>` : ""}
-    <details class="p-ind"${el._indOpen ?? o.indOpen ?? !!B ? " open" : ""}><summary><h3>Ukazatele</h3><span class="muted">${rows.length} ukazatelů${B ? "" : " – rozbalte"}</span></summary>
+    <details class="p-ind"${el._indOpen ?? o.indOpen ?? !!B ? " open" : ""}><summary><h3>Ukazatele</h3><span class="muted">${rows.length} ukazatelů<i class="p-more"> – rozbalte</i></span></summary>
       <div class="z-tblwrap"><table class="tbl ins-tbl z-tbl"><tr><th></th><th class="num">${esc(A.name)}</th>${B ? `<th class="num">${esc(cName)}</th>` : ""}</tr>
       ${rows.map(([l, f, k, good]) => { const d = B && k ? diff(S, C, k) : 0, cls = !d ? "" : good ? (d === good ? " z-good" : " z-bad") : " z-diff";
         return `<tr><td>${l}</td><td class="num${cls}">${f(S)}${d ? (d > 0 ? " ▲" : " ▼") : ""}</td>${B ? `<td class="num muted">${f(C)}</td>` : ""}</tr>`; }).join("")}</table></div>
-      <p class="note muted">Mladé &lt; ${lim.young} cm, staré ≥ ${lim.old} cm (nastavení v Poznatcích). Podíly a mediány počítány ze živých stromů.</p></details>
-    <div class="charts">
+      <p class="note muted">Mladé &lt; ${lim.young} cm, staré ≥ ${lim.old} cm (nastavení v Poznatcích). Podíly a mediány počítány ze živých stromů.</p></details></section>
+    <section class="pf" data-pane="trees"><div class="charts">
       ${fig("obv", "Obvod kmene", `${cnt} stromů podle posledního změřeného obvodu (u vícekmenů ekvivalentní obvod), třídy po 25 cm.`)}
       ${fig("alt", "Nadmořská výška", `${cnt} stromů podle nadmořské výšky, třídy po 25 m.`)}
       ${fig("scat", "Nadmořská výška × obvod", `Každý bod je strom, barva = typ stanoviště${B ? ", srovnání šedě" : ""}. Kliknutím otevřete detail.`)}
@@ -217,8 +217,8 @@ export function renderProfile(el, A, B, o = {}) {
       ${fig("age", "Věková skladba", "Podle posledního obvodu (hranice nastavíte v Poznatcích).")}
       ${fig("hab", "Typ stanoviště", "Hlavní typ podle metodiky Z. Špíška.")}
       ${fig("grow", "Přírůstek obvodu", "Stromy měřené opakovaně (odstup ≥ 3 roky): průměrný roční přírůstek obvodu vs. obvod při posledním měření.")}
-    </div>
-    <h3>Plody</h3>
+    </div></section>
+    <section class="pf" data-pane="fruit"><h3>Plody</h3>
     <p class="note">Průměr za strom ze všech pozorování plodů (vážený počtem plodů). Najetím myší na sloupec zobrazíte počet a příklady stromů.${catLeft() ? ` Vybarvení a lenticely se ještě počítají z fotek (zbývá ${catLeft()}), grafy se pak doplní.` : ""}</p>
     <div class="kpis p-fruit">${kpiHtml(fk(F_), C_ && fk(C_))}</div>
     <div class="charts">
@@ -228,7 +228,7 @@ export function renderProfile(el, A, B, o = {}) {
       ${fig("fshape", "Tvar plodu", "Podle rozměrů změřených z fotek, jinak zapsaný ručně. Jen stromy s údajem.")}
       ${fig("fcol", "Vybarvení plodů", "0 = zelenožluté, kolem 4 meruňkové, od 6 červené líčko, 10 = celé červené. Počítá se samo z fotek.")}${fig("flent", "Výraznost lenticel", "0 = hladké plody, 10 = husté a kontrastní tečky. Počítá se samo z fotek.")}
       ${fig("fsug", "Cukernatost")}${fig("fripe", "Začátek zrání", "Po třetinách měsíce (zač. / pol. / kon.).")}
-    </div>`;
+    </div></section>`;
   el.querySelector("details.p-ind").addEventListener("toggle", e => { el._indOpen = e.target.open; });
   const $c = k => el.querySelector(`svg[data-c="${k}"]`);
   const altAll = app.trees.map(t => t.alt).filter(v => v != null), aMin = Math.min(...altAll), aMax = Math.max(aMin + 1, ...altAll);

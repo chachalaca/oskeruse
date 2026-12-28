@@ -83,7 +83,7 @@ Na počítači k tomu slouží záložka **Z terénu**.
    (na iPhonu má aplikace z plochy oddělená data od Safari). Tam **📷 Vyfotit QR kód** z počítače (záložka
    Z terénu → Připojit telefon). Kód jde poslat i zprávou a vložit. Na počítači adresa `teren/` jen upozorní,
    že je pro telefon; stará adresa `?teren` přesměruje.
-   Telefon si pak sám stahuje balíček stromů (po změně katalogu je ve skupině obvykle hned, nejpozději do 2 minut).
+   Telefon si pak sám stahuje balíček stromů (po změně katalogu je ve skupině obvykle 2 minuty po poslední úpravě, nejpozději do 10 minut).
 3. **Přihlášení:** vyfocení QR kódu – kód je osobní, nese i jméno (na počítači se zadá v průvodci, předvyplní se jméno z katalogu). Vpravo nahoře je jméno a **Odhlásit** –
    odhlášení z telefonu smaže připojení, jméno, seznam stromů i neodeslané záznamy (předtím upozorní).
 4. Stránky **Stromy** (nejbližší podle GPS, hledání, nahoře **+ Nový strom**; bez lokalit), **Mapa** a **Synchronizace** (kdy se
@@ -96,8 +96,8 @@ Na počítači k tomu slouží záložka **Z terénu**.
    zpřesňuje (vážený průměr měření), a rovnou se k němu dají přidávat údaje.
 5. Každé pozorování se **odešle hned po uložení**; bez signálu čeká v telefonu a odešle se samo, jakmile to půjde.
    Počítač s otevřeným katalogem je každé 2 minuty vybere do `prichozi/` (nebo hned tlačítkem Aktualizovat). Seznam
-   stromů se do skupiny pošle hned po první úpravě katalogu, další úpravy 15 s po poslední z nich (při stálých úpravách do 2 minut, při odchodu z katalogu
-   hned), otevřený telefon ho kontroluje každou minutu a po návratu do aplikace hned (tlačítka Aktualizovat vždy hned) – přes proxy se stahuje jen nová verze, takže limit Cloudflare je daleko.
+   stromů se do skupiny pošle 2 minuty po poslední úpravě katalogu (při stálých úpravách do 10 minut, po přepnutí jinam za půl minuty) a jen tehdy, když se změnil údaj,
+   který telefon ukazuje; změny posílá počítač, kde vznikly, ostatní otevřené po 5 minutách jen ověří, že se to stalo. Otevřený telefon ho kontroluje každou minutu a po návratu do aplikace hned (tlačítka Aktualizovat vždy hned) – přes proxy se stahuje jen nová verze, takže limit Cloudflare je daleko.
 6. Na počítači: záložka **Z terénu** – karta pro každý strom (číslo v kolečku, autor, čas, souhrn „Přidá 3 pozorování“).
    Hodnotu pozorování upravíte kliknutím (Enter / kliknutí jinam uloží, Esc zruší; původní hodnota zůstane přeškrtnutá
    s možností **↺ vrátit**), u fotek změníte druh nebo fotku smažete, pozorování zahodíte ✕ (s **Zpět**). U hodnot je
@@ -223,6 +223,7 @@ Výsledná složka `data/` je počáteční obsah sdílené složky katalogu –
 | `src/core/changes.js`, `src/ui/history.js` | historie celého katalogu (odkaz v Nastavení ⚙): kdo, kdy a co v katalogu změnil, po dnech, s výběrem autora, druhu změny a stromu (z historie záznamů); popis změn u balíčku v Telegramu |
 | `src/ui/review.js` | seznam Ke kontrole v záložce Kontrola dat: přiřazení nejistých fotek z importů ke stromům, otázky k údajům |
 | `src/ui/insights.js` | záložka Poznatky: přírůstek obvodu a odhad stáří, obnova hustých oblastí, vliv nadmořské výšky, stanoviště × okolí (body v `analyza-okoli.json`), plody (počítá se živě z dat) |
+| `src/core/relate.js`, `src/ui/relate.js` | Přehled a grafy → *Souvislosti*: u stromů podle filtru libovolné dva údaje z filtrů jako bodový graf, rozložení po skupinách nebo tabulka podílů, s korelací sítí souvislostí mezi číselnými údaji (korelace aspoň 0,3) a nabídkou nejsilněji souvisejících údajů |
 | `src/core/volume-model.js`, `src/ui/insvol.js` | Poznatky → *Na čem závisí objem plodu?*: souvislosti objemu s ostatními údaji a model ze sezóny a nadmořské výšky, vliv obvodu (stáří) s grafem jednotlivých stromů a ověření, jestli jsou velkoplodé stromy častější mezi starými, zkoušený vždy na vynechané lokalitě; bez šířky, délky a hmotnosti, ze kterých se objem počítá |
 | `src/core/fruit.js` | vlastnosti plodů vyčtené z poznámek (velikost, tvar, barva, chuť, plodnost, zrání) |
 | `src/ui/edit.js`, `photos.js`, `check.js` | formulář stromu, fotky (převod na WebP v prohlížeči), kontrola dat |

@@ -132,6 +132,10 @@ function opts(ts, get, sortKey) {
 }
 const optionsOf = (c, ts) => typeof c[5] === "function" ? c[5](ts) : c[5];
 
+// údaje a názvy jejich hodnot pro souvislost dvou údajů (relate.js)
+export const metricDefs = () => C;
+export const metricOptions = (k, ts) => optionsOf(BY[k], ts);
+
 /* ---------- vyhodnocení ---------- */
 const isActive = (k, v) => { const c = BY[k]; if (!c || v == null) return false;
   if (c[3] === "multi") return !!v.in?.length; if (c[3] === "range" || c[3] === "ripe") return v.min != null || v.max != null;

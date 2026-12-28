@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Tg, encrypt, decrypt, newKey, inviteCode, parseInvite, packRef, findGroups, chunkBySize, digest, packDelay, pack, unpack } from "../src/core/tg.js";
-import { packCaption, packChanges, changeLog, changeDetails, authorOf } from "../src/core/changes.js";
+import { packVerdict, packCaption, packChanges, changeLog, changeDetails, authorOf } from "../src/core/changes.js";
 import { applyPatch } from "../src/core/model.js";
+import { buildPack } from "../src/core/field.js";
 import { fakeTelegram } from "./fake-telegram.mjs";
 
 const setup = (o) => { const T = fakeTelegram(o); globalThis.__tgFetch = T.fetch; const cfg = { token: T.token, chat: T.chatId, key: newKey(), title: T.title, proxy: "https://proxy.example.workers.dev" }; return { T, cfg }; };
@@ -126,13 +127,37 @@ test("strom založený v telefonu: vidět, dokud čeká; po zahození / smazán�
   assert.equal(localTreeVisible(r, { created: "2026-12-24T11:00:00Z", pending: [] }, id), false, "zahozen nebo smazán");
 });
 
-test("balíček: první úprava hned, další 15 s po poslední, při stálých úpravách do 2 minut", () => {
-  const T = 1e6;
-  assert.equal(packDelay(true, 0, 0, T), 60000, "po otevření katalogu");
-  assert.equal(packDelay(false, 0, 0, T), 500, "první úprava"); assert.equal(packDelay(false, 0, T - 15000, T), 500, "první po klidu");
-  assert.equal(packDelay(false, 0, T - 3000, T), 15000, "další krátce po odeslané"); assert.equal(packDelay(false, T - 90000, T - 5000, T), 15000);
-  assert.equal(packDelay(false, T - 30000, T - 20000, T), 15000, "když už něco čeká, neposílá se zvlášť");
-  assert.equal(packDelay(false, T - 115000, T - 1000, T), 5000, "odklad jen do 2 minut od první neodeslané"); assert.equal(packDelay(false, T - 500000, T - 1000, T), 0);
+test("balíček: úpravy se nasbírají, cizí změny se jen později ověří", () => {
+  const now = 1e7, d = o => packDelay({ now, ...o });
+  assert.equal(d({ first: true }), 60000, "po otevření katalogu"); assert.equal(d({}), 120000); assert.equal(d({ since: now - 300000 }), 120000);
+  assert.equal(d({ since: now - 595000 }), 5000, "nejpozději 10 minut od první neodeslané"); assert.equal(d({ since: now - 9e6 }), 0);
+  assert.equal(d({ hidden: true }), 30000); assert.equal(d({ hidden: true, since: now - 595000 }), 5000); assert.ok(d({ remote: true }) > d({}));
+});
+
+test("balíček: stejná data dají na každém počítači stejný balíček", () => {
+  const T = ["c", "a", "b"].map((id, i) => ({ id, inv: null, short: "S" + i, has: id !== "b", archived: false, st: [], meas: [], fobs: [], photos: [], obv: null, fp: {}, lat: 50, lon: 14, tobs: [], nofruit: [], rec: { updated: "2026-0" + (i + 1) } }));
+  const a = buildPack(T), b = buildPack([...T].reverse()); assert.deepEqual(a, b); assert.equal(JSON.stringify(a), JSON.stringify(b)); assert.equal(a.upto, "2026-03"); assert.ok(!("catalog" in a));
+});
+
+test("balíček: kdy stojí za odeslání", () => {
+  const now = Date.parse("2026-12-28T12:00:00Z"), t = (id, o = {}) => ({ id, inv: id, short: id, lat: 1, lon: 1, nd: [], vp: {}, ...o }), P = (trees, o = {}) => ({ created: "2026-12-28T11:00:00Z", upto: "2026-12-28T10:00:00Z", trees, names: trees.map(x => x.short), pending: [], ...o });
+  const none = { list: [], gone: [], recalc: 0 }, v = (p, old, ch = none) => packVerdict(p, old, ch, now), A = P([t("a"), t("b")]);
+  assert.equal(v(A, null), "send"); assert.equal(v(A, P([t("b"), t("a")], { catalog: "Jiná složka" })), "same", "jiné pořadí a název složky");
+  assert.equal(v(A, P([t("a", { alt: 5, typ: "S" }), t("b")])), "same", "starší verze s údaji navíc"); assert.equal(v(P(A.trees, { pending: ["n"] }), A), "same", "nový strom čeká na kontrolu");
+  assert.equal(v(A, P(A.trees, { pending: ["n"] })), "send", "zamítnutý nový strom má z telefonu zmizet"); assert.equal(v(P([t("a", { obv: "120" }), t("b")]), A), "send"); assert.equal(v(P([t("a")]), A), "send");
+  assert.equal(v(A, A, { ...none, list: [{}] }), "send"); const calc = [t("a", { vp: { circ: 5 } }), t("b")];
+  assert.equal(v(P(calc), A), "same", "jen jinak spočítané priority"); assert.equal(v(P(calc), { ...A, created: "2026-12-28T05:00:00Z" }), "send", "po 6 hodinách");
+  const newer = { ...A, trees: [t("a", { obv: "130" }), t("b")], upto: "2026-12-28T11:50:00Z" };
+  assert.equal(v(A, newer), "stale", "tady ještě nejsou novější data"); assert.equal(v(A, { ...newer, upto: "2026-12-28T11:20:00Z" }), "send", "nečeká se donekonečna");
+});
+
+test("balíček: null = neposílat, souběžně poslaný balíček jiného počítače se porovná znovu", async () => {
+  const { T, cfg } = setup(), mk = async id => { const j = JSON.stringify({ trees: [{ id }] }); return [j, await digest(j)]; }, a = await mk("a"), pc = new Tg(cfg);
+  assert.equal(await pc.publishPack(...a, () => "x"), true); const d = T.S.desc, n = T.S.msgs.size;
+  assert.equal(await pc.publishPack(...await mk("b"), () => null), false); assert.equal(T.S.desc, d); assert.equal(T.S.msgs.size, n);
+  const other = await mk("c"), seen = [];
+  assert.equal(await pc.publishPack(...await mk("b"), async old => { seen.push(old.trees[0].id); if (seen.length === 1) { T.S.files.set("JINY", await encrypt(cfg.key, await pack(other[0]))); T.S.desc = d.replace(/\[osk1:[^\]]*\]/, `[osk1:1:${other[1]}:JINY]`); return "první"; } return null; }), false);
+  assert.deepEqual(seen, ["a", "c"]); assert.match(T.S.desc, /JINY/);
 });
 
 test("balíček: zabalený je mnohem menší, starší nezabalený se přečte také", async () => {
@@ -160,7 +185,7 @@ test("popis balíčku: přesně změny, které si ho vyžádaly", () => {
   const n = T0("e", 9); n.rec.created = n.rec.history[0].at = at(10); n.rec.history[0].by = "Eva";
   assert.match(packCaption(4, packChanges([...T.slice(1), n], P([...T.slice(1), n]), { ...now, created: at(9.5) })), /\n• Eva\n   č\. 9: nový strom\n• smazáno: č\. 13$/);
   assert.match(packCaption(4, packChanges(T, now, { ...old, created: at(20) })), /č\. 13: obvod kmene/);
-  const v0 = structuredClone(now); v0.trees.forEach(t => Object.assign(t, { alt: 1, typ: "S", ph: 2 })); assert.match(packCaption(4, packChanges(T, now, v0)), /změna formátu/, "údaje ze staršího formátu nejsou změna");
+  const v0 = structuredClone(now); v0.trees.forEach(t => Object.assign(t, { alt: 1, typ: "S", ph: 2 })); assert.match(packCaption(4, packChanges(T, now, v0)), /se nezměnily/, "údaje ze staršího formátu nejsou změna");
   // hromadná úprava: jen druhy; limit Telegramu
   const many = Array.from({ length: 300 }, (_, i) => T0("t" + i, i)), mo = P(many, { created: at(5) }), up = many.map((t, i) => ({ ...t, rec: applyPatch(t.rec, { measurements: [{ id: "m", text: String(100 + i), year: 2026 }] }, i < 200 ? "auto: přepočet" : "Autor s dlouhým jménem " + i, at(6)).rec }));
   const m = packCaption(300, packChanges(up, P(up), mo)); assert.ok(m.length <= 1024 && /… a další \(\d+\)$/.test(m), m);
