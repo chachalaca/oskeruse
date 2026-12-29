@@ -58,6 +58,7 @@ export async function startField() {
 }
 function render() {
   if (fmap && !(view.s === "page" && view.page === "map")) { fmap.remove(); fmap = null; }
+  root().classList.toggle("fd-fit", loggedIn() && view.s === "page" && view.page === "map"); // mapa vyplní obrazovku, tlačítka pod ní jsou vidět bez posouvání
   if (!loggedIn()) return renderLogin();
   if (view.s === "tree") return renderTree();
   if (view.s === "add") return renderAdd();
@@ -225,9 +226,8 @@ function renderPage(gpsOnly) {
   } else if (view.page === "map") {
     body = `${noPack}<div class="fd-gps" id="fdGps">${gpsTxt()}</div>
       ${findHTML()}
-      ${legHTML(false)}<div id="fdMap" class="fd-map"></div><div class="fd-row"><button class="btn fd-btn" id="fdMe">◎ Moje poloha</button><button class="btn fd-btn" id="fdAll">${visOn() ? "Celý seznam" : "Všechny stromy"}</button></div>
-      <div class="muted" style="font-size:12px">Mapa se ukládá do telefonu, kde jste ji prohlíželi – projděte si oblast předem se signálem, v terénu se pak zobrazí i bez něj.</div>`;
-  } else body = syncHTML();
+      ${legHTML(false)}<div id="fdMap" class="fd-map"></div><div class="fd-row"><button class="btn fd-btn" id="fdMe">◎ Moje poloha</button><button class="btn fd-btn" id="fdAll">${visOn() ? "Celý seznam" : "Všechny stromy"}</button></div>`;
+  } else body = syncHTML() + `<div class="muted" style="font-size:12px">🗺 Mapa se ukládá do telefonu, kde jste ji prohlíželi – projděte si oblast předem se signálem, v terénu se pak zobrazí i bez něj.</div>`;
   root().innerHTML = pageTop() + body;
   bindTop();
   $("fdPackSync")?.addEventListener("click", () => syncPack(true));
@@ -286,7 +286,7 @@ function initMap() {
   drawTrees(visOn()); updateMe(true);
   $("fdMe").addEventListener("click", () => { fmapFollow = true; if (GPS) fmap.setView([GPS.lat, GPS.lon], Math.max(fmap.getZoom(), 15)); else toast("Poloha zatím není zjištěná."); });
   $("fdAll").addEventListener("click", () => { fmapFollow = false; const only = visOn(), b = L.latLngBounds(allTrees().filter(t => t.lat != null && (!only || onList(t))).map(t => [t.lat, t.lon])); if (b.isValid()) fmap.fitBounds(b, { padding: [20, 20] }); });
-  setTimeout(() => fmap && fmap.invalidateSize(), 50);
+  new ResizeObserver(() => fmap?.getContainer() === el && fmap.invalidateSize()).observe(el); // výška mapy se řídí zbylým místem
 }
 function drawTrees(fit) {
   if (!fmap) return; fmapLayers.clearLayers();
@@ -455,6 +455,8 @@ function bindPhotos() {
   $("fdGal").addEventListener("change", e => { add([...e.target.files]); e.target.value = ""; });
 }
 // jedno pozorování = jeden záznam; uloží se do telefonu a hned se zkusí odeslat
+// pozorování u stromu založeného v telefonu nese i jeho název a polohu (of): záznam o založení jde zvlášť a k počítači může dorazit později
+const treeRef = tree => { const t = tree.id && findTree(tree.id); return t?.local ? { ...tree, of: { name: t.short, lat: t.lat ?? null, lon: t.lon ?? null } } : tree; };
 async function saveObs(k, form, tree, extra = {}) {
   const fd = new FormData(form), o = OBS[k];
   let fruit = null, circ = null, note = null;
@@ -471,7 +473,7 @@ async function saveObs(k, form, tree, extra = {}) {
     await kv.set(K.photo(file), p.blob); photos.push({ file, kind: o.photo, w: p.w, h: p.h, date: p.date, gps: p.gps });
   }
   const had = visN();
-  RECS.push({ id, kind: k, at: new Date().toISOString(), author: app.user || null, gps: GPS, tree, fruit, ripe: null, circ, note, photos, sent: null, ...extra });
+  RECS.push({ id, kind: k, at: new Date().toISOString(), author: app.user || null, gps: GPS, tree: treeRef(tree), fruit, ripe: null, circ, note, photos, sent: null, ...extra });
   await saveRecs(); draftPhotos = [];
   toast(had && visEmpty() ? "Uloženo. To byl poslední strom ze seznamu k návštěvě." : "Uloženo – odesílá se."); syncNow();
   return id;
@@ -479,7 +481,7 @@ async function saveObs(k, form, tree, extra = {}) {
 // strom ze seznamu k návštěvě, u kterého nebylo co zapsat
 async function saveVisited(id) {
   const had = visN();
-  RECS.push({ id: newId(12), kind: "visited", at: new Date().toISOString(), author: app.user || null, gps: GPS, tree: { id }, fruit: null, ripe: null, circ: null, note: null, photos: [], sent: null });
+  RECS.push({ id: newId(12), kind: "visited", at: new Date().toISOString(), author: app.user || null, gps: GPS, tree: treeRef({ id }), fruit: null, ripe: null, circ: null, note: null, photos: [], sent: null });
   await saveRecs(); toast(had && visEmpty() ? "Hotovo, to byl poslední strom ze seznamu k návštěvě." : "Navštíveno – strom zmizel ze seznamu."); syncNow();
 }
 const bad = msg => { toast(msg, "err"); return false; };

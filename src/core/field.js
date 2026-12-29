@@ -8,6 +8,7 @@
 //   nd = potřeby sběru podle standardů katalogu (needs.js): [[druh, priorita, důvod, [chybějící hodnoty]?], …]
 // Záznamy z terénu (ZIP „teren-<jméno>-<datum>.zip“ přes Telegram do prichozi/: zaznamy.json + fotky v foto/…):
 //   { app: "oskeruse-teren", version: 1, author, created, records: [rec] }
+//   u stromu založeného v telefonu je tree: { id, of: { name, lat, lon } } (id = derivedId záznamu o založení)
 //   rec = { id, at, author, gps, tree: { id } | { new: { name, area, lat, lon, acc } },
 //           fruit: { weightTotal, weightN, width, length, sizeN, sugar } | null, ripe: { from, to } | null,
 //           threat: { health, ext, causes } (ohrožení, viz threat.js), circ: "105+97" | null, note, photos: [{ file, kind, w, h }], pos: { lat, lon, acc, n } (upřesnění polohy) }
@@ -52,6 +53,14 @@ export const derivedId = (recId, what, n = 8) => {
   const B32 = "abcdefghijkmnpqrstuvwxyz23456789"; let o = ""; for (let i = 0; i < n; i++) { o += B32[(h >>> 0) % 32]; h = Math.imul(h ^ (h >>> 13), 2654435761); }
   return o;
 };
+// karta pozorování ke stromu, který v katalogu není a jehož záznam o založení tu nečeká. Fronta Telegramu vydává nejnovější zprávy
+// první a část záznamů může vybrat jiný počítač, takže pozorování často dorazí dřív než samotný strom.
+// recs = pozorování skupiny, state = zpracovani.json → { why: "wait" | "discarded" | "saved", name, to (strom, ke kterému byl přiřazen) }
+export function orphanInfo(tid, recs, state) {
+  const of = recs.map(r => r.tree.of).find(Boolean), src = Object.entries(state).find(([id]) => derivedId(id, "tree", 10) === tid)?.[1];
+  const why = src?.st === "zahozeno" ? "discarded" : src?.st === "uloženo" ? "saved" : "wait";
+  return { why, name: of?.name || null, to: (why === "discarded" && /^přiřazeno ke stromu (\S+)$/.exec(src.note || "")?.[1]) || null };
+}
 export function recordSummary(r) {
   const f = r.fruit || {}, parts = [];
   if (f.weightTotal != null) parts.push(`${f.weightTotal} g / ${f.weightN || 1} pl.`);

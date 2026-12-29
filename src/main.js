@@ -13,7 +13,7 @@ import { initOrchards, refreshOrchardOptions } from "./ui/orchard.js";
 import { initHistory } from "./ui/history.js";
 import { initCheck, updateBadge } from "./ui/check.js";
 import { resetReview } from "./ui/review.js";
-import { schedulePack, resetInbox } from "./ui/inbox.js";
+import { schedulePack, resetInbox, inboxFolderChanged } from "./ui/inbox.js";
 import { registerSW } from "./ui/swreg.js";
 import { initFruitCat, updateFruitCats, catLeft } from "./ui/fruitcat.js";
 import { initPlan } from "./ui/plan.js";
@@ -50,7 +50,7 @@ async function rescan(reason) {
     }
     lastScan = new Date();
     if (changed.size || removed.size) { rebuild(new Set([...changed, ...removed])); if (reason !== "start") toast(`Načteny změny ze složky: ${changed.size + removed.size} ${changed.size + removed.size === 1 ? "záznam" : "záznamů"}.`); }
-    else { updateBadge(); updateFruitCats(); }
+    else { updateBadge(); updateFruitCats(); if (app.tab === "vField" && await inboxFolderChanged()) app.hooks.renderField?.(); }
     setSync(app.repo.errors.length ? "err" : app.readOnly ? "ro" : "", syncText());
   } catch (e) {
     console.error(e);

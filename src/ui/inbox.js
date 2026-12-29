@@ -14,7 +14,7 @@ import { unzip } from "../core/zip.js";
 import { threatObsFrom, threatOf, LEVELS, staleText } from "../core/threat.js";
 import { threatFields, readThreat } from "./threatform.js";
 import { tripPoints } from "../core/visits.js";
-import { buildPack, derivedId, recordSummary, OBS, obsKind, obsValue, sizesFrom, sizesText, parseSizes, INBOX_DIR, DONE_DIR } from "../core/field.js";
+import { buildPack, derivedId, recordSummary, OBS, obsKind, obsValue, sizesFrom, sizesText, parseSizes, INBOX_DIR, DONE_DIR, orphanInfo } from "../core/field.js";
 import { processImage } from "./photos.js";
 import { Tg, TG_FILE, inviteCode, findGroups, newKey, digest, packDelay, PACK_WAIT } from "../core/tg.js";
 import { packCaption, packChanges, packVerdict } from "../core/changes.js";
@@ -443,6 +443,7 @@ export async function renderInbox(el, force = false) {
   if (!force && el.querySelector(".in-edit, .in-edin")) { el.dataset.stale = "1"; return; }
   delete el.dataset.stale;
   if (!el.innerHTML) el.innerHTML = `<p class="muted">Načítám…</p>`;
+  await inboxFolderChanged().catch(() => {}); // zapamatovat stav složky, ze kterého se kreslí
   const seq = ++renderSeq; // souběžná překreslení: starší (třeba z doby, kdy fronta byla vybraná jen napůl) se zahodí
   const { items, bad, state } = await loadAll();
   if (seq !== renderSeq || !el.isConnected) return;
@@ -463,10 +464,11 @@ export async function renderInbox(el, force = false) {
   let gl = [...groups.entries()].map(([tid, its]) => {
     const t = app.byId[tid], nt = its.find(it => it.r.tree.new && !app.byId[treeIdOf(it.r)]), rows = its.filter(it => it !== nt).sort((a, b) => a.r.at.localeCompare(b.r.at));
     const n = nt && rec.get(nt.r.id).tree.new, authors = [...new Set(its.map(it => it.r.author || "neznámý autor"))];
+    const orph = !t && !nt ? orphanInfo(tid, its.map(it => it.r), state) : null; // strom v katalogu není a záznam o jeho založení tu taky není
     const last = its.reduce((m, it) => it.r.at > m ? it.r.at : m, "");
-    return { tid, its, rows, nt, n, t, authors, last, label: t ? t.short : n ? n.name : `Neznámý strom ${tid}` };
+    return { tid, its, rows, nt, n, t, authors, last, orph, label: t ? t.short : n ? n.name : orph.name || (orph.why === "discarded" ? "Zahozený nový strom" : "Nový strom") };
   });
-  if (pref.onlyNew) gl = gl.filter(g => g.nt);
+  if (pref.onlyNew) gl = gl.filter(g => g.nt || g.orph?.why === "wait");
   gl.sort(pref.sort === "tree" ? (a, b) => (a.t?.invNum ?? -1) - (b.t?.invNum ?? -1) || a.label.localeCompare(b.label, "cs")
     : pref.sort === "author" ? (a, b) => a.authors[0].localeCompare(b.authors[0], "cs") || b.last.localeCompare(a.last)
     : (a, b) => b.last.localeCompare(a.last));
@@ -489,19 +491,23 @@ export async function renderInbox(el, force = false) {
     const multi = g.authors.length > 1;
     const body = multi ? g.authors.map(a => { const its = g.rows.filter(it => (it.r.author || "neznámý autor") === a); return its.length ? `<tr class="in-arow"><td colspan="5">👤 ${esc(a)}</td></tr>${its.map(it => row(it, g)).join("")}` : ""; }).join("")
       : g.rows.map(it => row(it, g)).join("");
-    const summary = g.nt ? `Založí strom č. ${g.n.inv}${g.rows.length ? ` a přidá ${plural(g.rows.length, "pozorování", "pozorování", "pozorování")}` : ""}` : `Přidá ${plural(g.rows.length, "pozorování", "pozorování", "pozorování")} ke stromu`;
-    const meta = [g.t ? esc(g.t.area) : !g.n ? "strom v katalogu není (byl smazán nebo zahozen?)" : g.n.lat != null ? `GPS ${g.n.lat.toFixed(5)}, ${g.n.lon.toFixed(5)} (±${g.n.acc ?? "?"} m)` : "bez polohy",
+    const to = g.orph?.to && app.byId[g.orph.to];
+    const summary = g.orph ? "" : g.nt ? `Založí strom č. ${g.n.inv}${g.rows.length ? ` a přidá ${plural(g.rows.length, "pozorování", "pozorování", "pozorování")}` : ""}` : `Přidá ${plural(g.rows.length, "pozorování", "pozorování", "pozorování")} ke stromu`;
+    const meta = [g.t ? esc(g.t.area) : g.orph ? "" : g.n.lat != null ? `GPS ${g.n.lat.toFixed(5)}, ${g.n.lon.toFixed(5)} (±${g.n.acc ?? "?"} m)` : "bez polohy",
       near[0] && !dup ? `${distTxt(near[0].d)} od ${esc(near[0].t.invLbl)} · ${esc(near[0].t.short)}` : "",
       !multi ? `👤 ${esc(g.authors[0])}` : "", esc(shortTime(g.last))].filter(Boolean).join(" · ");
     return `<div class="in-tree${g.nt ? " in-new" : ""}" data-tid="${esc(g.tid)}"${g.nt ? ` data-rid="${esc(g.nt.r.id)}"` : ""}>
       <div class="in-th"><span class="dot" style="background:${c};color:${txtOn(c)}">${esc(String(invLbl).length > 4 ? String(invLbl).replace(/\s/g, "") : invLbl)}</span>
-        <div class="in-tt"><div class="in-name">${g.t ? `<a data-id="${g.t.id}">${esc(g.label)}</a>` : g.nt ? `🌱 <span class="in-ed${ro ? "" : " in-click"}${nameTaken ? " bad" : ""}" data-ed="name" title="${nameTaken ? `Název už má strom ${esc(nameTaken.invLbl)} – klikněte pro změnu` : "Klikněte pro změnu názvu"}">${esc(g.label)}</span>
+        <div class="in-tt"><div class="in-name">${g.t ? `<a data-id="${g.t.id}">${esc(g.label)}</a>` : g.orph ? `🌱 ${esc(g.label)}` : g.nt ? `🌱 <span class="in-ed${ro ? "" : " in-click"}${nameTaken ? " bad" : ""}" data-ed="name" title="${nameTaken ? `Název už má strom ${esc(nameTaken.invLbl)} – klikněte pro změnu` : "Klikněte pro změnu názvu"}">${esc(g.label)}</span>
             <span class="in-inv${invTaken ? " bad" : ""}${ro ? "" : " in-click"}" data-ed="inv" title="${invTaken ? `Inv. č. už má strom ${esc(invTaken.short)}` : "Navržené inv. č. – klikněte pro změnu"}">č. ${esc(g.n.inv)}</span>
             <span class="in-newb">nový strom</span>
             ${state[g.nt.r.id]?.st === "upraveno" && !ro ? `<button class="in-link" data-revert title="Vrátit název a číslo z telefonu">↺ vrátit</button>` : ""}` : esc(g.label)}
           ${g.t && g.t.st.includes("zaniklá") ? ` <span class="chip st-zaniklá">zaniklá</span>` : ""}</div>
           <div class="in-meta muted">${meta}</div></div>
-        ${ro ? "" : `<div class="in-gacts"><span class="muted in-sum">${summary}</span><button class="btn sm primary" data-savegroup>Přidat do katalogu</button><button class="btn sm in-discard" data-discardgroup>Zahodit</button></div>`}</div>
+        ${ro ? "" : `<div class="in-gacts"><span class="muted in-sum">${summary}</span>${g.orph ? "" : `<button class="btn sm primary" data-savegroup>Přidat do katalogu</button>`}<button class="btn sm in-discard" data-discardgroup>Zahodit</button></div>`}</div>
+      ${g.orph ? `<div class="in-dup in-orph">${g.orph.why === "wait" ? "⏳ Záznam o založení tohoto stromu ještě nedorazil. Jakmile dorazí, karta se sama doplní a pozorování půjdou přidat. Pokud se to nestane ani po odeslání všech záznamů z telefonu, strom byl nejspíš smazán z katalogu."
+          : g.orph.why === "saved" ? "⏳ Strom už někdo do katalogu přidal, ale do tohoto počítače ještě nedorazil (nebo byl mezitím smazán)."
+          : to ? `Nový strom byl při kontrole přiřazen ke stromu ${esc(to.invLbl)} · ${esc(to.short)}.${ro ? "" : ` <button class="btn sm" data-assign="${esc(to.id)}">Přiřadit i tato pozorování</button>`}` : "Nový strom byl při kontrole zahozen, tato pozorování k němu dorazila později."}</div>` : ""}
       ${g.nt ? `<div class="in-ntbox"><div class="in-map" data-map="${esc(g.tid)}"></div><div class="in-ntside">
           ${dup ? `<div class="in-dup">⚠ <b>${distTxt(dup.d)}</b> od stromu <a data-id="${dup.t.id}">${esc(dup.t.invLbl)} · ${esc(dup.t.short)}</a> – není to on?
             ${ro ? "" : `<button class="btn sm" data-assign="${dup.t.id}">Přiřadit ke stromu ${esc(dup.t.invLbl)}</button>`}</div>` : ""}
@@ -509,14 +515,14 @@ export async function renderInbox(el, force = false) {
           ${g.n.lat != null ? `<a class="in-link" href="https://mapy.com/fnc/v1/showmap?mapset=outdoor&center=${g.n.lon},${g.n.lat}&zoom=18&marker=true" target="_blank" rel="noopener">Mapy.com ↗</a>` : ""}</div></div>` : ""}
       ${g.rows.length ? `<table class="in-obs">${body}</table>` : ""}</div>`;
   });
-  const nNew = gl.filter(g => g.nt).length, nObs = gl.reduce((a, g) => a + g.rows.length, 0);
+  const addable = gl.filter(g => !g.orph), nNew = gl.filter(g => g.nt).length, nObs = addable.reduce((a, g) => a + g.rows.length, 0);
   el.innerHTML = `<div id="tgWrap"></div>
     <h3>Pozorování z telefonů${open.length ? ` (${open.length})` : ""}</h3><div id="tgPullRow"></div>
     <p class="muted" style="font-size:12.5px;margin:0 0 6px">Pozorování odeslaná z terénní aplikace. Hodnotu upravíte kliknutím, do katalogu se přidávají po stromech. U rozměrů plodů zkontrolujte, že modré obrysy a osy sedí; uloží se spolu s pozorováním. Zpracovat je může kdokoli – stejné pozorování se nikdy neuloží dvakrát.</p>
     ${bad.map(([f, m]) => `<p class="err">⚠ ${esc(f)}: ${esc(m)}</p>`).join("")}
     ${open.length ? `<div class="in-tools"><label>Řadit <select id="inSort">${[["new", "nejnovější"], ["tree", "podle stromu"], ["author", "podle autora"]].map(([v, l]) => `<option value="${v}"${pref.sort === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
       <label><input type="checkbox" id="inOnlyNew"${pref.onlyNew ? " checked" : ""}> jen nové stromy</label>
-      ${ro || !gl.length ? "" : `<button class="btn sm primary" id="inAddAll">Přidat vše do katalogu (${plural(gl.length, "strom", "stromy", "stromů")})</button>`}</div>` : ""}
+      ${ro || !addable.length ? "" : `<button class="btn sm primary" id="inAddAll">Přidat vše do katalogu (${plural(addable.length, "strom", "stromy", "stromů")})</button>`}</div>` : ""}
     <div>${blocks.join("") || (open.length ? `<p class="muted">Filtru neodpovídá žádný strom.</p>` : `<p class="ok">✓ Žádná nezpracovaná pozorování z terénu.</p>`)}</div>`;
   renderTg($("tgWrap")); renderPull($("tgPullRow"));
   el.querySelectorAll("img[data-zip]").forEach(img => { try { const f = loaded.get(img.dataset.zip).P.files.get(img.dataset.f); if (f) img.src = URL.createObjectURL(new Blob([f])); } catch (e) {} });
@@ -583,12 +589,12 @@ export async function renderInbox(el, force = false) {
     toast(g.nt ? `Strom č. ${esc(g.n.inv)} založen${g.rows.length ? `, ${plural(g.rows.length, "pozorování přidáno", "pozorování přidána", "pozorování přidáno")}` : ""}.${dimsNote()}${fmNote(new Set([g.tid]))}` : `Přidáno do katalogu: ${plural(g.rows.length, "pozorování", "pozorování", "pozorování")}.${dimsNote()}${fmNote(new Set([g.tid]))}`);
   })));
   $("inAddAll")?.addEventListener("click", async e => {
-    if (!await confirmBox(`Přidat do katalogu ${plural(nObs, "pozorování", "pozorování", "pozorování")} u ${plural(gl.length, "stromu", "stromů", "stromů")}${nNew ? `, z toho založit ${plural(nNew, "nový strom", "nové stromy", "nových stromů")}` : ""}?${shown.size ? ` Uloží se i rozměry plodů změřené z ${shown.size === 1 ? "1 fotky" : shown.size + " fotek"} – zkontrolovali jste, že obrysy sedí?` : ""}`, "Přidat vše")) return;
+    if (!await confirmBox(`Přidat do katalogu ${plural(nObs, "pozorování", "pozorování", "pozorování")} u ${plural(addable.length, "stromu", "stromů", "stromů")}${nNew ? `, z toho založit ${plural(nNew, "nový strom", "nové stromy", "nových stromů")}` : ""}?${shown.size ? ` Uloží se i rozměry plodů změřené z ${shown.size === 1 ? "1 fotky" : shown.size + " fotek"} – zkontrolovali jste, že obrysy sedí?` : ""}`, "Přidat vše")) return;
     run(e.target, async () => {
       const errs = [], ch = new Set();
-      for (const g of gl) { try { await saveGroup(g); ch.add(g.tid); } catch (err) { errs.push(err.message); } }
+      for (const g of addable) { try { await saveGroup(g); ch.add(g.tid); } catch (err) { errs.push(err.message); } }
       if (ch.size) app.hooks.dataChanged?.(ch, { keepDetail: true });
-      toast(errs.length ? `Přidáno ${ch.size} z ${gl.length} stromů. ${esc(errs.join("; "))}` : `Přidáno do katalogu: ${plural(ch.size, "strom", "stromy", "stromů")}.${dimsNote()}${fmNote(ch)}`, errs.length ? "err" : "");
+      toast(errs.length ? `Přidáno ${ch.size} z ${addable.length} stromů. ${esc(errs.join("; "))}` : `Přidáno do katalogu: ${plural(ch.size, "strom", "stromy", "stromů")}.${dimsNote()}${fmNote(ch)}`, errs.length ? "err" : "");
     });
   });
   el.querySelectorAll("[data-discardgroup]").forEach(b => b.addEventListener("click", async () => {
@@ -604,7 +610,7 @@ export async function renderInbox(el, force = false) {
     undoable(b, ids, async () => {
       const cur = await readState(), at = new Date().toISOString();
       for (const it of g.rows) cur[it.r.id] = { st: "upraveno", by: app.user || null, at, rec: { ...rec.get(it.r.id), tree: { id: target.id } } };
-      cur[g.nt.r.id] = { st: "zahozeno", by: app.user || null, at, note: "přiřazeno ke stromu " + target.id };
+      if (g.nt) cur[g.nt.r.id] = { st: "zahozeno", by: app.user || null, at, note: "přiřazeno ke stromu " + target.id };
       await app.repo.writeFile(INBOX_DIR, STATE_FILE, new Blob([JSON.stringify(cur, null, 1)]));
     }, `Přiřazeno ke stromu ${esc(target.invLbl)} · ${esc(target.short)}.`);
   }));
@@ -663,6 +669,13 @@ export async function renderInbox(el, force = false) {
           if (u) throw userErr(`název „${v}“ už má strom ${u.invLbl} – volný je např. „${nextFreeName(v, "", app.trees.map(x => x.short))}“`); }
         if (v) r.tree.new[key] = v; return r; });
   }));
+}
+// otevřená záložka: záznamy nebo stav zpracování přibyly ve složce (vybral nebo zpracoval je jiný počítač) → obnovit
+let inboxSig = null;
+export async function inboxFolderChanged() {
+  if (!app.repo) return false;
+  const sig = [...(await app.repo.listDir(INBOX_DIR))].filter(n => /\.zip$/i.test(n)).sort().join() + JSON.stringify(await readState()), ch = inboxSig !== null && sig !== inboxSig;
+  inboxSig = sig; return ch;
 }
 export async function inboxCount() {
   if (!app.repo) return 0;

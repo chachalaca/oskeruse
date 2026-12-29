@@ -436,6 +436,9 @@ body.field-mode .field{display:block;max-width:640px;margin:0 auto;padding:10px 
 .fd-seg{display:flex;gap:0;margin:8px 0}.fd-seg .btn{flex:1;border-radius:0;padding:9px}.fd-seg .btn:first-child{border-radius:8px 0 0 8px}.fd-seg .btn:last-child{border-radius:0 8px 8px 0}
 .fd-seg .btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .fd-map{height:62vh;min-height:320px;border-radius:10px;border:1px solid var(--line);margin:8px 0}
+body.field-mode .field.fd-fit{display:flex;flex-direction:column;height:100vh;height:100dvh;box-sizing:border-box;padding-bottom:8px}
+.fd-fit>*{flex:none}.fd-fit>.fd-map{flex:1 1 0;height:auto;min-height:220px;margin:4px 0}.fd-fit>.fd-row .fd-btn{margin:4px 0}
+@media (display-mode:standalone){body.field-mode .field.fd-fit{padding-bottom:max(26px,env(safe-area-inset-bottom))}} /* proužek iPhonu dole */
 .fd-link{display:block;text-align:center;font-size:13px;color:var(--muted);text-decoration:underline;margin:2px 0;cursor:pointer}
 .fd-team textarea{font:13px monospace;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:6px}
 .fd-team details{margin:4px 0}.fd-team summary{font-size:13px;cursor:pointer;padding:4px 0}

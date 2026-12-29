@@ -99,6 +99,7 @@ Na počítači k tomu slouží záložka **Z terénu**.
    stromů se do skupiny pošle 2 minuty po poslední úpravě katalogu (při stálých úpravách do 10 minut, po přepnutí jinam za půl minuty) a jen tehdy, když se změnil údaj,
    který telefon ukazuje; změny posílá počítač, kde vznikly, ostatní otevřené po 5 minutách jen ověří, že se to stalo. Otevřený telefon ho kontroluje každou minutu a po návratu do aplikace hned (tlačítka Aktualizovat vždy hned) – přes proxy se stahuje jen nová verze, takže limit Cloudflare je daleko.
 6. Na počítači: záložka **Z terénu** – karta pro každý strom (číslo v kolečku, autor, čas, souhrn „Přidá 3 pozorování“).
+   Když pozorování dorazí dřív než záznam o založení nového stromu, karta čeká (⏳) a po jeho příchodu se sama doplní.
    Hodnotu pozorování upravíte kliknutím (Enter / kliknutí jinam uloží, Esc zruší; původní hodnota zůstane přeškrtnutá
    s možností **↺ vrátit**), u fotek změníte druh nebo fotku smažete, pozorování zahodíte ✕ (s **Zpět**). U hodnot je
    srovnání s katalogem (poslední obvod, průměry stromu) a upozornění na nepravděpodobné hodnoty. Do katalogu se přidává

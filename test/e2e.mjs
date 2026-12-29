@@ -1314,6 +1314,12 @@ await fresh("teren");
   await ph.click('[data-page="map"]'); await ph.waitForSelector("#fdMap .leaflet-interactive", { timeout: 10000 });
   const nMark = await ph.$$eval("#fdMap path.leaflet-interactive", e => e.length);
   check("terén: mapa ukazuje stromy z balíčku", nMark === nPack, `${nMark}/${nPack}`);
+  { const vp = ph.viewport(), out = []; // tlačítka pod mapou jsou vidět bez posouvání (menší i běžný telefon)
+    for (const [width, height] of [[375, 559], [393, 793]]) { await ph.setViewport({ ...vp, width, height }); await new Promise(r => setTimeout(r, 700));
+      out.push(await ph.evaluate(() => { const b = document.getElementById("fdAll").getBoundingClientRect(), m = document.getElementById("fdMap").getBoundingClientRect(); return { h: innerHeight, btn: Math.round(b.bottom), map: Math.round(m.height), scroll: document.documentElement.scrollHeight }; }));
+      await ph.screenshot({ path: path.join(SHOTS, `12d2-mapa-${width}.png`) }); }
+    await ph.setViewport(vp); await new Promise(r => setTimeout(r, 400));
+    check("terén: tlačítka pod mapou jsou vidět bez posouvání", out.every(o => o.btn <= o.h && o.scroll <= o.h && o.map >= 220), JSON.stringify(out)); }
   await ph.type("#fdQ", String(tgt.inv)); await new Promise(r => setTimeout(r, 600));
   await ph.screenshot({ path: path.join(SHOTS, "12d-teren-mapa.png") });
   const one = await ph.$$("#fdMap path.leaflet-interactive"); await one[0].click();
@@ -1421,6 +1427,9 @@ await fresh("teren");
   await ph.screenshot({ path: path.join(SHOTS, "12g-telefon-synchronizace.png"), fullPage: true });
   const plain = [...TGF.S.files.values()].some(b => { const t = Buffer.from(b).toString("latin1"); return t.includes("terénní test") || t.includes("oskeruse-balicek") || t.includes("zaznamy.json") || t.includes(String(tgt.lat).slice(0, 7)); });
   check("telegram: ve skupině jsou jen šifrovaná data", !plain);
+  { const { decrypt } = await import("../src/core/tg.js"), { unzip } = await import("../src/core/zip.js"), refs = [];
+    for (const f of TGF.S.files.values()) { try { for (const [n, d] of unzip((await decrypt(cfgDisk.key, f)).buffer)) if (n === "zaznamy.json") for (const r of JSON.parse(new TextDecoder().decode(d)).records) if (r.tree.of) refs.push([r.kind, r.tree.of.name, r.tree.of.lat != null]); } catch {} }
+    check("terén: pozorování u nového stromu nese i jeho název a polohu", refs.length === 1 && refs[0].join() === "photo_tree,Testovací strom z terénu,true", JSON.stringify(refs)); }
   // odhlášení smaže připojení, jméno i seznam stromů
   await ph.click("#fdLogout"); await ph.waitForSelector("#cfOk"); await ph.click("#cfOk");
   await ph.waitForSelector("#fdQR", { timeout: 5000 }).catch(() => {});
@@ -1562,6 +1571,15 @@ await fresh("teren");
     await page.click(`#inboxWrap .in-tree[data-tid="${T654}"] [data-savegroup]`).catch(e => console.log("klik:", e.message)); await page.waitForFunction(() => !document.querySelector("#inboxWrap .in-tree"), { timeout: 15000 }).catch(e => console.log("karta zůstala:", e.message));
     for (let i = 0; i < 40 && (await vis(T654)) !== null; i++) await new Promise(r => setTimeout(r, 250)); // zápis na disk doběhne po překreslení
     check("seznam: uložený záznam strom odebere, zahozený a starší než přidání ne", v0.gone === null && v0.disc?.note === "zkontrolovat dutinu" && cards.includes(T654) && /Navštíveno/.test(txt) && (await vis(T654)) === null && (await vis(tgt.id))?.note === "podruhé", JSON.stringify({ v0, cards, txt: txt.slice(0, 200), t654: await vis(T654), t: await vis(tgt.id) })); }
+  { // pozorování dorazí dřív než založení nového stromu: karta s názvem čeká, nejde přidat, po příchodu souboru do složky se sama doplní
+    const { derivedId } = await import("../src/core/field.js"), pid = "cekajici0001", tid = derivedId(pid, "tree", 10), of = { name: "Čekající strom I", lat: tgt.lat + 0.01, lon: tgt.lon };
+    const base = (id, kind, tree, x = {}) => ({ id, kind, at: new Date().toISOString(), author: "T", gps: null, tree, fruit: null, ripe: null, circ: null, note: null, photos: [], ...x });
+    const put = async (name, r) => { const z = zipFiles([{ name: "zaznamy.json", data: JSON.stringify({ app: "oskeruse-teren", version: 2, author: "T", created: new Date().toISOString(), records: [r] }) }]);
+      await page.evaluate(async (n, a) => { await window.oskeruse.repo.writeFile("prichozi", n, new Blob([new Uint8Array(a)])); window.dispatchEvent(new Event("focus")); }, name, [...z]); };
+    const sel = `#inboxWrap .in-tree[data-tid="${tid}"]`, card = () => page.$eval(sel, e => ({ txt: e.innerText, add: !!e.querySelector("[data-savegroup]"), rows: e.querySelectorAll("tr[data-rid]").length, all: !!document.getElementById("inAddAll") })).catch(() => null);
+    await put("teren-t-cek-2.zip", base("cekajici0002", "circ", { id: tid, of }, { circ: "95" })); await page.waitForSelector(sel, { timeout: 15000 }).catch(() => {}); const a = await card(); await page.screenshot({ path: path.join(SHOTS, "12k-teren-ceka.png") });
+    await put("teren-t-cek-1.zip", base(pid, "newtree", { new: { ...of, acc: 5 } })); await page.waitForSelector(sel + ".in-new", { timeout: 15000 }).catch(() => {}); const b = await card();
+    check("terén: pozorování bez dosud nedoručeného nového stromu čeká pod jeho názvem a pak se samo doplní", !!a && /Čekající strom I/.test(a.txt) && /ještě nedorazil/.test(a.txt) && !a.add && !a.all && !!b && b.add && b.rows === 1 && !/nedorazil|Neznámý/.test(b.txt), JSON.stringify({ a, b })); }
   // smazat strom úplně (i s fotkami)
   if (newT) {
     await page.evaluate(id => window.oskeruse.hooks.editTree(window.oskeruse.byId[id]), newT.id);
